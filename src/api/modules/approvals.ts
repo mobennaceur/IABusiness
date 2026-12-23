@@ -43,8 +43,11 @@ export async function planSteps(db: Db, policy: any, x: ApprovalContext, request
   for (const [i, s] of (policy.steps as { label: string; resolver: Resolver }[]).entries()) {
     const position = i + 1, push = (label: string, ids: (string | null | undefined)[]) => { const approverIds = [...new Set(ids.filter((y): y is string => !!y && y !== requester))]; if (approverIds.length) out.push({ position, label, resolver: s.resolver, approverIds }); return approverIds.length; };
     if (s.resolver === 'responsable_activite') {
-      const acts = x.activityIds.length ? await db.q<any>(`select a.name, a.lead_id from activities a join users u on u.id = a.lead_id where a.id = any($1::text[]) and u.active order by a.position`, [x.activityIds]) : [];
-      for (const [lead, list] of Map.groupBy(acts, (y) => y.leadId as string)) push(`${s.label} : ${list.map((y) => y.name).join(', ')}`, [lead]);
+      const acts = x.activityIds.length ? await db.q<any>(`select a.name, u.id as lead_id, w.id as director_id from activities a left join users u on u.id = a.lead_id and u.active left join divisions v on v.id = a.division_id left join users w on w.id = v.director_id and w.active where a.id = any($1::text[]) order by a.position`, [x.activityIds]) : [];
+      // Une activité sans responsable, ou dont le responsable est le demandeur, remonte à son directeur, puis à la direction commerciale : ses charges sont toujours relues par quelqu'un.
+      const led = (y: any) => y.leadId && y.leadId !== requester, names = (l: any[]) => l.map((y) => y.name).join(', ');
+      for (const [lead, list] of Map.groupBy(acts.filter(led), (y) => y.leadId as string)) push(`${s.label} : ${names(list)}`, [lead]);
+      for (const [boss, list] of Map.groupBy(acts.filter((y) => !led(y)), (y) => (y.directorId as string | null) ?? '')) if (!push(`${s.label} : ${names(list)}, exercée par le directeur de division`, [boss]) && !push(`${s.label} : ${names(list)}, exercée par la direction commerciale`, await withRole(db, 'direction_commerciale'))) throw conflict(`Aucun valideur disponible pour ${names(list)} : désignez un responsable d’activité.`);
       continue;
     }
     const ids = s.resolver === 'directeur_division' ? [(await db.one<any>(`select d.director_id from divisions d join users u on u.id = d.director_id where d.id = $1 and u.active`, [x.divisionId]))?.directorId] : s.resolver === 'commercial' ? [x.ownerId] : await withRole(db, s.resolver);

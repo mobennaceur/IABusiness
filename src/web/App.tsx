@@ -12,10 +12,11 @@ const Overview = page(() => import('./pages/Overview.tsx'), 'Overview'), Mine = 
 
 export function App() {
   const state = useApi<any>('/etat', { staleTime: Infinity }), me = useApi<any>('/moi', { retry: false }), q = useQueryClient(), [out, setOut] = useState(false);
-  const leave = useCallback(() => { setToken(null); setOut(true); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q]);
-  useEffect(() => whenExpired(() => { setOut(true); }), []);
+  // À la sortie, l'état public est relu : la liste des comptes a pu changer, notamment après une réinitialisation depuis un autre onglet.
+  const quit = useCallback(() => { setOut(true); void q.invalidateQueries({ queryKey: ['/etat'] }); }, [q]), leave = useCallback(() => { setToken(null); quit(); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q, quit]);
+  useEffect(() => whenExpired(quit), [quit]);
   useEffect(() => { document.title = 'BidOps'; }, []);
-  if (state.error) return <Body><Notice tone="critique" title="L’application ne répond pas">{state.error.message}</Notice></Body>;
+  if (state.error && !state.data) return <Body><Notice tone="critique" title="L’application ne répond pas">{state.error.message}</Notice></Body>;
   if (!state.data || (me.isPending && !out)) return <Body><Skeleton lines={6} /></Body>;
   if (out || me.error) return <Login state={state.data} onDone={() => { q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); setOut(false); void me.refetch(); }} />;
   return <SessionProvider leave={leave} fallback={<Body><Skeleton lines={8} /></Body>}><Shell><Suspense fallback={<Body><Skeleton lines={8} /></Body>}><Pages /></Suspense></Shell></SessionProvider>;

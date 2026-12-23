@@ -15,6 +15,7 @@
     "build:web": "VITE_HOST=server vite build --outDir dist/web",
     "build:server": "esbuild src/hosts/node/server.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@shared=./src/shared --alias:@engine=./src/engine --outfile=dist/server.js && mkdir -p dist/migrations && cp src/db/migrations/*.sql dist/migrations/",
     "build:pages": "VITE_HOST=browser vite build --outDir dist-pages",
+    "publier": "bash scripts/publish-pages.sh",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

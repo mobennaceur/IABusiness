@@ -736,8 +736,8 @@ create index slides_deck on slides(deck_id, position);
 create table retrospectives (
   affair_id text primary key references affairs(id) on delete cascade,
   answers jsonb not null default '{}',
-  estimated_days double precision,
-  actual_days double precision,
+  estimated_days double precision, -- charge de la réponse, prévue
+  actual_days double precision, -- charge de la réponse, passée
   completed_by text references users(id),
   completed_at timestamptz,
   updated_at timestamptz not null default now()

@@ -1,0 +1,122 @@
+openapi: 3.1.0
+info:
+  title: Plateforme de dossiers de compétences, interface attendue par BidOps
+  version: 1.0.0
+  description: |
+    Contrat proposé, à valider avec l'équipe qui exploite la plateforme. BidOps le lit, il ne l'écrit pas.
+    Tant qu'aucune adresse n'est configurée, BidOps affiche « non configurée » et travaille avec son vivier local.
+
+    Règles suivies par l'adaptateur (`src/api/integrations/competences.ts`) :
+    - délai de réponse de 15 secondes, 20 pages au plus par synchronisation ;
+    - une réponse hors contrat est refusée en entier, rien n'est enregistré ;
+    - un TJM absent reste absent ;
+    - une disponibilité annoncée « confirmee » est reçue comme supposée : une personne habilitée la confirme dans BidOps.
+servers:
+  - url: https://competences.exemple.fr
+    description: À remplacer par l'adresse réelle
+security:
+  - jeton: []
+paths:
+  /v1/etat:
+    get:
+      summary: État du service
+      description: Appelé par « Tester la connexion » dans l'administration.
+      responses:
+        '200':
+          description: Service disponible
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [statut]
+                properties:
+                  statut: { type: string, examples: [ok] }
+                  version: { type: string, examples: ['2.4'] }
+        '401': { $ref: '#/components/responses/Refus' }
+  /v1/profils:
+    get:
+      summary: Lister les profils actifs
+      parameters:
+        - name: page
+          in: query
+          description: Première page = 1
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: competences
+          in: query
+          description: Noms séparés par des virgules, facultatif
+          schema: { type: string }
+      responses:
+        '200':
+          description: Une page de profils
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profils]
+                properties:
+                  profils:
+                    type: array
+                    items: { $ref: '#/components/schemas/Profil' }
+                  page_suivante:
+                    type: [integer, 'null']
+                    description: Numéro de la page suivante, ou null à la dernière
+        '401': { $ref: '#/components/responses/Refus' }
+components:
+  securitySchemes:
+    jeton:
+      type: http
+      scheme: bearer
+      description: Le nom de l'en-tête se règle dans BidOps si la plateforme en attend un autre.
+  responses:
+    Refus:
+      description: Authentification refusée
+  schemas:
+    Profil:
+      type: object
+      required: [id, prenom, nom, intitule, seniorite, annees_experience]
+      properties:
+        id: { type: string, description: Identifiant stable, sert à mettre à jour sans créer de doublon }
+        prenom: { type: string }
+        nom: { type: string }
+        intitule: { type: string, examples: [Ingénieure DevOps] }
+        seniorite: { type: string, enum: [junior, confirme, senior, expert] }
+        annees_experience: { type: integer, minimum: 0 }
+        ville: { type: [string, 'null'] }
+        mobilite: { type: array, items: { type: string }, default: [] }
+        teletravail: { type: boolean, default: true }
+        tjm: { type: [number, 'null'], exclusiveMinimum: 0, description: Euros hors taxes par jour }
+        langues:
+          type: array
+          default: []
+          items:
+            type: object
+            required: [nom, niveau]
+            properties: { nom: { type: string }, niveau: { type: string } }
+        certifications: { type: array, items: { type: string }, default: [] }
+        competences:
+          type: array
+          default: []
+          items:
+            type: object
+            required: [nom]
+            properties: { nom: { type: string }, annees: { type: number }, niveau: { type: number } }
+        experiences:
+          type: array
+          default: []
+          items:
+            type: object
+            required: [role, secteur, mois, description]
+            properties:
+              role: { type: string }
+              secteur: { type: string }
+              mois: { type: number }
+              description: { type: string }
+              competences: { type: array, items: { type: string }, default: [] }
+        disponibilite:
+          type: object
+          required: [statut]
+          default: { statut: inconnue }
+          properties:
+            statut: { type: string, enum: [confirmee, declaree, inconnue] }
+            a_partir_du: { type: [string, 'null'], format: date }
+            source: { type: [string, 'null'], description: Origine de l'information, affichée telle quelle }

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { KNOWLEDGE_KINDS, SERVICE_TYPES, type KnowledgeKind } from '@shared/domain.ts';
 import { listFr, num, round } from '@shared/format.ts';
-import { KNOWLEDGE_SYSTEM, knowledgeSchema } from '@engine/ai/prompts.ts';
+import { KNOWLEDGE_SYSTEM, knowledgeSchema, packed } from '@engine/ai/prompts.ts';
 import { systemsIn, technologiesIn } from '@engine/analysis/rules.ts';
 import { TOPICS, type Topic } from '@engine/analysis/lexicon.ts';
 import { containment, normalize, stems, truncate } from '@engine/text.ts';
@@ -15,7 +15,7 @@ import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route
 import { affairName } from './affairs.ts';
 import { loadFindings, PERSON } from './common.ts';
 import { completeGate } from './lifecycle.ts';
-import { lines, missingAnswers, REX_FIELDS } from './rex-form.ts';
+import { lines, missingAnswers, REX_FIELDS, isEmptyAnswer } from './rex-form.ts';
 
 /** Le vocabulaire du métier rapproche des termes que les mots seuls séparent. */
 const THESAURUS = [['kubernetes', 'openshift', 'conteneur', 'k8s'], ['hors connexion', 'sans connexion', 'hors ligne', 'offline'], ['infogerance', 'mco', 'exploitation', 'maintien en condition'], ['reprise', 'migration', 'bascule'], ['sla', 'niveau de service', 'engagement', 'penalite'], ['formation', 'changement', 'accompagnement'], ['interface', 'integration', 'api', 'flux', 'echange'], ['pra', 'reprise d\'activite', 'rto', 'continuite'], ['predictif', 'machine learning', 'modele', 'prediction'], ['prise en charge', 'transition', 'sortant', 'transfert'], ['astreinte', 'couverture', '24'], ['chiffrage', 'estimation', 'charge', 'abaque'], ['hds', 'donnees de sante', 'sante'], ['terrain', 'mobile', 'technicien']];
@@ -64,7 +64,7 @@ export async function suggestKnowledge(host: Host, affairId: string): Promise<nu
   found = found.filter((k) => { const o = k.affairId ?? k.id, n = (from.get(o) ?? 0) + 1; from.set(o, n); return n <= 4; }).slice(0, 14);
   if (found.length && (await host.ai.status(db)).ready) {
     try {
-      const { data } = await host.ai.run(db, { purpose: 'connaissance', system: KNOWLEDGE_SYSTEM, schema: knowledgeSchema, affairId, effort: 'low', maxTokens: 8000, prompt: `<dossier>${JSON.stringify({ ...ctx, text: truncate(ctx.text, 5000) })}</dossier>\n<enseignements>${JSON.stringify(found.map((k) => ({ id: k.id, titre: k.title, texte: k.body, origine: k.sourceLabel, contexte: k.context })))}</enseignements>` });
+      const { data } = await host.ai.run(db, { purpose: 'connaissance', system: KNOWLEDGE_SYSTEM, schema: knowledgeSchema, affairId, effort: 'low', maxTokens: 8000, prompt: `<dossier>${packed({ ...ctx, text: truncate(ctx.text, 5000) })}</dossier>\n<enseignements>${packed(found.map((k) => ({ id: k.id, titre: k.title, texte: k.body, origine: k.sourceLabel, contexte: k.context })))}</enseignements>` });
       const by = new Map(data.avis.map((x) => [x.id, x]));
       found = found.filter((k) => by.get(k.id)?.applicable !== false).map((k) => { const x = by.get(k.id); return x ? { ...k, fit: { ...k.fit, reasons: [x.pourquoi], limits: x.limite ? [x.limite] : k.fit.limits } } : k; });
     } catch (e: any) { console.warn('[connaissance]', e?.message); }
@@ -74,14 +74,12 @@ export async function suggestKnowledge(host: Host, affairId: string): Promise<nu
   return found.length;
 }
 
-/** « Aucun écart », « rien à signaler » : une réponse au questionnaire, sans enseignement à réutiliser. */
-const EMPTY = /^(aucune? (écart|risque|erreur|difficulté|remarque|incident|retard|point|problème)s?|rien à signaler|néant|sans objet|ras|n\/?a)\b/i;
 /** Transforme un REX validé en enseignements réutilisables, reliés à leur affaire. */
 async function publishRex(c: Ctx, answers: Record<string, unknown>): Promise<number> {
   const a = await affairName(c.db, c.affair.id), { text: _t, ...context } = await contextOf(c.db, c.affair.id), rows: any[] = [];
   await c.db.q(`delete from knowledge where affair_id = $1 and tags @> array['rex'] and not exists (select 1 from knowledge_uses u where u.knowledge_id = knowledge.id and u.decision = 'retenue')`, [c.affair.id]);
   for (const f of REX_FIELDS) if (f.knowledge) for (const l of f.kind === 'liste' ? lines(answers[f.key]) : [String(answers[f.key] ?? '').trim()].filter((x) => x.length > 20)) {
-    if (EMPTY.test(l.trim())) continue;
+    if (isEmptyAnswer(l)) continue;
     const [head] = l.split(/(?<=[.:])\s+/), title = truncate(head!.replace(/[.:]$/, ''), 110), body = l;
     rows.push({ id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...(context.technologies ?? []).slice(0, 5)], context, affairId: c.affair.id, sourceLabel: `REX ${a.reference}, ${a.clientName}`, divisionId: a.divisionId, confidentiality: c.affair.confidentiality, searchText: normalize(`${title} ${body} ${(context.technologies ?? []).join(' ')} ${context.sector ?? ''}`), createdBy: c.user.id });
   }
@@ -130,7 +128,7 @@ export const knowledgeRoutes: Route[] = [
       if (!['rex', 'resultat'].includes(c.affair.stage)) throw conflict('Le retour d’expérience se saisit après le résultat de la consultation.');
       const known = new Set(REX_FIELDS.map((f) => f.key)), answers = Object.fromEntries(Object.entries(c.body.answers).filter(([k]) => known.has(k))), missing = missingAnswers(answers);
       if (c.body.complete && missing.length) throw invalid(`À compléter avant validation : ${missing.join(', ')}.`, missing);
-      const now = new Date().toISOString(), done = c.body.complete ? { completedAt: now, completedBy: c.user.id } : { completedAt: null, completedBy: null };
+      const now = new Date().toISOString(), bid = (await c.db.one<any>(`select nullif(sum(effort_days), 0)::float8 as estimated, nullif(sum(spent_days), 0)::float8 as actual from tasks where affair_id = $1 and status <> 'annulee'`, [c.affair.id]))!, done = c.body.complete ? { completedAt: now, completedBy: c.user.id, estimatedDays: bid.estimated, actualDays: bid.actual } : { completedAt: null, completedBy: null };
       if (await c.db.one(`select 1 from retrospectives where affair_id = $1`, [c.affair.id])) await c.db.update('retrospectives', { affairId: c.affair.id }, { answers, updatedAt: now, ...done }); else await c.db.insert('retrospectives', { affairId: c.affair.id, answers, ...done });
       const published = c.body.complete ? await publishRex(c, answers) : 0;
       if (c.body.complete) await completeGate(c.db, c.affair.id, 'rex', c.user.id);

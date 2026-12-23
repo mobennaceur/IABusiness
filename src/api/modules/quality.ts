@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AUDIT_AXES, RECO_STATUSES, SEVERITIES, type RecoStatus } from '@shared/domain.ts';
 import { addBusinessDays, dayOf, minDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { AUDIT_SYSTEM, auditSchema, inert } from '@engine/ai/prompts.ts';
+import { AUDIT_SYSTEM, auditSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
 import { auditByRules, scoreAudit, type AuditFinding, type AuditInput } from '@engine/audit/rules.ts';
 import { jaccard, quoteFound, stems, truncate } from '@engine/text.ts';
 import { newId } from '../kernel/crypto.ts';
@@ -37,7 +37,7 @@ export async function runAudit(host: Host, auditId: string, report: (p: number, 
     const st = await host.ai.status(db);
     if (st.ready) {
       await report(45, 'Relecture par Claude');
-      const texts = input.deliverables.filter((d) => d.content.trim()), r = await host.ai.run(db, { purpose: 'audit', system: AUDIT_SYSTEM, schema: auditSchema, effort: 'high', affairId: q.affairId, userId: q.createdBy, context: `<exigences client="${input.clientName}">\n${input.findings.map((f) => `${f.code} [${f.category}, ${f.obligation}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>\n<contributions>\n${texts.map((d) => `<contribution id="${d.id}" titre="${d.title}" rubrique="${d.section ?? ''}">\n${inert(d.content)}\n</contribution>`).join('\n')}\n</contributions>`, prompt: `Audite ce dossier avant chiffrage.\n<planning>${JSON.stringify(input.tasks.map((t) => ({ code: t.code, titre: t.title, statut: t.status, responsable: t.assigneeName, echeance: t.dueOn })))}</planning>\n<deja_releve>${JSON.stringify(rules.slice(0, 40).map((x) => x.problem))}</deja_releve>` });
+      const texts = input.deliverables.filter((d) => d.content.trim()), r = await host.ai.run(db, { purpose: 'audit', system: AUDIT_SYSTEM, schema: auditSchema, effort: 'high', affairId: q.affairId, userId: q.createdBy, context: `<exigences client="${attr(input.clientName)}">\n${input.findings.map((f) => `${f.code} [${f.category}, ${f.obligation}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>\n<contributions>\n${texts.map((d) => `<contribution id="${d.id}" titre="${attr(d.title)}" rubrique="${attr(d.section ?? '')}">\n${inert(d.content)}\n</contribution>`).join('\n')}\n</contributions>`, prompt: `Audite ce dossier avant chiffrage.\n<planning>${packed(input.tasks.map((t) => ({ code: t.code, titre: t.title, statut: t.status, responsable: t.assigneeName, echeance: t.dueOn })))}</planning>\n<deja_releve>${packed(rules.slice(0, 40).map((x) => x.problem))}</deja_releve>` });
       model = r.model; engine = 'claude';
       const by = new Map(input.deliverables.map((d) => [d.id, d])), codes = new Map(input.findings.map((f) => [f.code, f])), extra: typeof all = [];
       let dropped = 0;

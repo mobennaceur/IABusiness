@@ -1,0 +1,12 @@
+.git
+.lab
+.data
+.env
+.env.*
+node_modules
+dist
+dist-pages
+docs
+tests
+test-results
+playwright-report

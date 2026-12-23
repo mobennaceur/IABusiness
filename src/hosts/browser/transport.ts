@@ -12,7 +12,7 @@ export function connect(onProgress: (percent: number, step: string) => void): Pr
     const send = (m: ToHost, t?: Transferable[]) => port.postMessage(m, t), ask = (make: (id: number) => ToHost, t?: Transferable[]) => new Promise<Extract<FromHost, { t: 'reponse' }>>((ok) => { const id = ++seq; waiting.set(id, ok); send(make(id), t); });
     port.onmessage = ({ data: m }) => {
       if (m.t === 'progression') onProgress(m.percent, m.step);
-      else if (m.t === 'panne') fail(new Error(m.message));
+      else if (m.t === 'panne') fail(Object.assign(new Error(m.message), { busy: m.occupee }));
       else if (m.t === 'reponse') { waiting.get(m.id)?.(m); waiting.delete(m.id); }
       else ready({
         async fetch(path, init) {

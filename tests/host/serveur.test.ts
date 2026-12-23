@@ -49,5 +49,11 @@ it('s’arrête proprement et retrouve ses données au redémarrage', async () =
   // Le compte a pu être verrouillé par les essais précédents : la base s'en souvient, c'est le but.
   expect([200, 429]).toContain((await login()).status);
 });
+it('traite une variable vide comme absente et marque le cookie « Secure » derrière un certificat', async () => {
+  await stop(); expect(await start({ BIDOPS_DATA: join(dir, 'neuf'), BIDOPS_ADMIN_PASSWORD: '', BIDOPS_HTTPS: '1' })).toBe(true);
+  const shown = out.match(/affiché une seule fois : (\S+)/)?.[1]; expect(shown, 'mot de passe provisoire annoncé').toBeTruthy();
+  expect([400, 401]).toContain((await login('')).status);
+  const r = await login(shown!); expect(r.status).toBe(200); expect(r.headers.get('set-cookie')).toMatch(/HttpOnly.*SameSite=Strict.*Secure/); expect(r.headers.get('strict-transport-security')).toBeTruthy();
+});
 /** Requête brute : fetch normaliserait le chemin avant l'envoi. */
 const raw = (path: string) => new Promise<string>((ok, no) => { const s = connect(PORT, '127.0.0.1', () => s.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`)); let d = ''; s.on('data', (x) => { d += x; }); s.on('end', () => ok(d)); s.on('error', no); });

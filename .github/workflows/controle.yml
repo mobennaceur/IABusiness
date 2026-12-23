@@ -1,0 +1,53 @@
+name: Contrôle
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bidops
+          POSTGRES_PASSWORD: bidops
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U bidops"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Types
+        run: npm run typecheck
+      - name: Documentation à jour
+        run: npm run docs:api -- --verifier
+      - name: Construction
+        run: npm run build && npm run build:pages
+      - name: Moteurs, API et serveur
+        run: npm test
+      - name: API sur PostgreSQL
+        run: npx vitest run tests/api
+        env:
+          BIDOPS_TEST_PG: postgres://bidops:bidops@127.0.0.1:5432/postgres
+      - name: Parcours dans le navigateur
+        run: npx playwright install --with-deps chromium && npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: resultats-navigateur
+          path: test-results
+          retention-days: 7

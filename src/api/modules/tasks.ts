@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DELIVERABLE_STATUSES, PHASES, SECTIONS, TASK_STATUSES, type Phase, type Section, type TaskStatus } from '@shared/domain.ts';
 import { addBusinessDays, dayOf, formatDay, maxDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { DRAFT_SYSTEM, draftSchema, REWRITE_SYSTEM, rewriteSchema, TASKS_SYSTEM, tasksSchema, inert } from '@engine/ai/prompts.ts';
+import { DRAFT_SYSTEM, draftSchema, REWRITE_SYSTEM, rewriteSchema, TASKS_SYSTEM, tasksSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
 import { buildPlan, durationOf, type DraftTask } from '@engine/planning/packages.ts';
 import { CycleError, project, schedule, topological } from '@engine/planning/schedule.ts';
 import { stems, containment } from '@engine/text.ts';
@@ -51,7 +51,7 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
     if (st.ready) {
       await report(40, 'Découpage du travail par Claude');
       const lessons = await db.q<any>(`select k.title, k.body from knowledge_uses u join knowledge k on k.id = u.knowledge_id where u.affair_id = $1 and u.decision <> 'ecartee' order by u.score desc limit 8`, [affairId]);
-      const { data } = await host.ai.run(db, { purpose: 'taches', system: TASKS_SYSTEM, schema: tasksSchema, effort: 'high', affairId, userId: o.userId, context: `<exigences client="${a.clientName}">\n${findings.map((f) => `${f.code} [${f.category}, ${f.obligation}, ${f.priority}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>`, prompt: `Affaire : ${a.name}. Type d'offre : ${a.serviceType}. Remise : ${a.dueAt ? formatDay(dayOf(a.dueAt), 'long') : 'non fixée'}.\n<activites>${JSON.stringify(acts.map((x) => ({ cle: x.key, nom: x.name, objet: x.description })))}</activites>\n<enseignements>${JSON.stringify(lessons)}</enseignements>` });
+      const { data } = await host.ai.run(db, { purpose: 'taches', system: TASKS_SYSTEM, schema: tasksSchema, effort: 'high', affairId, userId: o.userId, context: `<exigences client="${attr(a.clientName)}">\n${findings.map((f) => `${f.code} [${f.category}, ${f.obligation}, ${f.priority}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>`, prompt: `Affaire : ${a.name}. Type d'offre : ${a.serviceType}. Remise : ${a.dueAt ? formatDay(dayOf(a.dueAt), 'long') : 'non fixée'}.\n<activites>${packed(acts.map((x) => ({ cle: x.key, nom: x.name, objet: x.description })))}</activites>\n<enseignements>${packed(lessons)}</enseignements>` });
       const m = mergeClaude(rules, data, new Map(findings.map((f) => [f.code, f.id])), new Set(acts.map((x) => x.key)), findings.filter((f) => f.obligation === 'obligatoire' && f.category !== 'critere'));
       draft = m.tasks; notes = m.notes; origin = 'claude';
     } else if (o.engine === 'claude') throw new FatalJobError(st.reason!);
@@ -240,7 +240,7 @@ export const taskRoutes: Route[] = [
       if (!d) throw notFound('Livrable');
       await writable(c, { id: d.tid, assigneeId: d.assigneeId, activityId: d.activityId });
       const f = await c.db.q<any>(`select f.code, f.category, f.obligation, f.title, f.statement, f.source_excerpt from task_findings x join findings f on f.id = x.finding_id where x.task_id = $1 and f.status <> 'rejete'`, [d.tid]), brief = await c.db.one<any>(`select content from briefs where affair_id = $1 order by version desc limit 1`, [c.affair.id]), lessons = await c.db.q<any>(`select k.title, k.body from knowledge_uses u join knowledge k on k.id = u.knowledge_id where u.affair_id = $1 and u.decision = 'retenue'`, [c.affair.id]), a = await affairName(c.db, c.affair.id);
-      const { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: DRAFT_SYSTEM, schema: draftSchema, affairId: c.affair.id, userId: c.user.id, context: `<synthese>${JSON.stringify(brief?.content ?? [])}</synthese>\n<exigences>${JSON.stringify(f)}</exigences>\n<enseignements>${JSON.stringify(lessons)}</enseignements>`, prompt: `Client : ${a.clientName}. Affaire : ${a.name}.\nContribution à rédiger : « ${d.title} » (rubrique : ${SECTIONS[d.section as Section] ?? 'aucune'}).\nTâche : ${d.taskTitle}. ${d.description}\nCritères d'acceptation : ${(d.acceptance as any[]).map((x) => x.text).join(' ; ')}\nConsignes de l'auteur : ${c.body.instructions || 'aucune'}` });
+      const { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: DRAFT_SYSTEM, schema: draftSchema, affairId: c.affair.id, userId: c.user.id, context: `<synthese>${packed(brief?.content ?? [])}</synthese>\n<exigences>${packed(f)}</exigences>\n<enseignements>${packed(lessons)}</enseignements>`, prompt: `Client : ${a.clientName}. Affaire : ${a.name}.\nContribution à rédiger : « ${d.title} » (rubrique : ${SECTIONS[d.section as Section] ?? 'aucune'}).\nTâche : ${d.taskTitle}. ${d.description}\nCritères d'acceptation : ${(d.acceptance as any[]).map((x) => x.text).join(' ; ')}\nConsignes de l'auteur : ${c.body.instructions || 'aucune'}` });
       return { content: data.texte, toComplete: data.a_completer, model };
     },
   }),

@@ -16,6 +16,8 @@ export const REX_FIELDS: RexField[] = [
   { key: 'hypotheses', label: 'Hypothèses réutilisables', help: 'Hypothèses de chiffrage qui se sont vérifiées', required: false, kind: 'liste', knowledge: 'hypothese' },
 ];
 export const lines = (v: unknown): string[] => String(v ?? '').split('\n').map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter((x) => x.length > 2);
+/** « Aucun écart », « rien à signaler » : une réponse au questionnaire, sans enseignement à réutiliser. */
+export const isEmptyAnswer = (line: string): boolean => /^(aucune? (écart|risque|erreur|difficulté|remarque|incident|retard|point|problème)s?|rien à signaler|néant|sans objet|ras|n\/?a)(?![\p{L}\d])/iu.test(line.trim());
 export function missingAnswers(a: Record<string, unknown>): string[] {
   return REX_FIELDS.filter((f) => f.required && (f.kind === 'note' ? !(Number(a[f.key]) >= 1) : String(a[f.key] ?? '').trim().length < 3)).map((f) => f.label.toLowerCase());
 }

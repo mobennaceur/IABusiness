@@ -1,6 +1,7 @@
 /** Scénario 4 : validation hiérarchique du prix, refus motivé, correction, nouvelle validation si le prix change. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Client } from '../../src/api/client.ts';
+import { planSteps } from '../../src/api/modules/approvals.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 import { approve } from '../parcours.ts';
 
@@ -61,6 +62,14 @@ it('exige un motif et un auteur pour un TJM hors grille', async () => {
   await c.patch(one, { dailyRate: l.dailyRate + 37, rateReason: 'Tarif négocié avec le client pour ce lot' });
   const after = (await c.get<any>(`${url}/${draft.id}`)).lines.find((x: any) => x.id === l.id);
   expect(after.rateSource).toMatch(/Camille Roussel.*Tarif négocié/);
+});
+it('fait relire par un directeur les charges d’une activité sans responsable, ou dont le responsable est le demandeur', async () => {
+  const acts = await b.db.q<any>(`select a.id, a.name, a.lead_id, d.director_id from activities a join divisions d on d.id = a.division_id where a.lead_id is not null order by a.position`), [orphan, own] = [acts[0]!, acts.find((x) => x.directorId !== acts[0]!.directorId && x.leadId !== acts[0]!.leadId)!];
+  await b.db.update('activities', orphan.id, { leadId: null });
+  const policy = await b.db.one<any>(`select * from approval_policies where name = 'Chiffrage standard'`), steps = await planSteps(b.db, policy, { amount: 100_000, activityIds: [orphan.id, own.id], divisionId: null, serviceType: 'forfait', ownerId: null } as any, own.leadId).catch((e) => e), first = Array.isArray(steps) ? steps.filter((s) => s.resolver === 'responsable_activite') : steps;
+  expect(first).toHaveLength(2);
+  expect(first.find((s: any) => s.label.includes(orphan.name))).toMatchObject({ approverIds: [orphan.directorId] }); expect(first.find((s: any) => s.label.includes(own.name))).toMatchObject({ approverIds: [own.directorId] });
+  await b.db.update('activities', orphan.id, { leadId: orphan.leadId });
 });
 it('choisit le circuit d’après le montant, la marge et le risque', async () => {
   const admin = await b.as('Noël'), sim = (x: object) => admin.post<any>('/admin/circuits/simulation', { objectType: 'chiffrage', amount: 300_000, marginRate: 0.35, serviceType: 'forfait', divisionId: null, riskLevel: 'faible', ...x });

@@ -47,6 +47,7 @@ it('fait agir une clé d’API avec les droits de son compte, jusqu’à sa rév
   expect(key).toMatch(/^bok/); expect((await k.get<any>('/moi')).lastName).toBe('Fontaine');
   expect((await refusal(k.get('/admin/journal'))).status).toBe(403);
   expect(JSON.stringify(await admin.get('/admin/cles'))).not.toContain(key);
+  expect((await (await b.as('Fontaine')).get<any[]>('/notifications')).some((n) => /agit en votre nom/.test(n.title)), 'le titulaire est prévenu').toBe(true);
   await admin.del(`/admin/cles/${id}`); expect((await refusal(k.get('/moi'))).status).toBe(401);
 });
 it('crée un rôle sur mesure dont l’effet est immédiat, sans permettre de s’accorder des droits', async () => {
@@ -58,6 +59,8 @@ it('crée un rôle sur mesure dont l’effet est immédiat, sans permettre de s�
   expect((await refusal(c.patch(`/affaires/${list[0].id}`, { name: 'Modification interdite' }))).status).toBe(403);
   expect((await refusal(admin.patch(`/admin/utilisateurs/${b.people.find((p) => p.lastName === 'Noël')!.id}`, { roleIds: [id] }))).status).toBe(409);
   expect((await refusal(admin.del(`/admin/roles/${id}`))).status).toBe(409);
+  // Élargir un rôle que l'on porte revient à s'accorder des droits.
+  const mine = (await b.db.one<any>(`select id, permissions from roles where key = 'administrateur'`))!, wider = await refusal(admin.patch(`/admin/roles/${mine.id}`, { permissions: [...mine.permissions, 'affaire.voir.toutes'] })); expect(wider.status).toBe(409); expect(wider.message).toContain('Vous portez ce rôle');
 });
 it('ne laisse jamais l’application sans administrateur', async () => {
   const admin = await b.as('Noël'), role = await b.db.one<any>(`select id, permissions from roles where key = 'administrateur'`);

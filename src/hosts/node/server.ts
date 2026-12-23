@@ -15,8 +15,9 @@ import { weakness } from '../../api/modules/session.ts';
 import { boot, scheduleAlerts } from '../install.ts';
 
 // Les échéances et les jours ouvrés se comptent à l'heure de Paris, quel que soit le fuseau de la machine.
-process.env.TZ ??= 'Europe/Paris';
-const env = process.env, here = dirname(fileURLToPath(import.meta.url)), first = (...p: string[]) => p.map((x) => resolve(here, x)).find(existsSync) ?? resolve(here, p[0]!);
+process.env.TZ ||= 'Europe/Paris';
+// Une variable laissée vide, comme dans un fichier .env à compléter, vaut une variable absente.
+const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== '')) as NodeJS.ProcessEnv, here = dirname(fileURLToPath(import.meta.url)), first = (...p: string[]) => p.map((x) => resolve(here, x)).find(existsSync) ?? resolve(here, p[0]!);
 const WEB = first('web', '../../../dist/web'), PUBLIC = first('web', '../../../public'), MIGRATIONS = first('migrations', '../../db/migrations'), PORT = +(env.PORT ?? 8080), DEMO = env.BIDOPS_DEMO === '1', DATA = env.BIDOPS_DATA ?? '.data', MAX_BODY = 60 * 1024 * 1024;
 
 /** Fichiers sur disque, rangés par préfixe et nommés au hasard. */
@@ -65,6 +66,8 @@ app.all('/api/*', async (c) => {
   if (+(c.req.header('content-length') ?? 0) > MAX_BODY) return c.json({ code: 'taille', message: 'Envoi trop volumineux : 60 Mo au maximum.' }, 413);
   const headers = new Headers(c.req.raw.headers);
   headers.set('x-client-ip', ip);
+  // Derrière un mandataire HTTPS, le cookie de session est marqué « Secure » ; sans mandataire déclaré, l'en-tête reçu n'est pas cru.
+  if (env.BIDOPS_HTTPS === '1') headers.set('x-forwarded-proto', 'https'); else if (env.BIDOPS_PROXY !== '1') headers.delete('x-forwarded-proto');
   return api.fetch(new Request(c.req.raw, { headers }));
 });
 app.get('*', async (c) => {

@@ -26,7 +26,7 @@ export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>
 export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={cx('champ min-h-20 resize-y', className)} {...p} />;
 export function Select({ options, empty, className, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { options: Record<string, string> | [string, string][]; empty?: string }) { return <select className={cx('champ', className)} {...p}>{empty !== undefined && <option value="">{empty}</option>}{(Array.isArray(options) ? options : Object.entries(options)).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>; }
 /** Filtre au-dessus d'une liste : même champ, plus compact. */
-export const Filter = ({ className, ...p }: Parameters<typeof Select>[0]) => <Select className={cx('min-h-8.5 w-auto max-w-48 text-sm', className)} {...p} />;
+export const Filter = ({ className, ...p }: Parameters<typeof Select>[0]) => <Select className={cx('min-h-8.5 w-auto text-sm', className ?? 'max-w-48')} {...p} />;
 export function NumberInput({ value, onValue, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value'> & { value: number | null | undefined; onValue(v: number | null): void }) {
   const [text, set] = useState(value === null || value === undefined ? '' : String(value).replace('.', ',')), last = useRef(value);
   useEffect(() => { if (value !== last.current) { last.current = value; set(value === null || value === undefined ? '' : String(value).replace('.', ',')); } }, [value]);

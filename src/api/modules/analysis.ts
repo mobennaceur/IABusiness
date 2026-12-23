@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { CATEGORIES, NATURES, OBLIGATIONS, PRIORITIES, REVIEW_STATUSES, type Category } from '@shared/domain.ts';
 import { formatDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { ANALYSIS_SYSTEM, analysisSchema, inert } from '@engine/ai/prompts.ts';
+import { ANALYSIS_SYSTEM, analysisSchema, inert, attr } from '@engine/ai/prompts.ts';
 import { analyzeByRules, headline, slaValues, topicsOf, volumesIn } from '@engine/analysis/rules.ts';
 import type { AnalysisResult, DraftFinding, FindingValue, SourcePassage } from '@engine/analysis/types.ts';
 import { writeDocx, type Block } from '@engine/documents/docx-writer.ts';
@@ -30,7 +30,7 @@ function valueOf(category: string, statement: string): FindingValue | null {
 }
 
 async function analyzeWithClaude(host: Host, affairId: string, userId: string | null, passages: SourcePassage[], ctx: Awaited<ReturnType<typeof affairName>>, rules: AnalysisResult): Promise<{ result: AnalysisResult; model: string; stats: Record<string, number> }> {
-  const context = `<dossier client="${inert(ctx.clientName)}" affaire="${inert(ctx.name)}">\n${passages.map((p, i) => `[p${i}] (${p.document}${p.page ? `, page ${p.page}` : ''}${p.section ? `, ${inert(p.section)}` : ''}) ${inert(p.text)}`).join('\n')}\n</dossier>`;
+  const context = `<dossier client="${attr(ctx.clientName)}" affaire="${attr(ctx.name)}">\n${passages.map((p, i) => `[p${i}] (${attr(p.document)}${p.page ? `, page ${p.page}` : ''}${p.section ? `, ${inert(p.section)}` : ''}) ${inert(p.text)}`).join('\n')}\n</dossier>`;
   const { data, model } = await host.ai.run(host.db, { purpose: 'analyse', system: ANALYSIS_SYSTEM, context, prompt: `Analyse ce dossier. Type d'offre présumé : ${ctx.serviceType}. Type de consultation : ${ctx.consultationType}. Client : ${ctx.clientName}. Date du jour : ${today()}.`, schema: analysisSchema, effort: 'high', maxTokens: 64_000, affairId, userId });
   let refused = 0;
   const findings = data.constats.map((c): DraftFinding => {

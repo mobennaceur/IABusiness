@@ -16,7 +16,7 @@ import { newId } from '../../api/kernel/crypto.ts';
 import type { Db } from '../../api/kernel/db.ts';
 import { reseal } from '../../api/kernel/journal.ts';
 import type { Host } from '../../api/kernel/route.ts';
-import { lines, REX_FIELDS } from '../../api/modules/rex-form.ts';
+import { REX_FIELDS, isEmptyAnswer, lines } from '../../api/modules/rex-form.ts';
 import type { BaseIds } from './base.ts';
 import * as dossiers from './consultations.ts';
 import { brevanneTexts, meridiaTexts, saoneTexts, solenneTexts, vauclairTexts, type Text } from './contributions.ts';
@@ -219,9 +219,9 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
       await t.insert('estimate_versions', { id: versionId, estimateId, affairId: id, version: 1, status: 'approuve', origin: 'humain', note: 'Total repris de l’historique, sans détail par ligne', horizonMonths: p.type === 'mco' ? 36 : 12, totals: { days: p.days, oneOff: p.type === 'mco' ? 0 : sell, transition: 0, monthly: p.type === 'mco' ? Math.round(sell / 36) : 0, recurring: p.type === 'mco' ? sell : 0, sell, cost, margin: sell - cost, marginRate: p.margin, adjustment: 0, adjustmentDays: 0, lines: 0, incomplete: 0, byLot: [], byProfile: [], averageRate: sell / p.days }, createdBy: owner, createdAt: `${addDays(sent, -4)}T10:00:00Z`, approvedAt: `${addDays(sent, -2)}T10:00:00Z` });
       await t.update('estimates', estimateId, { approvedVersionId: versionId });
       if (!p.rex) { if (p.outcome) await t.insert('retrospectives', { affairId: id, answers: { motif: p.motif ?? '' }, completedAt: `${end}T14:00:00Z`, completedBy: owner }); continue; }
-      await t.insert('retrospectives', { affairId: id, answers: p.rex, estimatedDays: p.days, completedAt: `${end}T14:00:00Z`, completedBy: owner });
+      await t.insert('retrospectives', { affairId: id, answers: p.rex, estimatedDays: p.bid?.[0] ?? null, actualDays: p.bid?.[1] ?? null, completedAt: `${end}T14:00:00Z`, completedBy: owner });
       const sector = CLIENTS.find((x) => x[0] === p.client)!, context = { serviceType: p.type, sector: sector[2], technologies: p.tech, topics: p.topics, users: p.users ?? null, applications: p.applications ?? null };
-      await t.insert('knowledge', REX_FIELDS.filter((f) => f.knowledge).flatMap((f) => (f.kind === 'liste' ? lines(p.rex![f.key]) : [String(p.rex![f.key] ?? '').trim()].filter((x) => x.length > 20)).map((body) => { const title = truncate(body.split(/(?<=[.:])\s+/)[0]!.replace(/[.:]$/, ''), 110); return { id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...p.tech.slice(0, 5)], context, affairId: id, sourceLabel: `REX ${reference}, ${sector[1]}`, divisionId: base.divisions[p.division], searchText: normalize(`${title} ${body} ${p.tech.join(' ')} ${sector[2]}`), createdBy: owner, createdAt: `${end}T14:30:00Z` }; })));
+      await t.insert('knowledge', REX_FIELDS.filter((f) => f.knowledge).flatMap((f) => (f.kind === 'liste' ? lines(p.rex![f.key]) : [String(p.rex![f.key] ?? '').trim()].filter((x) => x.length > 20)).filter((x) => !isEmptyAnswer(x)).map((body) => { const title = truncate(body.split(/(?<=[.:])\s+/)[0]!.replace(/[.:]$/, ''), 110); return { id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...p.tech.slice(0, 5)], context, affairId: id, sourceLabel: `REX ${reference}, ${sector[1]}`, divisionId: base.divisions[p.division], searchText: normalize(`${title} ${body} ${p.tech.join(' ')} ${sector[2]}`), createdBy: owner, createdAt: `${end}T14:30:00Z` }; })));
     }
   });
 }

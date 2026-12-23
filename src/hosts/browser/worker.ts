@@ -16,8 +16,18 @@ const tell = (m: FromHost) => { last = m; for (const p of ports) p.postMessage(m
 // L'adresse de base est celle de la page : les ressources publiques sont à côté du dossier des scripts.
 const BASE = new URL('../', self.location.href).href;
 
+/** Une seule instance écrit dans la base : le verrou est tenu tant que ce worker vit. Sans worker partagé, un second onglet attend, puis l'explique. */
+let holding: Promise<void> | null = null;
+const hold = (): Promise<void> => (holding ??= new Promise((ok, ko) => {
+  if (!navigator.locks) { ok(); return; }
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
+  navigator.locks.request(`base-${DATABASE}`, { signal: stop.signal }, () => { clearTimeout(timer); ok(); return new Promise<never>(() => {}); }).catch(() => { holding = null; ko(new Busy()); });
+}));
+class Busy extends Error { constructor() { super('BidOps est déjà ouvert dans un autre onglet de ce navigateur. Fermez-le, puis réessayez.'); } }
+
 async function start(): Promise<void> {
   try {
+    await hold();
     const driver = await openPglite(`idb://${DATABASE}`);
     close = () => driver.close();
     booted = await boot({
@@ -26,16 +36,20 @@ async function start(): Promise<void> {
     });
     api = booted.api;
     tell({ t: 'pret' });
-    const alerts = () => booted && scheduleAlerts(booted.host).catch((e) => console.warn('[alertes]', e));
-    alerts(); setInterval(alerts, 15 * 60_000);
-  } catch (e: any) { console.error(e); tell({ t: 'panne', message: String(e?.message ?? e) }); }
+    alerts();
+  } catch (e: any) { console.error(e); tell({ t: 'panne', message: String(e?.message ?? e), occupee: e instanceof Busy }); }
 }
+const alerts = () => { if (booted && !wiping) scheduleAlerts(booted.host).catch((e) => console.warn('[alertes]', e)); };
+setInterval(alerts, 15 * 60_000);
+/** Efface la base puis en reconstruit une neuve dans le même worker : un autre onglet ouvert retrouve ainsi une application en état de marche. */
 async function wipe(): Promise<void> {
   wiping = true;
   booted?.runner.stop();
   await booted?.runner.idle();
   await close?.();
   await new Promise<void>((ok, ko) => { const r = indexedDB.deleteDatabase(`/pglite/${DATABASE}`); r.onsuccess = () => ok(); r.onerror = () => ko(r.error); r.onblocked = () => ok(); });
+  booted = null; api = null; close = null; wiping = false;
+  tell({ t: 'progression', percent: 0, step: 'Démarrage' });
 }
 function attach(port: Port): void {
   ports.add(port);
@@ -43,7 +57,7 @@ function attach(port: Port): void {
   port.onmessage = async ({ data: m }) => {
     if (m.t === 'etat') { port.postMessage(last); return; }
     const reply = (status: number, body: ArrayBuffer | null, headers: [string, string][] = []) => port.postMessage({ t: 'reponse', id: m.id, status, headers, body }, body ? [body] : []);
-    if (m.t === 'effacer') { try { await wipe(); reply(204, null); } catch (e: any) { reply(500, new TextEncoder().encode(JSON.stringify({ code: 'erreur', message: String(e?.message ?? e) })).buffer as ArrayBuffer, [['content-type', 'application/json']]); } return; }
+    if (m.t === 'effacer') { try { await wipe(); reply(204, null); void start(); } catch (e: any) { reply(500, new TextEncoder().encode(JSON.stringify({ code: 'erreur', message: String(e?.message ?? e) })).buffer as ArrayBuffer, [['content-type', 'application/json']]); } return; }
     if (!api || wiping) { reply(503, new TextEncoder().encode(JSON.stringify({ code: 'demarrage', message: 'L’application démarre encore.' })).buffer as ArrayBuffer, [['content-type', 'application/json']]); return; }
     const r = await api.fetch(new Request(m.url, { method: m.method, headers: m.headers, body: m.body && m.method !== 'GET' ? m.body : undefined }));
     reply(r.status, r.status === 204 ? null : await r.arrayBuffer(), [...r.headers]);

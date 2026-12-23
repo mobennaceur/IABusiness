@@ -9,6 +9,10 @@ const priority = z.enum(['P1', 'P2', 'P3', 'P4']), confidence = z.enum(['haute',
 
 /** Texte venu d'un document ou d'une saisie, placé entre balises : il ne peut ni fermer la sienne ni en ouvrir une autre. */
 export const inert = (s: string | null | undefined): string => (s ?? '').replace(/<(?=\/?[a-z]+[\s>])/gi, '‹');
+/** Même garantie pour un texte placé dans un attribut de balise. */
+export const attr = (s: string | null | undefined): string => inert(s).replace(/"/g, '”').replace(/\s+/g, ' ');
+/** Et pour une structure transmise en JSON. */
+export const packed = (v: unknown): string => inert(JSON.stringify(v));
 
 const RULES = `Règles de travail
 - Tu écris en français professionnel : phrases courtes, verbes concrets, chiffres plutôt qu'adjectifs.

@@ -1,0 +1,58 @@
+# Tests
+
+Relevé du 23 décembre 2026, version 1.0.0 : 137 tests sur les moteurs, l'API et le serveur, dont 89 sur l'API rejoués sur PostgreSQL 16, et 14 parcours dans Chrome.
+
+## Lancer les tests
+
+```bash
+npm test                                   # moteurs, API, serveur (environ une minute et demie)
+npm run build:pages && npm run test:e2e    # parcours dans Chromium
+BIDOPS_TEST_PG=postgres://utilisateur:motdepasse@hote:5432/postgres npx vitest run tests/api
+```
+
+La dernière commande crée et supprime une base par fichier de test ; le compte doit pouvoir créer des bases. Pour les parcours, `CHROME=/chemin/vers/chrome` emploie un navigateur déjà installé.
+
+Les tests de l'API passent par les mêmes routes que l'interface, sur une copie de la base de démonstration. Rien n'est simulé, sauf l'API Claude et la plateforme de compétences, remplacées par des serveurs locaux qui respectent leur protocole.
+
+## Scénarios demandés
+
+| Scénario | Fichier | Ce qui est vérifié |
+|---|---|---|
+| Consultation au forfait, plusieurs activités | `api/forfait` | Du PDF brut à la clôture : lecture, analyse sourcée, plan, contributions, audit, prix, validation, présentation, remise, résultat, REX. Le dossier utilisé n'a servi à aucun réglage des règles |
+| Régie, plusieurs profils | `api/regie` | Deux missions extraites, scores expliqués, TJM pris en compte, disponibilité à confirmer, validation, prix par profil |
+| Offre MCO | `api/mco` | Volumes absents laissés vides, services du catalogue seulement, prise en charge, redevance et durée séparées, aller-retour Excel |
+| Chiffrage et validation hiérarchique | `api/validation` | Ordre des étapes, refus motivé, nouvelle version, nouveau circuit au-delà de 5 %, TJM hors grille motivé, activité sans responsable |
+| Contributions en retard | `api/echeances` | Retard, blocage, effet sur la remise, alerte unique par jour, recalage |
+| Audit et incohérences | `api/audit` | Engagement inférieur au cahier des charges, choix incompatibles, date impossible, formules creuses ; aucun signalement sur un texte conforme |
+| Génération PowerPoint | `api/forfait`, `api/proposition` | Fichier relu, prix identique au chiffrage, une seule diapositive régénérée, prix repris après une révision |
+| REX réemployé | `api/forfait` | Enseignement proposé dans une affaire comparable, avec sa source et ses limites |
+| Accès non autorisés | `api/acces`, `api/session` | Toutes les routes sans session, avec chaque compte, sur l'affaire d'un autre, par un objet d'une autre affaire |
+
+## Autres séries
+
+| Fichier | Contenu |
+|---|---|
+| `unit/moteurs` | Jours ouvrés, chemin critique, projection, calcul du prix, simulation, rapprochement |
+| `unit/documents` | Tableaux PDF, même résultat depuis un PDF et un Word, fichiers trompeurs |
+| `api/claude` | Repli sur les règles, extrait inventé refusé, instruction cachée neutralisée, budget, erreurs de l'API |
+| `api/pilotage` | Indicateurs égaux à un calcul direct sur la base, limités aux droits, filtres, export |
+| `api/integration` | Plateforme de compétences absente, défaillante ou hors contrat |
+| `api/donnees` | Sauvegarde et restauration, installation sans donnée fictive |
+| `host/serveur` | Démarrage, en-têtes, limites de débit, arrêt et reprise |
+| `host/installation` | Chargement de démonstration interrompu puis repris |
+| `e2e/parcours` | Onze parcours à l'écran, sans aucune erreur de script |
+| `e2e/ergonomie` | Accessibilité et débordement sur quarante-trois écrans |
+| `e2e/onglets` | Réinitialisation depuis un onglet, l'autre restant utilisable |
+
+## Vérifié à la main
+
+- Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul au retour de la base.
+- Présentations produites, ouvertes dans LibreOffice et relues diapositive par diapositive.
+
+## Non vérifié
+
+- **API Claude avec une clé réelle.**
+- **Construction et exécution des conteneurs.**
+- Ouverture des présentations dans Microsoft PowerPoint : seule la conformité du format et le rendu LibreOffice ont été contrôlés.
+- Lecteur d'écran, Safari et Firefox.
+- Charge : aucun essai au-delà d'un utilisateur.
