@@ -30,7 +30,7 @@ function duration(norm: string): { value: number; unit: 'min' | 'h' | 'ho' | 'jo
 export const UNIT_LABEL: Record<string, string> = { '%': ' %', min: ' min', h: ' h', ho: ' h ouvrées', jo: ' j ouvrés', j: ' j' };
 const scopeOf = (norm: string): string => (/\bp1\b|bloquant|critique/.test(norm) ? 'bloquant' : /\bp2\b|majeur/.test(norm) ? 'majeur' : /\bp3\b|mineur|localisee/.test(norm) ? 'mineur' : 'global');
 
-function slaValues(norm: string): FindingValue[] {
+export function slaValues(norm: string): FindingValue[] {
   const out: FindingValue[] = [], cells = norm.split(' | '), scope = scopeOf(cells[0] ?? norm), d = duration(norm);
   const add = (metric: 'disponibilite' | 'prise_en_charge' | 'retablissement' | 'rto' | 'rpo', s: string, v: { value: number; unit: any } | null) => { if (v) out.push({ kind: 'sla', metric, scope: s, ...v }); };
   const pc = norm.match(/(?:disponibilite)[^|%]*?(?:\|[^|%]*?)?(\d{2}(?:[.,]\d+)?)\s*%/);

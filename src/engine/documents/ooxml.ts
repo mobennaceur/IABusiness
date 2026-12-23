@@ -47,3 +47,8 @@ export async function readRels(zip: JSZip, part: string): Promise<Map<string, Re
   }
   return out;
 }
+/** Archive finale sans entrées de dossier : certains services de coédition les refusent. */
+export async function packZip(zip: JSZip, mimeType: string): Promise<Uint8Array> {
+  for (const [name, f] of Object.entries(zip.files)) if (f.dir) delete zip.files[name];
+  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType });
+}

@@ -1,5 +1,6 @@
 /** Écriture de documents Word simples et propres, à la charte : Open Sans, bleu nuit, titres numérotés par style. */
 import JSZip from 'jszip';
+import { packZip } from './ooxml.ts';
 
 export type Block =
   | { t: 'h1' | 'h2' | 'h3' | 'p' | 'li' | 'title' | 'subtitle' | 'note'; text: string }
@@ -46,5 +47,5 @@ export async function writeDocx(blocks: Block[], meta: { title: string; author: 
   zip.file('word/numbering.xml', X + numbering);
   zip.file('word/footer1.xml', `${X}<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="${W}"/></w:tabs></w:pPr>${runs(meta.footer ?? meta.title, '<w:color w:val="4F6378"/><w:sz w:val="17"/>')}<w:r><w:rPr><w:sz w:val="17"/></w:rPr><w:tab/></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p></w:ftr>`);
   zip.file('word/document.xml', `${X}<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${OD}"><w:body>${body}<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`);
-  return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+  return packZip(zip, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 }
