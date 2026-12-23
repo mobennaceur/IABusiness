@@ -6,9 +6,9 @@ export function connect(onProgress: (percent: number, step: string) => void): Pr
   return new Promise((ready, fail) => {
     const waiting = new Map<number, (m: Extract<FromHost, { t: 'reponse' }>) => void>();
     let seq = 0, port: { postMessage(m: ToHost, t?: Transferable[]): void; onmessage: ((e: MessageEvent<FromHost>) => void) | null };
-    const options = { type: 'module' as const, name: 'bidops' };
-    if (typeof SharedWorker !== 'undefined') { const w = new SharedWorker(new URL('./worker.ts', import.meta.url), options); w.onerror = (e) => fail(new Error((e as ErrorEvent).message || 'Le moteur local n’a pas pu démarrer.')); port = w.port as any; }
-    else { const w = new Worker(new URL('./worker.ts', import.meta.url), options); w.onerror = (e) => fail(new Error(e.message || 'Le moteur local n’a pas pu démarrer.')); port = w as any; }
+    // Options littérales : la compilation doit pouvoir les lire pour empaqueter le worker.
+    if (typeof SharedWorker !== 'undefined') { const w = new SharedWorker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'bidops' }); w.onerror = (e) => fail(new Error((e as ErrorEvent).message || 'Le moteur local n’a pas pu démarrer.')); port = w.port as any; }
+    else { const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'bidops' }); w.onerror = (e) => fail(new Error(e.message || 'Le moteur local n’a pas pu démarrer.')); port = w as any; }
     const send = (m: ToHost, t?: Transferable[]) => port.postMessage(m, t), ask = (make: (id: number) => ToHost, t?: Transferable[]) => new Promise<Extract<FromHost, { t: 'reponse' }>>((ok) => { const id = ++seq; waiting.set(id, ok); send(make(id), t); });
     port.onmessage = ({ data: m }) => {
       if (m.t === 'progression') onProgress(m.percent, m.step);

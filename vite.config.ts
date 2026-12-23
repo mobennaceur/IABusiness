@@ -8,11 +8,14 @@ const at = (p: string) => fileURLToPath(new URL(p, import.meta.url)), server = p
 export default defineConfig({
   // Chemins relatifs : la même compilation se sert depuis un sous-dossier (GitHub Pages) ou une racine.
   base: './',
-  plugins: [react(), tailwind()],
+  plugins: [react({ jsxImportSource: '@web/jsx' }), tailwind()],
   resolve: { alias: { '@shared': at('src/shared'), '@engine': at('src/engine'), '@api': at('src/api'), '@web': at('src/web') } },
   define: { __HOST__: JSON.stringify(server ? 'serveur' : 'navigateur'), __VERSION__: JSON.stringify(pkg.version) },
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['@electric-sql/pglite'] },
   server: { port: 5173, proxy: server ? { '/api': 'http://127.0.0.1:8080' } : undefined },
-  build: { target: 'es2023', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
+  build: {
+    target: 'es2023', emptyOutDir: true, chunkSizeWarningLimit: 1500,
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'icones', test: /node_modules[\\/]lucide-react/ }, { name: 'socle', test: /node_modules[\\/](react|react-dom|react-router|scheduler|@tanstack)[\\/]/ }] } } },
+  },
 });

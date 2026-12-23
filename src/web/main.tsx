@@ -1,0 +1,23 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { StrictMode, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { HashRouter } from 'react-router';
+import { App } from './App.tsx';
+import { ApiError, setTransport } from './lib/api.ts';
+import { ToastProvider } from './lib/hooks.tsx';
+import { AskProvider, Toasts } from './ui/index.tsx';
+import { Boot } from './pages/Boot.tsx';
+import './styles.css';
+
+const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, gcTime: 10 * 60_000, retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status >= 400 && e.status < 500), refetchOnWindowFocus: true } } });
+function Root() {
+  const [state, set] = useState<{ ready: boolean; percent: number; step: string; error: string | null }>({ ready: __HOST__ === 'serveur', percent: 0, step: 'Démarrage', error: null });
+  useEffect(() => {
+    if (__HOST__ === 'serveur') return;
+    let alive = true;
+    import('../hosts/browser/transport.ts').then((m) => m.connect((percent, step) => alive && set((s) => ({ ...s, percent, step })))).then((t) => { if (!alive) return; setTransport(t); set((s) => ({ ...s, ready: true })); }, (e) => alive && set((s) => ({ ...s, error: String(e?.message ?? e) })));
+    return () => { alive = false; };
+  }, []);
+  return state.ready ? <HashRouter><App /></HashRouter> : <Boot percent={state.percent} step={state.step} error={state.error} />;
+}
+createRoot(document.getElementById('racine')!).render(<StrictMode><QueryClientProvider client={client}><ToastProvider render={(list, close) => <Toasts list={list} close={close} />}><AskProvider><Root /></AskProvider></ToastProvider></QueryClientProvider></StrictMode>);

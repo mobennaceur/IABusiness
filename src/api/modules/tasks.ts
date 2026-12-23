@@ -73,7 +73,7 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
     await t.insert('task_findings', fresh.flatMap((d) => [...new Set(d.findingIds)].map((findingId) => ({ taskId: ids.get(d.key), findingId }))));
     await t.insert('deliverables', fresh.flatMap((d) => d.deliverables.map((x, position) => ({ id: newId('liv'), affairId, taskId: ids.get(d.key), title: x.title, section: x.section, position }))));
     await journal(t, SYSTEM, { action: 'planifier', objectType: 'plan', affairId, summary: `Plan de travail : ${fresh.length} tâches (${origin === 'claude' ? 'Claude' : 'moteur de règles'})${plan.feasible ? '' : ', délai insuffisant'}`, details: { notes, longueur: plan.length, fenetre: plan.window } });
-    for (const [who, list] of Map.groupBy(order.filter((d) => d.kind === 'tache'), (d) => (d.activity ? byKey.get(d.activity)?.leadId : null) ?? a.ownerId)) await notify(t, [who], { kind: 'tache', title: `${plural(list.length, 'contribution')} attendue(s) sur ${a.reference}`, body: `${a.name}, remise le ${formatDay(due)}`, link: `/affaires/${affairId}/taches`, affairId });
+    for (const [who, list] of Map.groupBy(order.filter((d) => d.kind === 'tache'), (d) => (d.activity ? byKey.get(d.activity)?.leadId : null) ?? a.ownerId)) await notify(t, [who], { kind: 'tache', title: `${plural(list.length, 'contribution attendue', 'contributions attendues')} sur ${a.reference}`, body: `${a.name}, remise le ${formatDay(due)}`, link: `/affaires/${affairId}/taches`, affairId });
     return { created: fresh.length, feasible: plan.feasible };
   });
 }
@@ -175,7 +175,7 @@ export const taskRoutes: Route[] = [
         const open = await c.db.q<any>(`select title from deliverables where task_id = $1 and required and status <> 'valide' and section is not null`, [t.id]);
         if (open.length) throw conflict(`Livrable à valider d’abord : ${open.map((x) => x.title).join(', ')}.`);
         const subs = await c.db.one<any>(`select count(*)::int as n from tasks where parent_id = $1 and status not in ('validee', 'annulee')`, [t.id]);
-        if (subs!.n) throw conflict(`${plural(subs!.n, 'sous-tâche')} encore ouverte(s).`);
+        if (subs!.n) throw conflict(`${plural(subs!.n, 'sous-tâche encore ouverte', 'sous-tâches encore ouvertes')}.`);
       } else if (to === 'annulee') { if (!c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden(); if (!c.body.reason) throw invalid('Indiquez pourquoi la tâche est annulée.'); }
       else { await writable(c, t); if (to === 'bloquee' && !c.body.reason) throw invalid('Indiquez ce qui bloque.'); if (t.status === 'validee' && !c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden('Seul le responsable peut rouvrir une tâche validée.'); }
       await c.db.update('tasks', t.id, { status: to, ...touch, blockedReason: to === 'bloquee' ? c.body.reason : null, ...(to === 'validee' ? { progress: 100, completedAt: now, validatedAt: now, validatedBy: c.user.id } : { validatedAt: null, validatedBy: null, completedAt: null }), ...(to === 'a_valider' ? { progress: Math.max(t.progress, 90) } : {}) });
@@ -255,9 +255,14 @@ export const taskRoutes: Route[] = [
     async handler(c) { const id = newId('com'); await c.db.insert('comments', { id, affairId: c.affair.id, objectType: c.body.type, objectId: c.body.id, body: c.body.body, authorId: c.user.id }); if (c.body.type === 'tache') { const t = await taskOf(c, c.body.id); await notify(c.db, [c.affair.ownerId, ...(await audience(c.db, t))], { kind: 'commentaire', title: `${c.user.firstName} ${c.user.lastName} a commenté ${t.code}`, body: c.body.body.slice(0, 160), link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id }, c.user.id); } return { id }; },
   }),
   route({
-    method: 'GET', path: '/contributions', tag: 'Tâches', summary: 'Suivre les contributions de toutes les affaires', access: 'connecte', query: z.object({ vue: z.enum(['miennes', 'activite', 'suivies']).default('miennes') }),
+    method: 'GET', path: '/contributions', tag: 'Tâches', summary: 'Suivre les contributions de toutes les affaires', access: 'connecte', query: z.object({ vue: z.enum(['miennes', 'activite', 'suivies', 'toutes']).default('miennes') }),
     async handler(c) {
-      const p: unknown[] = [], me = `$${p.push(c.user.id)}`, scope = c.query.vue === 'miennes' ? `(t.assignee_id = ${me} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${me}))` : c.query.vue === 'activite' ? `t.activity_id = any($${p.push(c.user.leads)}::text[])` : `(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or a.division_id = any($${p.push(c.user.permissions.has('affaire.voir.division') ? c.user.divisions : [])}::text[]))`;
+      // Un paramètre n'est ajouté que s'il est cité : PostgreSQL refuse un paramètre sans emploi, faute d'en connaître le type.
+      const p: unknown[] = [], $ = (v: unknown) => `$${p.push(v)}`, vue = c.query.vue;
+      let scope = 'true';
+      if (vue === 'miennes') { const me = $(c.user.id); scope = `(t.assignee_id = ${me} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${me}))`; }
+      if (vue === 'activite') scope = `t.activity_id = any(${$(c.user.leads)}::text[])`;
+      if (vue === 'suivies') { const me = $(c.user.id); scope = `(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or a.division_id = any(${$(c.user.permissions.has('affaire.voir.division') ? c.user.divisions : [])}::text[]))`; }
       return c.db.q(`select t.id, t.code, t.title, t.kind, t.status, t.priority, t.start_on, t.due_on, t.effort_days, t.progress, t.blocked_reason, t.phase, ${PERSON('u', 'assignee')}, case when ac.id is null then null else jsonb_build_object('id', ac.id, 'key', ac.key, 'name', ac.name, 'color', ac.color) end as activity, jsonb_build_object('id', a.id, 'reference', a.reference, 'name', a.name, 'client', cl.name, 'dueAt', a.due_at, 'stage', a.stage) as affair, (t.due_on < current_date and t.status not in ('validee', 'annulee', 'a_valider')) as late, ${DELIV}
         from tasks t join affairs a on a.id = t.affair_id join clients cl on cl.id = a.client_id left join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where ${scope} and t.status <> 'annulee' and (t.gate is null or t.gate = 'revue') and a.state = 'active' and a.stage not in ('remise', 'resultat', 'rex', 'cloture') and ${visibleSql(c.user, p)} order by t.due_on nulls last, t.priority`, p);
     },

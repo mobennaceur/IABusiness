@@ -72,14 +72,16 @@ const F_LONG = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'nume
 const F_NUM = fmt({ day: '2-digit', month: '2-digit', year: 'numeric' });
 export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 'long' | 'num' = 'moyen'): string {
   if (!d) return '';
-  const date = new Date(utc(dayOf(d)));
-  return (style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'num' ? F_NUM : F_MEDIUM).format(date);
+  const day = dayOf(d), text = (style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'num' ? F_NUM : F_MEDIUM).format(new Date(utc(day)));
+  return style !== 'num' && day.endsWith('-01') ? text.replace(/(^|\s)1(?=\s)/, '$11er') : text;
 }
+/** « 17:00 » → « 17 h », « 09:30 » → « 9 h 30 », en espaces insécables. */
+export const formatTime = (t: string): string => { const [h, m] = t.split(':'); return `${+h!}\u00a0h${m && m !== '00' ? `\u00a0${m}` : ''}`; };
 const F_TIME = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '';
   if (iso.length === 10) return formatDay(iso);
-  return `${formatDay(toDay(new Date(iso)))} à ${F_TIME.format(new Date(iso)).replace(':', ' h ')}`;
+  return `${formatDay(toDay(new Date(iso)))} à ${formatTime(F_TIME.format(new Date(iso)))}`;
 }
 /** Compte à rebours lisible : « J-12 », « Aujourd'hui », « Dépassée de 3 j ». */
 export function countdown(due: string | null | undefined, from: Day = today()): string {

@@ -38,20 +38,25 @@ export function skillFit(need: string, owned: string[]): { score: number; via?: 
 const LEVELS: Seniority[] = ['junior', 'confirme', 'senior', 'expert'];
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
+/** Une compétence obligatoire absente ne se compense pas par un bon tarif : elle plafonne le score. */
+const CAPS = [60, 45, 30];
+
 export function match(m: MissionNeed, c: Candidate, weights: Weights, now: Day): MatchResult {
   const strengths: string[] = [], gaps: string[] = [], warnings: string[] = [], parts: CriterionScore[] = [], matched: string[] = [], missing: string[] = [];
+  let cap = 100;
   const add = (criterion: MatchCriterion, score: number, detail: string) => parts.push({ criterion, score: clamp(score), weight: weights[criterion] ?? 0, detail });
   const owned = c.skills.map((s) => s.name).concat(c.experiences.flatMap((e) => e.skills ?? []));
 
   if (m.skills.length) {
     let sum = 0, max = 0;
-    const near: string[] = [];
+    const near: string[] = [], absent: string[] = [];
     for (const s of m.skills) {
       const w = (s.weight ?? 1) * (s.required ? 2 : 1), f = skillFit(s.name, owned), known = c.skills.find((k) => canon(k.name) === canon(s.name));
       const depth = f.score === 1 && known?.years !== undefined ? clamp(0.7 + known.years * 0.075) : f.score;
       sum += w * depth; max += w;
-      if (f.score >= 0.9) matched.push(s.name); else { if (f.via) near.push(`${s.name} (pratique ${f.via})`); else missing.push(s.name); if (s.required) gaps.push(f.via ? `${s.name} : pratique proche avec ${f.via}, à vérifier` : `Compétence obligatoire absente : ${s.name}`); }
+      if (f.score >= 0.9) matched.push(s.name); else { if (f.via) near.push(`${s.name} (pratique ${f.via})`); else missing.push(s.name); if (s.required) { if (f.via) gaps.push(`${s.name} : pratique proche avec ${f.via}, à vérifier`); else absent.push(s.name); } }
     }
+    if (absent.length) { cap = CAPS[Math.min(absent.length, CAPS.length) - 1]!; gaps.unshift(absent.length > 1 ? `Compétences obligatoires absentes : ${listFr(absent)}` : `Compétence obligatoire absente : ${absent[0]}`); }
     add('competences', sum / max, `${matched.length} sur ${m.skills.length} compétences${matched.length ? ` : ${listFr(matched)}` : ''}${near.length ? `. Proches : ${listFr(near)}` : ''}${missing.length ? `. Absentes : ${listFr(missing)}` : ''}`);
     const req = m.skills.filter((s) => s.required);
     if (req.length && req.every((s) => matched.includes(s.name))) strengths.push(`Toutes les compétences obligatoires : ${listFr(req.map((s) => s.name))}`);
@@ -114,5 +119,7 @@ export function match(m: MissionNeed, c: Candidate, weights: Weights, now: Day):
   } else add('langues', 1, 'Aucune langue exigée');
 
   const total = parts.reduce((n, p) => n + p.weight, 0) || 1;
-  return { candidateId: c.id, score: Math.round((parts.reduce((n, p) => n + p.score * p.weight, 0) / total) * 100), breakdown: parts, strengths: strengths.slice(0, 5), gaps, matched, missing, relevant, rateGap, warnings };
+  const raw = Math.round((parts.reduce((n, p) => n + p.score * p.weight, 0) / total) * 100);
+  if (raw > cap) warnings.unshift(`Score plafonné à ${cap} au lieu de ${raw} : ${gaps[0]!.toLowerCase().startsWith('compétences') ? 'plusieurs compétences obligatoires manquent' : 'une compétence obligatoire manque'}`);
+  return { candidateId: c.id, score: Math.min(raw, cap), breakdown: parts, strengths: strengths.slice(0, 5), gaps, matched, missing, relevant, rateGap, warnings };
 }

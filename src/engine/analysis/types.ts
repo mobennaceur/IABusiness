@@ -18,6 +18,6 @@ export interface DraftFinding {
   passageId: string | null; excerpt: string | null; question?: string;
 }
 export interface BriefSection { title: string; items: { text: string; refs: number[] }[] }
-export interface AffairHints { dueDay?: string; dueTime?: string; questionsDay?: string; defenseDay?: string; budget?: number; reference?: string; serviceType?: ServiceType; consultationType?: ConsultationType; name?: string }
+export interface AffairHints { /** Organisation nommée dans le dossier, à confirmer : ce n'est qu'une suggestion de fiche client. */ clientName?: string; dueDay?: string; dueTime?: string; questionsDay?: string; defenseDay?: string; budget?: number; reference?: string; serviceType?: ServiceType; consultationType?: ConsultationType; name?: string }
 export interface AnalysisResult { findings: DraftFinding[]; brief: BriefSection[]; hints: AffairHints }
 export interface AnalysisContext { serviceType: ServiceType; consultationType: ConsultationType; clientName: string; affairName: string }

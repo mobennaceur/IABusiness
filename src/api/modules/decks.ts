@@ -143,7 +143,7 @@ export async function composeDeck(host: Host, affairId: string, o: { engine: str
     await t.q(`update decks set status = 'remplace' where affair_id = $1 and status = 'brouillon'`, [affairId]);
     await t.insert('decks', { id, affairId, version, templateId: template.id, title: `Proposition ${a.clientName}`, estimateVersionId: estimateId, origin, createdBy: o.userId });
     await t.insert('slides', all.map((s, position) => ({ id: newId('dia'), deckId: id, position, kind: s.kind, section: s.section, title: s.title, content: s.content, sources: s.sources, notes: s.notes ?? null, origin: s.origin })));
-    await journal(t, SYSTEM, { action: 'composer', objectType: 'proposition', objectId: id, affairId, summary: `Proposition V${version} composée : ${plural(all.length, 'diapositive')} à partir de ${plural(input.contributions.length, 'contribution')}${pending ? `, ${plural(pending, 'contribution')} non validée(s) laissée(s) de côté` : ''}`, details: { modele: template.name, moteur: origin, ia: model } });
+    await journal(t, SYSTEM, { action: 'composer', objectType: 'proposition', objectId: id, affairId, summary: `Proposition V${version} composée : ${plural(all.length, 'diapositive')} à partir de ${plural(input.contributions.length, 'contribution')}${pending ? `, ${plural(pending, 'contribution non validée laissée', 'contributions non validées laissées')} de côté` : ''}`, details: { modele: template.name, moteur: origin, ia: model } });
     await notify(t, [o.userId], { kind: 'proposition', title: `Proposition composée sur ${a.reference}`, body: plural(all.length, 'diapositive'), link: `/affaires/${affairId}/proposition`, affairId });
     return id;
   });

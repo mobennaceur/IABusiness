@@ -9,7 +9,7 @@ import { schedule } from '@engine/planning/schedule.ts';
 import { durationOf } from '@engine/planning/packages.ts';
 import { writeDocx } from '@engine/documents/docx-writer.ts';
 import { writeWorkbook } from '@engine/xlsx.ts';
-import { normalize } from '@engine/text.ts';
+import { normalize, truncate } from '@engine/text.ts';
 import { client, type Client } from '../../api/client.ts';
 import { openSession } from '../../api/kernel/auth.ts';
 import { newId } from '../../api/kernel/crypto.ts';
@@ -20,6 +20,7 @@ import { lines, REX_FIELDS } from '../../api/modules/rex-form.ts';
 import type { BaseIds } from './base.ts';
 import * as dossiers from './consultations.ts';
 import { brevanneTexts, meridiaTexts, saoneTexts, solenneTexts, vauclairTexts, type Text } from './contributions.ts';
+import { LOGOS } from './logos.ts';
 import { CLIENTS, CONSULTANTS, monthsAgo, PAST, USERS } from './people.ts';
 import { DEMO_RATES } from './reference.ts';
 
@@ -46,6 +47,8 @@ export async function installDemo(s: Scene): Promise<void> {
   const as = (key: string) => sessions.get(key)!, keyOf = new Map(Object.entries(user).map(([k, id]) => [id, k])), by = (id: string) => as(keyOf.get(id)!);
   const ACTIVITY_OF = new Map(Object.entries(base.activities).map(([k, id]) => [id, k])), leadOf = (id: string | null) => (id ? USERS.find((u) => u[4] === 'responsable_activite' && u[6] === ACTIVITY_OF.get(id))![0] : null), helper = (id: string | null) => (id ? USERS.find((u) => u[4] === 'contributeur' && u[6] === ACTIVITY_OF.get(id))?.[0] ?? null : null);
 
+  /* Un logo reste à valider : la charte d'un client ne s'utilise pas sans contrôle. */
+  for (const [k, png] of Object.entries(LOGOS)) { const f = new FormData(); f.append('fichier', new File([Uint8Array.from(atob(png), (x) => x.charCodeAt(0))], `logo-${k}.png`, { type: 'image/png' })); f.append('source', 'Logo fictif dessiné pour la démonstration'); await as('vasseur').upload(`/clients/${org[k]}/logo`, f); if (k !== 'concordance') await as('vasseur').post(`/clients/${org[k]}/logo/validation`, { accept: true }); }
   await say(10, 'Affaires antérieures et retours d’expérience');
   await installPast(db, now, user, org, base);
 
@@ -150,6 +153,9 @@ export async function installDemo(s: Scene): Promise<void> {
     if (heb) await as('lacaze').patch(`/affaires/${id}/taches/${heb.id}`, { contributorIds: [user.leclerc] });
     const q = await c.get(`/affaires/${id}/questions`);
     for (const x of q.slice(0, 3)) await c.patch(`/affaires/${id}/questions/${x.id}`, { status: 'posee' });
+    const lessons = await c.get(`/affaires/${id}/connaissance`);
+    for (const u of lessons.slice(0, 2)) await c.post(`/affaires/${id}/connaissance/${u.id}`, { decision: 'retenue' });
+    if (lessons[4]) await c.post(`/affaires/${id}/connaissance/${lessons[4].id}`, { decision: 'ecartee', reason: 'Volumes et contraintes trop éloignés de ceux de la Régie.' });
     done(id);
   }
   /* ---------- 5. Régie : profils à comparer ---------- */
@@ -204,7 +210,7 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
     for (const p of [...PAST].sort((a, b) => b.months - a.months)) {
       const decision = biz(monthsAgo(now, p.months)), sent = p.outcome ? previousBusinessDay(addDays(decision, -28)) : previousBusinessDay(addDays(now, -18)), received = previousBusinessDay(addDays(sent, -p.lead)), year = received.slice(0, 4), n = (count.get(year) ?? 0) + 1, id = newId('aff'), reference = `AFF-${year}-${String(n).padStart(3, '0')}`, flow = stageFlow(p.type, 'RFP'), owner = user[p.owner]!, due = parisToIso(biz(addDays(sent, 1)), '12:00'), end = biz(addDays(decision, 10));
       count.set(year, n);
-      await t.insert('affairs', { id, reference, name: p.name, clientId: org[p.client], consultationType: 'RFP', serviceType: p.type, ownerId: owner, divisionId: base.divisions[p.division], receivedOn: received, launchedOn: biz(addDays(received, 1)), dueAt: due, priority: 'P2', stage: p.outcome ? 'cloture' : 'resultat', stageSince: `${p.outcome ? end : sent}T15:00:00Z`, goDecision: 'go', goReason: 'Décision reprise de l’historique', goBy: owner, goAt: `${biz(addDays(received, 1))}T10:00:00Z`, submittedAt: parisToIso(sent, '16:30'), submissionChannel: 'Plateforme de dématérialisation', outcome: p.outcome, outcomeOn: p.outcome ? decision : null, outcomeNote: p.rex?.motif ?? null, awardedAmount: p.outcome === 'gagnee' ? Math.round(p.amount * 0.97) : null, closedAt: p.outcome ? `${end}T15:00:00Z` : null, summary: 'Affaire antérieure à la mise en service de BidOps, reprise pour l’historique.', createdBy: owner, createdAt: `${received}T09:00:00Z` });
+      await t.insert('affairs', { id, reference, name: p.name, clientId: org[p.client], consultationType: 'RFP', serviceType: p.type, ownerId: owner, divisionId: base.divisions[p.division], receivedOn: received, launchedOn: biz(addDays(received, 1)), dueAt: due, priority: 'P2', stage: p.outcome ? 'cloture' : 'resultat', stageSince: `${p.outcome ? end : sent}T15:00:00Z`, goDecision: 'go', goReason: 'Décision reprise de l’historique', goBy: owner, goAt: `${biz(addDays(received, 1))}T10:00:00Z`, submittedAt: parisToIso(sent, '16:30'), submissionChannel: 'Plateforme de dématérialisation', outcome: p.outcome, outcomeOn: p.outcome ? decision : null, outcomeNote: p.rex?.motif ?? p.motif ?? null, awardedAmount: p.outcome === 'gagnee' ? Math.round(p.amount * 0.97) : null, closedAt: p.outcome ? `${end}T15:00:00Z` : null, summary: 'Affaire antérieure à la mise en service de BidOps, reprise pour l’historique.', createdBy: owner, createdAt: `${received}T09:00:00Z` });
       const total = businessDaysBetween(received, p.outcome ? end : now);
       const past = p.outcome ? flow : flow.slice(0, flow.indexOf('resultat') + 1);
       await t.insert('stage_history', past.map((stage, i) => ({ id: newId('stg'), affairId: id, fromStage: i ? past[i - 1] : null, toStage: stage, actorId: owner, at: `${addBusinessDays(received, Math.min(total, Math.round((i / past.length) * total)))}T14:00:00Z` })));
@@ -212,10 +218,10 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
       await t.insert('estimates', { id: estimateId, affairId: id, label: 'Offre de référence', kind: p.type, currentVersion: 1, approvedVersionId: null, createdBy: owner });
       await t.insert('estimate_versions', { id: versionId, estimateId, affairId: id, version: 1, status: 'approuve', origin: 'humain', note: 'Total repris de l’historique, sans détail par ligne', horizonMonths: p.type === 'mco' ? 36 : 12, totals: { days: p.days, oneOff: p.type === 'mco' ? 0 : sell, transition: 0, monthly: p.type === 'mco' ? Math.round(sell / 36) : 0, recurring: p.type === 'mco' ? sell : 0, sell, cost, margin: sell - cost, marginRate: p.margin, adjustment: 0, adjustmentDays: 0, lines: 0, incomplete: 0, byLot: [], byProfile: [], averageRate: sell / p.days }, createdBy: owner, createdAt: `${addDays(sent, -4)}T10:00:00Z`, approvedAt: `${addDays(sent, -2)}T10:00:00Z` });
       await t.update('estimates', estimateId, { approvedVersionId: versionId });
-      if (!p.rex) { if (p.outcome) await t.insert('retrospectives', { affairId: id, answers: { motif: p.outcome === 'gagnee' ? 'Offre retenue, détail non repris dans l’historique.' : 'Prix supérieur à celui de l’attributaire.' }, completedAt: `${end}T14:00:00Z`, completedBy: owner }); continue; }
+      if (!p.rex) { if (p.outcome) await t.insert('retrospectives', { affairId: id, answers: { motif: p.motif ?? '' }, completedAt: `${end}T14:00:00Z`, completedBy: owner }); continue; }
       await t.insert('retrospectives', { affairId: id, answers: p.rex, estimatedDays: p.days, completedAt: `${end}T14:00:00Z`, completedBy: owner });
       const sector = CLIENTS.find((x) => x[0] === p.client)!, context = { serviceType: p.type, sector: sector[2], technologies: p.tech, topics: p.topics, users: p.users ?? null, applications: p.applications ?? null };
-      await t.insert('knowledge', REX_FIELDS.filter((f) => f.knowledge).flatMap((f) => (f.kind === 'liste' ? lines(p.rex![f.key]) : [String(p.rex![f.key] ?? '').trim()].filter((x) => x.length > 20)).map((body) => { const title = body.split(/(?<=[.:])\s+/)[0]!.replace(/[.:]$/, '').slice(0, 110); return { id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...p.tech.slice(0, 5)], context, affairId: id, sourceLabel: `REX ${reference}, ${sector[1]}`, divisionId: base.divisions[p.division], searchText: normalize(`${title} ${body} ${p.tech.join(' ')} ${sector[2]}`), createdBy: owner, createdAt: `${end}T14:30:00Z` }; })));
+      await t.insert('knowledge', REX_FIELDS.filter((f) => f.knowledge).flatMap((f) => (f.kind === 'liste' ? lines(p.rex![f.key]) : [String(p.rex![f.key] ?? '').trim()].filter((x) => x.length > 20)).map((body) => { const title = truncate(body.split(/(?<=[.:])\s+/)[0]!.replace(/[.:]$/, ''), 110); return { id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...p.tech.slice(0, 5)], context, affairId: id, sourceLabel: `REX ${reference}, ${sector[1]}`, divisionId: base.divisions[p.division], searchText: normalize(`${title} ${body} ${p.tech.join(' ')} ${sector[2]}`), createdBy: owner, createdAt: `${end}T14:30:00Z` }; })));
     }
   });
 }

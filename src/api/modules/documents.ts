@@ -71,7 +71,8 @@ export const documentRoutes: Route[] = [
       const r = analyzeByRules(passages, { serviceType: 'forfait', consultationType: 'RFP', clientName: '', affairName: '' }), text = passages.map((p) => p.text).join(' \n ');
       const clients = await c.db.q<{ id: string; name: string }>(`select id, name from clients`), client = clients.find((x) => normalize(text).includes(normalize(x.name))) ?? null;
       const sources = Object.fromEntries(r.findings.filter((f) => f.value?.kind === 'date' && f.excerpt).map((f) => [(f.value as any).role, { excerpt: f.excerpt, document: passages.find((p) => p.id === f.passageId)?.document }]));
-      return { files: read, hints: r.hints, sources, client };
+      const budget = r.findings.find((f) => f.category === 'budget' && f.excerpt && f.value?.kind === 'montant');
+      return { files: read, hints: r.hints, sources: { ...sources, ...(budget ? { budget: { excerpt: budget.excerpt, document: passages.find((p) => p.id === budget.passageId)?.document } } : {}) }, client };
     },
   }),
   route({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CATEGORIES, NATURES, OBLIGATIONS, PRIORITIES, REVIEW_STATUSES, type Category } from '@shared/domain.ts';
 import { formatDay, today } from '@shared/dates.ts';
+import { plural } from '@shared/format.ts';
 import { ANALYSIS_SYSTEM, analysisSchema } from '@engine/ai/prompts.ts';
 import { analyzeByRules, headline, slaValues, topicsOf, volumesIn } from '@engine/analysis/rules.ts';
 import type { AnalysisResult, DraftFinding, FindingValue, SourcePassage } from '@engine/analysis/types.ts';
@@ -145,7 +146,7 @@ export const analysisRoutes: Route[] = [
     method: 'POST', path: '/affaires/:affairId/constats/revue', tag: 'Analyse', summary: 'Retenir ou écarter des constats', access: { affaire: 'analyse.revoir' }, body: z.object({ ids: z.array(z.string()).min(1).max(1000), status: z.enum(['propose', 'accepte', 'rejete']), note: z.string().trim().max(500).optional() }),
     async handler(c) {
       const { ids, status, note } = c.body, rows = await c.db.q<any>(`update findings set status = case when $3 = 'accepte' and original is not null then 'corrige' else $3 end, review_note = coalesce($4, review_note), reviewed_by = $5, reviewed_at = now(), updated_at = now() where affair_id = $1 and id = any($2::text[]) returning code`, [c.affair.id, ids, status, note ?? null, c.user.id]);
-      await journal(c.db, c.user, { action: 'revoir', objectType: 'constat', affairId: c.affair.id, summary: `${rows.length} constat(s) : ${REVIEW_STATUSES[status].toLowerCase()}`, details: { codes: rows.map((r) => r.code), note } }, c.requestId);
+      await journal(c.db, c.user, { action: 'revoir', objectType: 'constat', affairId: c.affair.id, summary: `${plural(rows.length, 'constat')} : ${REVIEW_STATUSES[status].toLowerCase()}`, details: { codes: rows.map((r) => r.code), note } }, c.requestId);
       return { updated: rows.length };
     },
   }),

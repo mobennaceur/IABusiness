@@ -20,7 +20,7 @@ export async function sendAlerts(db: Db): Promise<number> {
       sent++;
     }
     // Rappel la veille de l'échéance d'une contribution.
-    for (const y of plan.tasks) if (y.dueOn && y.kind !== 'jalon' && ['a_faire', 'en_cours'].includes(y.status) && y.dueOn >= now && y.dueOn <= dayOf(new Date(Date.now() + 86_400_000).toISOString())) await notify(db, [y.assigneeId], { kind: 'echeance', title: `${y.code} attendue ${y.dueOn === now ? 'aujourd’hui' : `demain, ${formatDay(y.dueOn)}`}`, body: `${y.title} (${a.reference})`, link: `${link('taches')}?tache=${y.id}`, affairId: a.id, dedupe: `echeance-${y.id}-${y.dueOn}` });
+    for (const y of plan.tasks) if (y.dueOn && y.kind !== 'jalon' && ['a_faire', 'en_cours'].includes(y.status) && y.dueOn >= now && y.dueOn <= dayOf(new Date(Date.now() + 86_400_000).toISOString())) await notify(db, [y.assigneeId], { kind: 'echeance', title: `Contribution attendue ${y.dueOn === now ? 'aujourd’hui' : `demain, ${formatDay(y.dueOn)}`}`, body: `${y.title} (${a.clientName})`, link: `${link('taches')}?tache=${y.id}`, affairId: a.id, dedupe: `echeance-${y.id}-${y.dueOn}` });
   }
   return sent;
 }

@@ -58,7 +58,10 @@ export async function searchKnowledge(db: Db, q: string, o: { limit?: number; ki
 /** Propose à une affaire les enseignements qui la concernent. Une décision déjà prise n'est pas remise en question. */
 export async function suggestKnowledge(host: Host, affairId: string): Promise<number> {
   const db = host.db, ctx = await contextOf(db, affairId);
-  let found = (await searchKnowledge(db, truncate(ctx.text, 6000), { limit: 14, context: ctx, exclude: affairId })).filter((k) => k.fit.score >= 0.45);
+  let found = (await searchKnowledge(db, truncate(ctx.text, 6000), { limit: 40, context: ctx, exclude: affairId })).filter((k) => k.fit.score >= 0.45);
+  // Une seule affaire ne doit pas occuper toute la liste : quatre enseignements au plus par origine.
+  const from = new Map<string, number>();
+  found = found.filter((k) => { const o = k.affairId ?? k.id, n = (from.get(o) ?? 0) + 1; from.set(o, n); return n <= 4; }).slice(0, 14);
   if (found.length && (await host.ai.status(db)).ready) {
     try {
       const { data } = await host.ai.run(db, { purpose: 'connaissance', system: KNOWLEDGE_SYSTEM, schema: knowledgeSchema, affairId, effort: 'low', maxTokens: 8000, prompt: `<dossier>${JSON.stringify({ ...ctx, text: truncate(ctx.text, 5000) })}</dossier>\n<enseignements>${JSON.stringify(found.map((k) => ({ id: k.id, titre: k.title, texte: k.body, origine: k.sourceLabel, contexte: k.context })))}</enseignements>` });

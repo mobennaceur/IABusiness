@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { AUDIT_AXES, RECO_STATUSES, SEVERITIES, type RecoStatus } from '@shared/domain.ts';
 import { addBusinessDays, dayOf, minDay, today } from '@shared/dates.ts';
+import { plural } from '@shared/format.ts';
 import { AUDIT_SYSTEM, auditSchema } from '@engine/ai/prompts.ts';
 import { auditByRules, scoreAudit, type AuditFinding, type AuditInput } from '@engine/audit/rules.ts';
 import { jaccard, quoteFound, stems } from '@engine/text.ts';
@@ -58,7 +59,7 @@ export async function runAudit(host: Host, auditId: string, report: (p: number, 
     await t.update('quality_audits', auditId, { status: 'termine', engine, model, score, axes, stats: { ...stats, ecarteesPrecedemment: all.length - keep.length }, finishedAt: new Date().toISOString() });
     const a = await affairName(t, q.affairId);
     await journal(t, SYSTEM, { action: 'auditer', objectType: 'audit', objectId: auditId, affairId: q.affairId, summary: `Audit ${q.number} : score ${score}, ${keep.length} recommandations`, details: { axes, ...stats } });
-    await notify(t, [a.ownerId, q.createdBy], { kind: 'audit', title: `Audit terminé sur ${a.reference}, score ${score}`, body: `${keep.filter((x) => x.severity === 'bloquante').length} anomalie(s) bloquante(s)`, link: `/affaires/${q.affairId}/audit`, affairId: q.affairId });
+    await notify(t, [a.ownerId, q.createdBy], { kind: 'audit', title: `Audit terminé sur ${a.reference}, score ${score}`, body: `${plural(keep.filter((x) => x.severity === 'bloquante').length, 'anomalie bloquante', 'anomalies bloquantes')}`, link: `/affaires/${q.affairId}/audit`, affairId: q.affairId });
   });
 }
 export const auditJobs: Record<string, JobHandler> = { audit: async (host, job, report) => { try { await runAudit(host, job.payload.auditId, report); } catch (e: any) { if (e instanceof FatalJobError || job.attempts >= job.maxAttempts) await host.db.update('quality_audits', job.payload.auditId, { status: 'echec', error: String(e?.message ?? e).slice(0, 500) }); throw e; } } };
@@ -111,8 +112,8 @@ export const qualityRoutes: Route[] = [
       if (!q) throw notFound('Audit');
       if (q.status !== 'termine') throw conflict(q.status === 'clos' ? 'Cet audit est déjà clos.' : 'Cet audit n’est pas terminé.');
       const open = await c.db.one<any>(`select count(*) filter (where status = 'ouverte')::int as undecided, count(*) filter (where severity = 'bloquante' and status in ('acceptee', 'modifiee'))::int as blocking from quality_findings where audit_id = $1`, [q.id]);
-      if (open!.undecided) throw conflict(`${open!.undecided} recommandation(s) attendent une décision.`);
-      if (open!.blocking) throw conflict(`${open!.blocking} anomalie(s) bloquante(s) acceptée(s) ne sont pas encore traitées.`);
+      if (open!.undecided) throw conflict(`${plural(open!.undecided, 'recommandation attend', 'recommandations attendent')} une décision.`);
+      if (open!.blocking) throw conflict(`${plural(open!.blocking, 'anomalie bloquante acceptée n’est pas encore traitée', 'anomalies bloquantes acceptées ne sont pas encore traitées')}.`);
       const rest = await c.db.q<any>(`select axis, severity from quality_findings where audit_id = $1 and status in ('acceptee', 'modifiee')`, [q.id]), { score, axes } = scoreAudit(rest);
       await c.db.update('quality_audits', q.id, { status: 'clos', closedAt: new Date().toISOString(), closedBy: c.user.id, stats: { ...q.stats, scoreInitial: q.score }, score, axes });
       await completeGate(c.db, c.affair.id, 'audit', c.user.id);

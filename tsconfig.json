@@ -5,6 +5,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
+    "jsxImportSource": "@web/jsx",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,

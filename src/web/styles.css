@@ -1,7 +1,8 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/open-sans/wdth.css';
 
-@theme {
+/* static : les couleurs utilisées seulement en style calculé restent émises. */
+@theme static {
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -71,6 +72,9 @@
 
 @utility lien { @apply text-acier underline decoration-filet underline-offset-3 hover:decoration-acier; }
 @utility champ { @apply w-full rounded-sm border border-filet bg-white px-2.5 py-1.5 text-base text-nuit placeholder:text-gris-clair hover:border-brume focus:border-acier focus:outline-none focus:ring-2 focus:ring-acier/20 disabled:bg-fond disabled:text-gris aria-invalid:border-critique; }
+
+/* Hors couche : doit primer sur la marge intérieure de « champ ». */
+select.champ { appearance: none; padding-right: 1.75rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%234F6378' stroke-width='1.6'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.55rem center; text-overflow: ellipsis; }
 
 @layer components {
   /* Tableaux : filets horizontaux, en-tête discret, aucune carte. */

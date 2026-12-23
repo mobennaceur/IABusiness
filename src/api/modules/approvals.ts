@@ -1,7 +1,7 @@
 /** Circuits de validation. Les règles de choix et les valideurs sont explicites ; aucun modèle d'IA n'intervient ici. */
 import { z } from 'zod';
 import { APPROVAL_OBJECTS, APPROVAL_STATUSES, RESOLVERS, SERVICE_TYPES, type ApprovalObject, type Resolver } from '@shared/domain.ts';
-import { euros, pct } from '@shared/format.ts';
+import { euros, pct, plural } from '@shared/format.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
@@ -120,7 +120,7 @@ export const approvalRoutes: Route[] = [
       const unsure = rows.filter((r) => r.availability !== 'confirmee');
       if (unsure.length) throw conflict(`Disponibilité à confirmer avant soumission : ${unsure.map((r) => `${r.firstName} ${r.lastName}`).join(', ')}.`);
       const acts = (await c.db.q<any>(`select distinct activity_id from tasks where affair_id = $1 and activity_id is not null and family in ('Recherche de profils', 'Disponibilité')`, [c.affair.id])).map((x) => x.activityId), activityIds = acts.length ? acts : (await c.db.q<any>(`select id from activities where division_id = $1 order by position limit 1`, [c.affair.divisionId])).map((x) => x.id);
-      const id = await startApproval(c, { type: 'staffing', objectId: c.affair.id, summary: `${rows.length} profil(s) : ${rows.map((r) => `${r.firstName} ${r.lastName}`).join(', ')}`, context: { serviceType: c.affair.serviceType, divisionId: c.affair.divisionId, activityIds, ownerId: c.affair.ownerId } });
+      const id = await startApproval(c, { type: 'staffing', objectId: c.affair.id, summary: `${plural(rows.length, 'profil')} : ${rows.map((r) => `${r.firstName} ${r.lastName}`).join(', ')}`, context: { serviceType: c.affair.serviceType, divisionId: c.affair.divisionId, activityIds, ownerId: c.affair.ownerId } });
       await c.db.q(`update candidacies set status = 'en_validation' where affair_id = $1 and status = 'shortlist'`, [c.affair.id]);
       return { id };
     },

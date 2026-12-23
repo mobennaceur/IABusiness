@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { AFFAIR_STATES, OUTCOMES, STAGES, stageFlow, type Stage } from '@shared/domain.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { dayOf, formatDay, today } from '@shared/dates.ts';
+import { plural } from '@shared/format.ts';
 import { canInAffair, visibleSql, type AffairRow } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
@@ -115,7 +116,7 @@ export const affairRoutes: Route[] = [
       const before = (await c.db.q<any>(`select user_id from affair_members where affair_id = $1`, [c.affair.id])).map((x) => x.userId), ids = [...new Set(c.body.userIds)].filter((x) => x !== c.affair.ownerId);
       await c.db.remove('affair_members', { affairId: c.affair.id });
       await c.db.insert('affair_members', ids.map((userId) => ({ affairId: c.affair.id, userId })));
-      await journal(c.db, c.user, { action: 'membres', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: `Équipe de l’affaire : ${ids.length} membre(s)`, details: { avant: before, apres: ids } }, c.requestId);
+      await journal(c.db, c.user, { action: 'membres', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: `Équipe de l’affaire : ${plural(ids.length, 'membre')}`, details: { avant: before, apres: ids } }, c.requestId);
       await notify(c.db, ids.filter((x) => !before.includes(x)), { kind: 'affaire', title: `Vous rejoignez l’affaire ${c.affair.reference}`, body: c.affair.name, link: `/affaires/${c.affair.id}`, affairId: c.affair.id }, c.user.id);
     },
   }),
@@ -195,7 +196,7 @@ async function move(c: Ctx<any, any>, to: Stage, reason: string | null, waived: 
   const a: AffairRow = c.affair;
   await c.db.update('affairs', a.id, { stage: to, stageSince: new Date().toISOString(), updatedAt: new Date().toISOString() });
   await c.db.insert('stage_history', { id: newId('stg'), affairId: a.id, fromStage: a.stage, toStage: to, reason, waived, actorId: c.user.id });
-  await journal(c.db, c.user, { action: waived.length ? 'deroger' : 'etape', objectType: 'affaire', objectId: a.id, affairId: a.id, summary: `${stageLabel(a.stage)} vers ${stageLabel(to)}${waived.length ? `, avec ${waived.length} dérogation(s)` : ''}`, details: { motif: reason, derogations: waived } }, c.requestId);
+  await journal(c.db, c.user, { action: waived.length ? 'deroger' : 'etape', objectType: 'affaire', objectId: a.id, affairId: a.id, summary: `Passage de « ${stageLabel(a.stage)} » à « ${stageLabel(to)} »${waived.length ? `, avec ${plural(waived.length, 'dérogation')}` : ''}`, details: { motif: reason, derogations: waived } }, c.requestId);
   await notify(c.db, [a.ownerId], { kind: 'etape', title: `${a.reference} passe à l’étape ${stageLabel(to)}`, body: a.name, link: `/affaires/${a.id}`, affairId: a.id }, c.user.id);
 }
 export async function affairName(db: Db, id: string): Promise<{ reference: string; name: string; clientName: string; ownerId: string; divisionId: string | null; serviceType: string; consultationType: string; dueAt: string | null; consultationRef: string | null; launchedOn: string | null; receivedOn: string | null; clientId: string }> {

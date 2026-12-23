@@ -8,6 +8,13 @@ export const days = (n: number | null | undefined): string => (n === null || n =
 export const pct = (ratio: number | null | undefined, digits = 0): string =>
   ratio === null || ratio === undefined || Number.isNaN(ratio) ? '' : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits }).format(ratio * 100)} %`;
 export const plural = (n: number, one: string, many = `${one}s`): string => `${NUM.format(n)} ${Math.abs(n) < 2 ? one : many}`;
+/** Volume chiffré, en clair : 5 et « par fonction » donnent « 5 fonctions » ; 171 et « % de la réalisation » donnent « sur 171 j de réalisation ». */
+export function workload(quantity: number, driver: string): string {
+  const d = driver.replace(/\s*\(.*\)$/, '').trim();
+  if (d.startsWith('%')) return `sur ${NUM.format(quantity)} j de ${d.replace(/^%\s*(de la |du |de l’|d’|de )?/, '')}`;
+  const [first = '', ...rest] = d.replace(/^par\s+/, '').replace(/ et par /g, ' par ').split(' '), many = quantity >= 2 && !/[sxz]$/.test(first);
+  return first === 'forfait' ? 'forfait' : [NUM.format(quantity), many ? `${first}s` : first, ...rest].join(' ');
+}
 export const fileSize = (n: number): string => (n < 1024 ? `${n} o` : n < 1_048_576 ? `${NUM.format(n / 1024)} Ko` : `${NUM.format(n / 1_048_576)} Mo`);
 export const round = (n: number, d = 2): number => Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d;
 export const fullName = (u: { firstName: string; lastName: string } | null | undefined): string => (u ? `${u.firstName} ${u.lastName}` : '');
@@ -24,3 +31,10 @@ export function withArticle(name: string, form: 'le' | 'de' | 'a' = 'le'): strin
 export const capitalize = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 /** Minuscule initiale, sauf devant un sigle ou un nom composé de capitales. */
 export const lcFirst = (s: string): string => (s.length > 1 && s[1] === s[1]!.toLowerCase() && /[a-zà-ÿ'’ ]/.test(s[1]!) ? s[0]!.toLowerCase() + s.slice(1) : s);
+
+/** Intitulé d'un constat repris dans une phrase : « Sites : 5 » devient « 5 sites », « Hébergeur : certifié ISO 27001 » devient « hébergeur certifié ISO 27001 ». */
+export function phrase(title: string): string {
+  const v = title.match(/^(.+?) : ([\d\s\u00a0\u202f.,]+)$/);
+  if (v) return `${v[2]!.trim()} ${lcFirst(v[1]!)}`;
+  return lcFirst(title).replace(/^(.{2,48}?) : (?=\p{Ll})/u, '$1 ').replace(/…$/, '');
+}

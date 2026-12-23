@@ -63,11 +63,14 @@ export function parseText(text: string, ext: string): ParsedDocument {
   return { passages, pages: null, warnings: [] };
 }
 
+const HEADER = /^(criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|id|n°|code|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?)\b/;
 /** Une ligne de tableau devient « En-tête : valeur | En-tête : valeur », lisible hors de son tableau. */
 function rowsToPassages(rows: (string | number | boolean | null)[][], section: string | null, page: number | null = null): Passage[] {
   const clean = rows.map((r) => r.map((c) => String(c ?? '').replace(/\s+/g, ' ').trim())).filter((r) => r.some(Boolean));
   if (!clean.length) return [];
   const width = Math.max(...clean.map((r) => r.filter(Boolean).length));
+  // Deux colonnes sans vraie ligne d'en-tête : « Date limite | 22 janvier » est un couple intitulé et valeur.
+  if (width === 2 && !clean.find((r) => r.filter(Boolean).length === 2)!.filter(Boolean).every((c) => HEADER.test(normalize(c)))) return clean.map((r) => ({ page, section, kind: 'tableau' as const, text: r.filter(Boolean).join(' : ') }));
   const at = clean.findIndex((r) => r.filter(Boolean).length >= Math.max(2, width * 0.6));
   const head = at >= 0 && clean.length > at + 1 && clean[at]!.every((c) => c.length < 60 && !/^\d+([.,]\d+)?\s*%?$/.test(c)) ? clean[at]! : null;
   return clean.flatMap((r, i): Passage[] => {
@@ -177,7 +180,36 @@ async function pdfjs() {
   return pdfReady;
 }
 const isMargin = (y: number, view: number[]) => y < view[1]! + (view[3]! - view[1]!) * 0.07 || y > view[3]! - (view[3]! - view[1]!) * 0.06;
-interface Line { text: string; y: number; x: number; size: number; bold: boolean; page: number }
+interface Bit { s: string; x: number; end: number }
+interface Line { text: string; y: number; x: number; size: number; bold: boolean; page: number; bits: Bit[]; cells: number[] }
+
+/**
+ * Tableau d'un PDF : les colonnes viennent de la ligne la plus complète, chaque fragment rejoint la sienne selon sa position,
+ * et une cellule écrite sur plusieurs lignes est recollée. Sans cela, « Portail ou paiement / indisponible » deviendrait deux passages.
+ */
+function tableAt(lines: Line[], i: number): { rows: string[][]; next: number } | null {
+  const first = lines[i]!, near = lines.slice(i, i + 4).filter((l) => l.page === first.page && l.cells.length > 1);
+  if (first.cells.length < 2 || near.length < 2) return null;
+  const ref = near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells, body: Line[] = [];
+  const columnOf = (x: number) => { let c = 0; for (let k = 1; k < ref.length; k++) if (x >= ref[k]! - Math.min(14, (ref[k]! - ref[k - 1]!) * 0.2)) c = k; return c; };
+  let j = i;
+  for (; j < lines.length; j++) {
+    const l = lines[j]!, before = lines[j - 1];
+    if (l.page !== first.page || (j > i && (before!.y - l.y > l.size * 4.5 || looksLikeHeading(l.text) || BULLET.test(l.text)))) break;
+    // Une ligne d'un seul tenant qui déborde sur la colonne voisine est du texte courant : le tableau est fini.
+    if (l.cells.length < 2) { const c = columnOf(l.x), edge = ref[c + 1]; if ((edge !== undefined && l.bits.at(-1)!.end > edge + l.size) || Math.abs(l.x - ref[c]!) > l.size * 3 || (edge === undefined && c === 0)) break; }
+    body.push(l);
+  }
+  const gaps = body.slice(1).map((l, k) => body[k]!.y - l.y), airy = gaps.some((g, k) => g > body[k + 1]!.size * 1.55), rows: string[][] = [];
+  body.forEach((l, k) => {
+    const row = ref.map(() => '');
+    let end = -Infinity;
+    for (const b of l.bits) { let c = columnOf(b.x); if (row[c] && b.x - end > l.size * 0.9 && c + 1 < row.length && !row[c + 1]) c++; row[c] = row[c] ? `${row[c]}${b.x - end > l.size * 0.15 && !row[c]!.endsWith(' ') ? ' ' : ''}${b.s}` : b.s.trimStart(); end = b.end; }
+    const same = k > 0 && (airy ? gaps[k - 1]! <= l.size * 1.55 : !row[0]!.trim());
+    if (same) row.forEach((c, n) => { if (c.trim()) rows.at(-1)![n] = `${rows.at(-1)![n]!.trim()} ${c.trim()}`.trim(); }); else rows.push(row.map((c) => c.trim()));
+  });
+  return rows.length > 1 ? { rows, next: j } : null;
+}
 
 async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   const lib = await pdfjs();
@@ -202,21 +234,23 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
     pages.push(groups.map((g): Line => {
       g.sort((a, b) => a.x - b.x);
       let text = '', end = g[0]!.x;
+      const cells = [g.find((it) => it.s.trim())?.x ?? g[0]!.x], bits = g.filter((it) => it.s.trim()).map((it): Bit => ({ s: it.s, x: it.x, end: it.x + it.w }));
       for (const it of g) {
         const gap = it.x - end;
+        if (text && gap > it.h * 2.2 && it.s.trim() || (text.endsWith('| ') && it.s.trim() && it.x > cells.at(-1)! + it.h)) cells.push(it.x);
         if (text && ((gap > it.h * 2.2 && it.s.trim()) || (!it.s.trim() && it.w > it.h * 2.2))) text = `${text.replace(/[\s|]+$/, '')} | `;
         else if (text && gap > it.h * 0.18 && !text.endsWith(' ') && !it.s.startsWith(' ')) text += ' ';
         text += text.endsWith('| ') ? it.s.trimStart() : it.s;
         end = it.x + it.w;
       }
       const main = g.reduce((a, b) => (b.s.length > a.s.length ? b : a));
-      return { text: text.replace(/\s+/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''), y: main.y, x: g[0]!.x, size: main.h, bold: /bold|black|semib/i.test((page.commonObjs.has(main.font) ? (page.commonObjs.get(main.font) as any)?.name : '') ?? ''), page: i };
+      return { text: text.replace(/\s+/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''), y: main.y, x: g[0]!.x, size: main.h, bold: /bold|black|semib/i.test((page.commonObjs.has(main.font) ? (page.commonObjs.get(main.font) as any)?.name : '') ?? ''), page: i, bits, cells };
     }).filter((l) => l.text && !(isMargin(l.y, page.view) && new RegExp(`(^|\\D)${i}(\\s*(/|sur)\\s*\\d+)?$`).test(l.text))).sort((a, b) => b.y - a.y));
     page.cleanup();
   }
   await pdf.loadingTask.destroy();
   if (empty === pdf.numPages) throw new Error('Ce PDF ne contient pas de texte : il s’agit d’une numérisation. Déposez une version avec texte (reconnaissance de caractères).');
-  if (empty) warnings.push(`${empty} page(s) sans texte exploitable, probablement numérisées ou composées d’images.`);
+  if (empty) warnings.push(empty > 1 ? `${empty} pages sans texte exploitable, probablement numérisées ou composées d’images.` : 'Une page sans texte exploitable, probablement numérisée ou composée d’images.');
 
   // En-têtes et pieds de page : lignes répétées à la même hauteur sur la plupart des pages.
   const seen = new Map<string, number>(), key = (l: Line) => `${l.text.replace(/\d+/g, '#').toLowerCase()}@${Math.round(l.y / 6)}`;
@@ -240,7 +274,9 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
     cur = null;
   };
   let prev: Line | null = null;
-  for (const l of lines) {
+  for (let at = 0; at < lines.length; at++) {
+    const l = lines[at]!, table = l.text.includes(' | ') && !looksLikeHeading(l.text) ? tableAt(lines, at) : null;
+    if (table) { flush(); passages.push(...rowsToPassages(table.rows, section, l.page)); prev = lines[table.next - 1]!; at = table.next - 1; continue; }
     if (/\.{4,}\s*\|?\s*\d+$|(?:\s\.){4,}/.test(l.text)) { prev = l; continue; } // sommaire
     const big = l.size > median * 1.14 && l.text.length < 110, heading = looksLikeHeading(l.text) || (big && !/[.;,]$/.test(l.text)) || (l.bold && l.text.length < 80 && !/[.;:,|]$/.test(l.text) && /^[A-ZÀÂÉÈÊÎÔÛÇ]/.test(l.text) && !l.text.includes('|'));
     const gap = prev && prev.page === l.page ? prev.y - l.y : 0, broken = !prev || gap > l.size * 1.9 || gap < 0;

@@ -48,7 +48,7 @@ const FORBIDDEN: { when: RegExp; found: RegExp; problem: string; fix: string }[]
 ];
 const strict = (metric: string, a: number, b: number) => (metric === 'disponibilite' ? a > b : a < b);
 const minutes = (v: { value: number; unit: string }) => v.value * ({ '%': 1, min: 1, h: 60, ho: 60, jo: 480, j: 1440 }[v.unit] ?? 1);
-const METRIC: Record<string, string> = { disponibilite: 'disponibilité', prise_en_charge: 'prise en charge', retablissement: 'rétablissement', rto: 'délai de reprise (RTO)', rpo: 'perte de données (RPO)' };
+const METRIC: Record<string, string> = { disponibilite: 'une disponibilité de', prise_en_charge: 'une prise en charge en', retablissement: 'un rétablissement en', rto: 'un délai de reprise (RTO) de', rpo: 'une perte de données (RPO) de' };
 
 export function auditByRules(a: AuditInput): AuditFinding[] {
   const out: AuditFinding[] = [], add = (axis: AuditAxis, rule: string, severity: Severity, object: { type: string; id: string; label: string } | null, passage: string | null, problem: string, suggestion: string, rationale: string) => out.push({ axis, rule, severity, objectType: object?.type ?? null, objectId: object?.id ?? null, objectLabel: object?.label ?? 'Ensemble du dossier', passage: passage && truncate(passage, 420), problem, suggestion, rationale });

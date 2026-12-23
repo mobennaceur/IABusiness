@@ -120,7 +120,7 @@ export async function generateEstimate(host: Host, affairId: string, o: { engine
       const mine = (prior.factors as FactorRating[]).filter((f) => f.origin === 'humain'), texts = new Set((prior.assumptions as Assumption[]).map((x) => normalize(x.text)));
       await t.update('estimate_versions', versionId, { factors: wanted ? prior.factors : base.factors.map((f) => mine.find((x) => x.key === f.key) ?? f), params: base.params.length ? base.params : prior.params, assumptions: [...prior.assumptions, ...(wanted ? [] : base.assumptions.filter((x) => !texts.has(normalize(x.text))))] });
       const totals = await recompute(t, versionId);
-      await journal(t, SYSTEM, { action: 'regenerer', objectType: 'chiffrage', objectId: versionId, affairId, summary: `Chiffrage V${prior.version} régénéré${wanted ? ` sur ${plural(wanted.size, 'lot')}` : ''} : ${plural(keep.length, 'ligne')} conservée(s), ${plural(fresh.length, 'ligne')} recalculée(s)`, details: { montant: totals.sell, modele: model } });
+      await journal(t, SYSTEM, { action: 'regenerer', objectType: 'chiffrage', objectId: versionId, affairId, summary: `Chiffrage V${prior.version} régénéré${wanted ? ` sur ${plural(wanted.size, 'lot')}` : ''} : ${plural(keep.length, 'ligne conservée', 'lignes conservées')}, ${plural(fresh.length, 'ligne recalculée', 'lignes recalculées')}`, details: { montant: totals.sell, modele: model } });
     } else {
       const e = await t.one<any>(`select * from estimates where affair_id = $1 order by created_at limit 1`, [affairId]), estimateId = e?.id ?? newId('chf'), version = (e?.currentVersion ?? 0) + 1;
       if (!e) await t.insert('estimates', { id: estimateId, affairId, label: 'Offre de référence', kind: a.serviceType, createdBy: o.userId });
@@ -289,7 +289,7 @@ export const pricingRoutes: Route[] = [
       if (c.reach !== 'pilotage') throw forbidden();
       if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
       const r = await importWorkbook(c, v, f.name, new Uint8Array(await f.arrayBuffer()));
-      await journal(c.db, c.user, { action: 'importer', objectType: 'chiffrage', objectId: r.id, affairId: c.affair.id, summary: `Version ${r.version} créée depuis « ${f.name} » : ${plural(r.changed, 'ligne')} modifiée(s), ${plural(r.added, 'ligne')} ajoutée(s), ${plural(r.removed, 'ligne')} retirée(s)`, details: { avertissements: r.warnings } }, c.requestId);
+      await journal(c.db, c.user, { action: 'importer', objectType: 'chiffrage', objectId: r.id, affairId: c.affair.id, summary: `Version ${r.version} créée depuis « ${f.name} » : ${plural(r.changed, 'ligne modifiée', 'lignes modifiées')}, ${plural(r.added, 'ligne ajoutée', 'lignes ajoutées')}, ${plural(r.removed, 'ligne retirée', 'lignes retirées')}`, details: { avertissements: r.warnings } }, c.requestId);
       return r;
     },
   }),
@@ -304,7 +304,7 @@ export const pricingRoutes: Route[] = [
       if (bad.length) throw conflict(`${plural(bad.length, 'ligne')} à compléter avant soumission : ${bad.slice(0, 3).map((l) => l.title).join(' ; ')}${bad.length > 3 ? '…' : ''}`);
       const risk = riskOf(v.factors), change = await changeFrom(c.db, v);
       await c.db.update('estimate_versions', v.id, { status: 'soumis', submittedAt: new Date().toISOString(), note: c.body.note ?? v.note });
-      const id = await startApproval(c, { type: 'chiffrage', objectId: v.id, summary: `Version ${v.version} : ${euros(t.sell)}, ${num(t.days)} jours${change ? `. Révision de la version ${change.approvedVersion} : ${change.why || 'écart mineur'}` : ''}`, context: { amount: t.sell, marginRate: t.marginRate, serviceType: c.affair.serviceType, divisionId: c.affair.divisionId, riskLevel: risk.level, complexity: risk.complexity, activityIds: [...new Set(lines.map((l) => l.activityId).filter(Boolean))], ownerId: c.affair.ownerId } });
+      const id = await startApproval(c, { type: 'chiffrage', objectId: v.id, summary: `Version ${v.version} : ${euros(t.sell)}, ${num(t.days + (t.adjustmentDays ?? 0))} jours${t.adjustmentDays ? ` dont ${num(t.adjustmentDays)} de provision` : ''}${change ? `. Révision de la version ${change.approvedVersion} : ${change.why || 'écart mineur'}` : ''}`, context: { amount: t.sell, marginRate: t.marginRate, serviceType: c.affair.serviceType, divisionId: c.affair.divisionId, riskLevel: risk.level, complexity: risk.complexity, activityIds: [...new Set(lines.map((l) => l.activityId).filter(Boolean))], ownerId: c.affair.ownerId } });
       return { id };
     },
   }),

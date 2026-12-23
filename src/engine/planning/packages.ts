@@ -4,7 +4,7 @@
  */
 import type { Category, ConsultationType, Obligation, Phase, Priority, Section, ServiceType } from '@shared/domain.ts';
 import { formatDay } from '@shared/dates.ts';
-import { lcFirst, listFr, num, round, withArticle } from '@shared/format.ts';
+import { lcFirst, listFr, num, phrase, round, withArticle } from '@shared/format.ts';
 import { normalize, truncate } from '../text.ts';
 import type { Topic } from '../analysis/lexicon.ts';
 import { certificationsIn, systemsIn, technologiesIn, traineesOf, UNIT_LABEL } from '../analysis/rules.ts';
@@ -65,20 +65,20 @@ export const PACKAGES: Package[] = [
   {
     key: 'mobile', phase: 'conception', family: 'Application mobile', activity: 'mobile', for: BUILD, min: 2, covers: (d) => d.lead('mobile').filter((f) => f.category === 'fonctionnel' || f.category === 'technique'),
     title: (d) => (/(sans|hors) connexion|hors ligne/.test(d.text) ? 'Concevoir l’application mobile et son fonctionnement sans connexion' : 'Concevoir l’application mobile et ses parcours'),
-    work: (_d, f) => `Décrire les parcours, le choix technique et la gestion des données locales pour : ${listFr(f.slice(0, 4).map((x) => lcFirst(x.title)))}.`,
+    work: (_d, f) => `Décrire les parcours, le choix technique et la gestion des données locales pour : ${listFr(f.slice(0, 4).map((x) => phrase(x.title)))}.`,
     outputs: [['Conception de l’application mobile', 'solution']],
     accept: (d) => [/(sans|hors) connexion/.test(d.text) && 'La règle de synchronisation et de résolution des conflits est décrite', 'Le choix natif ou multiplateforme est justifié par le parc de terminaux', 'Le comportement en cas de perte ou de vol du terminal est traité'], after: ['comprehension'], base: 1.5,
   },
   {
     key: 'applicatif', phase: 'conception', family: 'Applications', activity: 'developpement', for: BUILD, covers: (d) => d.cat('fonctionnel').filter((f) => !f.topics.slice(0, 1).some((t) => ['mobile', 'data', 'ia'].includes(t)) && !/sans connexion/.test(normalize(f.statement))),
     title: (d) => (/portail/.test(d.text) ? 'Définir les fonctions et la conception du portail web' : 'Définir la réponse fonctionnelle et la conception applicative'),
-    work: (_d, f) => `Construire la réponse fonctionnelle aux ${f.length} exigences concernées, dont : ${listFr(f.slice(0, 3).map((x) => lcFirst(x.title)))}. Distinguer ce qui est standard, paramétré ou développé.`,
+    work: (_d, f) => `Construire la réponse fonctionnelle aux ${f.length} exigences concernées, dont : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Distinguer ce qui est standard, paramétré ou développé.`,
     outputs: [['Réponse fonctionnelle', 'solution']], accept: (_d, f) => [`Les ${f.length} exigences ont une réponse explicite : couverte, couverte avec réserve ou non couverte`, 'Les écarts sont accompagnés d’une solution de contournement'], after: ['comprehension'], base: 1.5,
   },
   {
     key: 'data', phase: 'conception', family: 'Données', activity: 'data', for: BUILD, covers: (d) => d.req().filter((f) => f.topics.slice(0, 2).includes('data') && f.category !== 'sla' && !f.topics.slice(0, 1).includes('ia')),
     title: (d) => { const n = d.volume('rapports'); return n ? `Concevoir la plateforme de données et la reprise des ${num(n)} rapports` : 'Définir les tableaux de bord et le modèle de données'; },
-    work: (_d, f) => `Préciser les sources, le modèle de données, la fréquence de mise à jour et les restitutions pour : ${listFr(f.slice(0, 3).map((x) => lcFirst(x.title)))}.`,
+    work: (_d, f) => `Préciser les sources, le modèle de données, la fréquence de mise à jour et les restitutions pour : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}.`,
     outputs: [['Architecture de données et restitutions', 'data']], accept: () => ['Chaque indicateur demandé a une source identifiée', 'La fréquence d’alimentation est compatible avec l’usage décrit'], after: ['comprehension'], base: 1.5,
   },
   {
@@ -89,7 +89,7 @@ export const PACKAGES: Package[] = [
   },
   {
     key: 'integration', phase: 'conception', family: 'Architecture applicative', activity: 'architecture', for: BUILD, covers: (d) => d.lead('integration').filter((f) => f.category !== 'fonctionnel'),
-    title: (d) => { const s = d.systems().filter((x) => !/Entra|Directory/.test(x)); return s.length ? `Définir l’intégration avec ${listFr(s.slice(0, 3))}` : 'Définir l’intégration au système d’information'; },
+    title: (d) => { const s = d.systems().filter((x) => !/Entra|Directory|FranceConnect/.test(x)); return s.length ? `Définir l’intégration avec ${listFr(s.slice(0, 3))}` : 'Définir l’intégration au système d’information'; },
     work: (d) => `Décrire les flux par système : sens, fréquence, volume, mode d’échange et reprise sur erreur.${/plateforme d'api|aucun acces direct/.test(d.text) ? ' Tous les échanges passent par la plateforme d’API du client, sans accès direct aux bases.' : ''}`,
     outputs: [['Matrice des flux et principes d’intégration', 'architecture']], accept: (d) => ['Chaque système cité a un flux décrit et un responsable côté client', /aucun acces direct/.test(d.text) && 'Aucun accès direct à une base de données', 'Le comportement en cas d’indisponibilité d’un système tiers est décrit'], after: ['comprehension'], base: 1.5,
   },
@@ -102,7 +102,7 @@ export const PACKAGES: Package[] = [
   {
     key: 'architecture', phase: 'conception', family: 'Architecture technique', activity: 'architecture', for: BUILD, covers: (d) => d.cat('architecture').concat(d.req().filter((f) => f.topics.includes('performance') && f.category === 'technique')),
     title: (d) => { const t = d.technologies().filter((x) => /Kubernetes|OpenShift|AWS|Azure|OCI|Google/.test(x)); return `Concevoir l’architecture cible${t.length ? ` sur ${listFr(t.slice(0, 2))}` : ''}`; },
-    work: (_d, f) => `Choisir et justifier l’architecture au regard des contraintes : ${listFr(f.slice(0, 3).map((x) => lcFirst(x.title)))}. Produire une vue logique et une vue de déploiement.`,
+    work: (_d, f) => `Choisir et justifier l’architecture au regard des contraintes : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Produire une vue logique et une vue de déploiement.`,
     outputs: [['Dossier d’architecture de la réponse', 'architecture']], accept: (_d, f) => [`Les ${f.length} contraintes d’architecture sont respectées ou font l’objet d’une réserve`, 'Les choix sont comparés à une alternative', 'Les limites de responsabilité avec le client sont tracées'], after: ['mobile', 'applicatif', 'data', 'integration'], base: 2,
   },
   {
@@ -115,7 +115,7 @@ export const PACKAGES: Package[] = [
   {
     key: 'securite', phase: 'conception', family: 'Sécurité et conformité', activity: 'cybersecurite', for: BUILD, covers: (d) => d.cat('securite', 'reglementaire'),
     title: (d) => { const n = [/rgpd/.test(d.text) && 'RGPD', ...d.certifications()].filter(Boolean) as string[]; return `Construire le dispositif de sécurité${n.length ? ` et la conformité ${listFr(n.slice(0, 3))}` : ''}`; },
-    work: (_d, f) => `Répondre aux ${f.length} exigences de sécurité et de conformité, dont : ${listFr(f.slice(0, 3).map((x) => lcFirst(x.title)))}. Préparer la trame du plan d’assurance sécurité.`,
+    work: (_d, f) => `Répondre aux ${f.length} exigences de sécurité et de conformité, dont : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Préparer la trame du plan d’assurance sécurité.`,
     outputs: [['Dispositif de sécurité et de conformité', 'securite']], accept: (d) => [d.certifications().length > 0 && `Preuve de certification disponible : ${listFr(d.certifications())}`, /intrusion/.test(d.text) && 'Le test d’intrusion est planifié, chiffré et confié à un tiers', /analyse d'impact/.test(d.text) && 'L’analyse d’impact est attribuée et planifiée', 'La matrice exigences et mesures est complète'], after: ['architecture'], base: 1.5,
   },
   {
@@ -139,13 +139,13 @@ export const PACKAGES: Package[] = [
   {
     key: 'mco-perimetre', phase: 'cadrage', family: 'Périmètre de service', activity: 'exploitation', for: RUN, covers: (d) => d.cat('volumetrie'),
     title: (d) => { const n = d.volume('applications'); return n ? `Qualifier le périmètre de ${n} applications et ses volumes` : 'Qualifier le périmètre technique et les volumes'; },
-    work: (d) => `Établir l’inventaire de référence, regrouper les composants par technologie et criticité, et signaler les volumes manquants. Volumes connus : ${listFr(d.cat('volumetrie').slice(0, 6).map((v) => lcFirst(v.title)))}.`,
+    work: (d) => `Établir l’inventaire de référence, regrouper les composants par technologie et criticité, et signaler les volumes manquants. Volumes connus : ${listFr(d.cat('volumetrie').slice(0, 6).map((v) => phrase(v.title)))}.`,
     outputs: [['Périmètre et hypothèses de volumétrie', 'hypotheses']], accept: () => ['Chaque volume est sourcé, ou marqué comme hypothèse avec sa règle de révision', 'Les composants critiques sont identifiés'], after: ['clarification'], base: 1,
   },
   {
     key: 'mco-service', phase: 'conception', family: 'Dispositif d’exploitation', activity: 'exploitation', for: RUN, covers: (d) => d.lead('support', 'supervision', 'exploitation', 'continuite').filter((f) => f.category !== 'sla' && f.category !== 'livrable'),
     title: () => 'Construire le catalogue de services et le dispositif d’exploitation',
-    work: (_d, f) => `Décrire pour chaque service attendu le contenu, les intervenants et la preuve de réalisation : ${listFr(f.slice(0, 4).map((x) => lcFirst(x.title)))}.`,
+    work: (_d, f) => `Décrire pour chaque service attendu le contenu, les intervenants et la preuve de réalisation : ${listFr(f.slice(0, 4).map((x) => phrase(x.title)))}.`,
     outputs: [['Dispositif de service', 'support']], accept: () => ['Chaque service demandé est décrit avec ses limites', 'La répartition des niveaux 1, 2 et 3 est sans recouvrement'], after: ['mco-perimetre', 'comprehension'], base: 2,
   },
   {
@@ -168,7 +168,7 @@ export const PACKAGES: Package[] = [
   },
   {
     key: 'mco-securite', phase: 'conception', family: 'Sécurité opérationnelle', activity: 'cybersecurite', for: RUN, covers: (d) => d.cat('securite', 'reglementaire'),
-    title: () => 'Organiser la gestion des correctifs et des vulnérabilités', work: (_d, f) => `Répondre à : ${listFr(f.slice(0, 3).map((x) => lcFirst(x.title)))}. Préciser le rôle du client et les fenêtres d’intervention.`,
+    title: () => 'Organiser la gestion des correctifs et des vulnérabilités', work: (_d, f) => `Répondre à : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Préciser le rôle du client et les fenêtres d’intervention.`,
     outputs: [['Sécurité opérationnelle', 'securite']], accept: () => ['Les délais d’application sont tenus par le dispositif proposé', 'La procédure d’urgence est décrite'], after: ['mco-perimetre'], base: 1,
   },
   {
@@ -184,7 +184,7 @@ export const PACKAGES: Package[] = [
   {
     key: 'gouvernance', phase: 'production', family: 'Organisation et gouvernance', activity: 'amoa', for: ['forfait', 'hybride', 'mco'], covers: (d) => d.cat('organisation', 'competence').filter((f) => !f.topics.slice(0, 1).includes('changement')),
     title: (d) => (/cv\b|directeur de projet|responsable de service/.test(d.text) ? 'Proposer l’équipe, ses CV et la gouvernance' : 'Proposer l’organisation et la gouvernance'),
-    work: (_d, f) => `Constituer l’équipe proposée et les instances de pilotage en réponse à : ${listFr(f.slice(0, 3).map((x) => lcFirst(x.title)))}.`,
+    work: (_d, f) => `Constituer l’équipe proposée et les instances de pilotage en réponse à : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}.`,
     outputs: (d) => [['Organisation et gouvernance', 'gouvernance'], ...(/\bcv\b|directeur de projet|responsable de service/.test(d.text) ? ([['Présentation de l’équipe et CV', 'organisation']] as [string, Section][]) : [])],
     accept: () => ['Les profils exigés sont nommés et leur disponibilité vérifiée', 'Chaque instance a un objet, une fréquence et des participants', 'Les responsabilités du client et du cabinet sont distinctes'], after: ['comprehension'], base: 1,
   },
@@ -195,7 +195,7 @@ export const PACKAGES: Package[] = [
     outputs: [['Méthode de réalisation', 'methode'], ['Planning détaillé', 'planning']], accept: (d) => [d.date('mise_en_service') && `La mise en service du ${formatDay(d.date('mise_en_service'))} est tenue avec une marge explicite`, 'Les prérequis du client sont datés', 'Le chemin critique est identifié'], after: ['architecture', 'recette', 'changement'], base: 1,
   },
   {
-    key: 'risques', phase: 'production', family: 'Risques', activity: 'architecture', for: ['forfait', 'hybride', 'mco'], min: 2, covers: (d) => d.cat('risque'), title: (_d, f) => `Traiter les ${f.length} risques relevés et leurs mesures`, work: (_d, f) => `Évaluer chaque risque, désigner un porteur et définir la mesure : ${listFr(f.slice(0, 4).map((x) => lcFirst(x.title)))}.`,
+    key: 'risques', phase: 'production', family: 'Risques', activity: 'architecture', for: ['forfait', 'hybride', 'mco'], min: 2, covers: (d) => d.cat('risque'), title: (_d, f) => `Traiter les ${f.length} risques relevés et leurs mesures`, work: (_d, f) => `Évaluer chaque risque, désigner un porteur et définir la mesure : ${listFr(f.slice(0, 4).map((x) => phrase(x.title)))}.`,
     outputs: [['Analyse des risques', 'risques']], accept: () => ['Chaque risque a un porteur, une mesure et un effet sur le prix ou les réserves'], after: ['architecture', 'mco-service'], base: 0.5,
   },
   {
@@ -208,7 +208,7 @@ export const PACKAGES: Package[] = [
   },
   {
     key: 'pieces', phase: 'production', family: 'Conformité de la réponse', activity: null, covers: (d) => d.cat('eliminatoire').concat(d.match(/cadre de reponse|dpgf|bordereau|ne doit pas depasser|limitees a|chiffrer separement|charte de confidentialite/).filter((f) => f.category === 'livrable' || f.category === 'securite')),
-    title: (_d, f) => { const n = f.filter((x) => x.category === 'eliminatoire').length; return n > 1 ? `Réunir les pièces exigées et vérifier les ${n} conditions éliminatoires` : n ? 'Réunir les pièces exigées et vérifier la condition éliminatoire' : 'Réunir les pièces exigées par le dossier'; }, work: (_d, f) => `Contrôler chaque condition de recevabilité : ${f.slice(0, 5).map((x) => lcFirst(x.title)).join(' ; ')}.`,
+    title: (_d, f) => { const n = f.filter((x) => x.category === 'eliminatoire').length; return n > 1 ? `Réunir les pièces exigées et vérifier les ${n} conditions éliminatoires` : n ? 'Réunir les pièces exigées et vérifier la condition éliminatoire' : 'Réunir les pièces exigées par le dossier'; }, work: (_d, f) => `Contrôler chaque condition de recevabilité : ${f.slice(0, 5).map((x) => phrase(x.title)).join(' ; ')}.`,
     outputs: [['Contrôle de recevabilité', null]], accept: (_d, f) => f.filter((x) => x.category === 'eliminatoire').slice(0, 5).map((x) => truncate(x.title, 90)), base: 0.5,
   },
   {

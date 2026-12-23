@@ -42,7 +42,7 @@ export async function gatesFor(db: Db, a: AffairRow): Promise<Gate[]> {
       add('missions', 'Missions décrites', m.length > 0, m.length ? plural(m.length, 'mission') : 'À extraire ou à saisir', 'staffing', false);
       const short = m.filter((x) => x.kept < x.headcount), unsure = m.reduce((s, x) => s + x.unsure, 0);
       add('shortlist', 'Shortlist constituée', m.length > 0 && !short.length, short.length ? `À compléter : ${short.map((x) => x.title).join(', ')}` : 'Tous les postes sont couverts', 'staffing');
-      add('disponibilites', 'Disponibilités confirmées', m.length > 0 && unsure === 0, unsure ? `${plural(unsure, 'disponibilité')} non confirmée(s)` : 'Confirmées', 'staffing', false);
+      add('disponibilites', 'Disponibilités confirmées', m.length > 0 && unsure === 0, unsure ? `${plural(unsure, 'disponibilité non confirmée', 'disponibilités non confirmées')}` : 'Confirmées', 'staffing', false);
       const ok = await n(db, `approvals where affair_id = $1 and object_type = 'staffing' and status = 'approuve'`, [id]);
       add('accord_profils', 'Profils validés en interne', ok > 0, ok ? 'Validation obtenue' : 'À soumettre', 'validation');
       break;
@@ -51,7 +51,7 @@ export async function gatesFor(db: Db, a: AffairRow): Promise<Gate[]> {
       const last = await db.one<any>(`select id, status, score from quality_audits where affair_id = $1 order by number desc limit 1`, [id]);
       add('audit', 'Audit qualité clos', last?.status === 'clos', last ? (last.status === 'clos' ? `Clos, score ${Math.round(last.score)}` : `En cours de traitement, score ${Math.round(last.score ?? 0)}`) : 'À lancer', 'audit', false);
       const b = last ? await n(db, `quality_findings where audit_id = $1 and severity = 'bloquante' and status in ('ouverte', 'acceptee', 'modifiee')`, [last.id]) : 0;
-      add('bloquantes', 'Anomalies bloquantes levées', !!last && b === 0, b ? `${plural(b, 'anomalie bloquante', 'anomalies bloquantes')} non levée(s)` : last ? 'Aucune' : 'En attente de l’audit', 'audit');
+      add('bloquantes', 'Anomalies bloquantes levées', !!last && b === 0, b ? `${plural(b, 'anomalie bloquante non levée', 'anomalies bloquantes non levées')}` : last ? 'Aucune' : 'En attente de l’audit', 'audit');
       break;
     }
     case 'chiffrage': {

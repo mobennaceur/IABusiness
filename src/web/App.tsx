@@ -1,0 +1,41 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router';
+import { setToken, whenExpired } from './lib/api.ts';
+import { SessionProvider, useApi, useSession } from './lib/hooks.tsx';
+import { Login } from './pages/Login.tsx';
+import { Shell } from './shell/Shell.tsx';
+import { Body, Notice, Skeleton } from './ui/index.tsx';
+
+const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType<any>>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })));
+const Overview = page(() => import('./pages/Overview.tsx'), 'Overview'), Mine = page(() => import('./pages/Portfolio.tsx'), 'Mine'), Portfolio = page(() => import('./pages/Portfolio.tsx'), 'Portfolio'), NewAffair = page(() => import('./pages/NewAffair.tsx'), 'NewAffair'), Affair = page(() => import('./affair/Affair.tsx'), 'Affair'), Contributions = page(() => import('./pages/Contributions.tsx'), 'Contributions'), Staffing = page(() => import('./pages/Staffing.tsx'), 'Staffing'), Estimates = page(() => import('./pages/Estimates.tsx'), 'Estimates'), Approvals = page(() => import('./pages/Approvals.tsx'), 'Approvals'), Knowledge = page(() => import('./pages/Knowledge.tsx'), 'Knowledge'), Clients = page(() => import('./pages/Clients.tsx'), 'Clients'), Reporting = page(() => import('./pages/Reporting.tsx'), 'Reporting'), Admin = page(() => import('./admin/Admin.tsx'), 'Admin');
+
+export function App() {
+  const state = useApi<any>('/etat', { staleTime: Infinity }), me = useApi<any>('/moi', { retry: false }), q = useQueryClient(), [out, setOut] = useState(false);
+  const leave = useCallback(() => { setToken(null); setOut(true); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q]);
+  useEffect(() => whenExpired(() => { setOut(true); }), []);
+  useEffect(() => { document.title = 'BidOps'; }, []);
+  if (state.error) return <Body><Notice tone="critique" title="L’application ne répond pas">{state.error.message}</Notice></Body>;
+  if (!state.data || (me.isPending && !out)) return <Body><Skeleton lines={6} /></Body>;
+  if (out || me.error) return <Login state={state.data} onDone={() => { q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); setOut(false); void me.refetch(); }} />;
+  return <SessionProvider leave={leave} fallback={<Body><Skeleton lines={8} /></Body>}><Shell><Suspense fallback={<Body><Skeleton lines={8} /></Body>}><Pages /></Suspense></Shell></SessionProvider>;
+}
+function Pages() {
+  const { me } = useSession();
+  return <Routes>
+    <Route index element={<Overview />} />
+    <Route path="mes-affaires" element={<Mine />} />
+    <Route path="portefeuille" element={<Portfolio />} />
+    <Route path="affaires/nouvelle" element={<NewAffair />} />
+    <Route path="affaires/:id/*" element={<Affair key={me.id} />} />
+    <Route path="contributions" element={<Contributions />} />
+    <Route path="staffing/*" element={<Staffing />} />
+    <Route path="chiffrages" element={<Estimates />} />
+    <Route path="validations" element={<Approvals />} />
+    <Route path="connaissance" element={<Knowledge />} />
+    <Route path="clients/*" element={<Clients />} />
+    <Route path="reporting" element={<Reporting />} />
+    <Route path="administration/*" element={<Admin />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes>;
+}
