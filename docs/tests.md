@@ -1,6 +1,6 @@
 # Tests
 
-Relevé du 24 décembre 2026, version 1.0.0 : 268 tests sur les moteurs, l'API et le serveur, dont 142 sur l'API rejoués sur PostgreSQL 16, et 26 parcours dans Chrome.
+Relevé du 24 décembre 2026, version 1.0.0 : 269 tests sur les moteurs, l'API et le serveur, dont 143 sur l'API rejoués sur PostgreSQL 16, et 26 parcours dans Chrome.
 
 ## Lancer les tests
 

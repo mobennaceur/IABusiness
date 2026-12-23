@@ -33,6 +33,12 @@ it('met à niveau une base déjà installée : colonnes et services de catalogue
   await migrate(db, all); const rows = await db.q<any>(`select code, likely, driver from service_catalog order by position`); expect(rows.map((r) => r.code).sort()).toEqual(SERVICES.map((s) => s.code).sort()); expect(rows.find((r) => r.code === 'EXP-01').likely).toBe(0.33); for (const code of ['SUP-04', 'EXP-04']) { const s = SERVICES.find((x) => x.code === code)!; expect(await db.one<any>(`select name, category, description, driver, nature, low, likely, high, profile_key, seniority, source from service_catalog where code = $1`, [code])).toEqual({ name: s.name, category: s.category, description: s.description, driver: s.driver, nature: s.nature, low: s.low, likely: s.likely, high: s.high, profileKey: s.profileKey, seniority: s.seniority, source: s.source }); }
   expect(await migrate(db, all)).toEqual([]); await db.close();
 });
+it('remet en ordre, à la mise à niveau, les tâches dont le document est déjà soumis', async () => {
+  await start(); const id = (await b.affair('010')).id, other = (await b.affair('011')).id, all = await migrations(), of = async (affair: string) => (await b.db.one<any>(`select status, progress from tasks where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [affair]))!, untouched = await of(other);
+  // L'état d'une base installée avant ce changement.
+  await b.db.q(`update tasks set status = 'en_cours', progress = 60 where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [id]); await b.db.q(`delete from schema_migrations where name like '003%'`);
+  expect(await migrate(b.db, all)).toEqual(['003_tache_du_document']); expect(await of(id)).toEqual({ status: 'a_valider', progress: 90 }); expect(await of(other)).toEqual(untouched);
+});
 it('compte les jours à l’heure de Paris, côté base aussi', async () => {
   await start(); const { today } = await import('../../src/shared/dates.ts');
   expect(await b.db.one<any>(`select ('2027-07-14T22:30:00Z'::timestamptz)::date as ete, ('2027-01-14T22:30:00Z'::timestamptz)::date as hiver, current_date as jour`)).toEqual({ ete: '2027-07-15', hiver: '2027-01-14', jour: today() });

@@ -1,6 +1,6 @@
 # Modèle de données
 
-PostgreSQL 16, un schéma, deux migrations (`src/db/migrations/`) : `001_socle.sql` crée l'ensemble, `002_revue.sql` ajoute les colonnes issues de la première revue. Le [dictionnaire des tables](annexes/tables.md) liste chaque colonne ; cette page décrit les relations et les règles.
+PostgreSQL 16, un schéma, trois migrations (`src/db/migrations/`) : `001_socle.sql` crée l'ensemble, `002_revue.sql` ajoute les colonnes issues de la première revue, `003_tache_du_document.sql` remet en ordre des tâches déjà soumises. Le [dictionnaire des tables](annexes/tables.md) liste chaque colonne ; cette page décrit les relations et les règles.
 
 ## Conventions
 
