@@ -4,7 +4,7 @@ import { today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { DEFAULT_WEIGHTS, match, type Weights } from '@engine/matching.ts';
 import { extractMissions, type MissionDraft } from '@engine/missions.ts';
-import { MISSION_SYSTEM, missionSchema } from '@engine/ai/prompts.ts';
+import { MISSION_SYSTEM, missionSchema, inert } from '@engine/ai/prompts.ts';
 import { normalize } from '@engine/text.ts';
 import { readWorkbook, type CellValue } from '@engine/xlsx.ts';
 import { connection, fetchProfiles } from '../integrations/competences.ts';
@@ -97,7 +97,7 @@ export const staffingRoutes: Route[] = [
       if (!passages.length) throw invalid('Importez la demande du client ou collez son texte.');
       let list: MissionDraft[], origin = 'regles';
       if (c.body.engine !== 'regles' && (await c.host.ai.status(c.db)).ready) {
-        const { data } = await c.host.ai.run(c.db, { purpose: 'matching', system: MISSION_SYSTEM, schema: missionSchema, affairId: c.affair.id, userId: c.user.id, maxTokens: 12_000, prompt: `<demande>\n${passages.map((p) => p.text).join('\n')}\n</demande>` });
+        const { data } = await c.host.ai.run(c.db, { purpose: 'matching', system: MISSION_SYSTEM, schema: missionSchema, affairId: c.affair.id, userId: c.user.id, maxTokens: 12_000, prompt: `<demande>\n${passages.map((p) => inert(p.text)).join('\n')}\n</demande>` });
         list = data.missions.map((m) => ({ title: m.titre, headcount: m.effectif, context: m.contexte, responsibilities: m.responsabilites, skills: m.competences.map((s) => ({ name: s.nom, required: s.obligatoire })), functionalSkills: m.competences_fonctionnelles, seniority: m.seniorite, minYears: m.annees_min, certifications: m.certifications, languages: m.langues.map((l) => ({ name: l.nom, level: l.niveau ?? undefined })), city: m.ville, remotePolicy: m.presence, startOn: /^\d{4}-\d\d-\d\d$/.test(m.debut ?? '') ? m.debut : null, durationMonths: m.duree_mois, rateCeiling: m.tjm_max, constraints: m.contraintes })); origin = 'claude';
       } else if (c.body.engine === 'claude') throw invalid((await c.host.ai.status(c.db)).reason!); else list = extractMissions(passages);
       if (!list.length) throw invalid('Aucune mission reconnue dans ce texte. Saisissez-la à la main.');

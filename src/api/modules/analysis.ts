@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { CATEGORIES, NATURES, OBLIGATIONS, PRIORITIES, REVIEW_STATUSES, type Category } from '@shared/domain.ts';
 import { formatDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { ANALYSIS_SYSTEM, analysisSchema } from '@engine/ai/prompts.ts';
+import { ANALYSIS_SYSTEM, analysisSchema, inert } from '@engine/ai/prompts.ts';
 import { analyzeByRules, headline, slaValues, topicsOf, volumesIn } from '@engine/analysis/rules.ts';
 import type { AnalysisResult, DraftFinding, FindingValue, SourcePassage } from '@engine/analysis/types.ts';
 import { writeDocx, type Block } from '@engine/documents/docx-writer.ts';
@@ -30,14 +30,15 @@ function valueOf(category: string, statement: string): FindingValue | null {
 }
 
 async function analyzeWithClaude(host: Host, affairId: string, userId: string | null, passages: SourcePassage[], ctx: Awaited<ReturnType<typeof affairName>>, rules: AnalysisResult): Promise<{ result: AnalysisResult; model: string; stats: Record<string, number> }> {
-  const context = `<dossier client="${ctx.clientName}" affaire="${ctx.name}">\n${passages.map((p, i) => `[p${i}] (${p.document}${p.page ? `, page ${p.page}` : ''}${p.section ? `, ${p.section}` : ''}) ${p.text}`).join('\n')}\n</dossier>`;
+  const context = `<dossier client="${inert(ctx.clientName)}" affaire="${inert(ctx.name)}">\n${passages.map((p, i) => `[p${i}] (${p.document}${p.page ? `, page ${p.page}` : ''}${p.section ? `, ${inert(p.section)}` : ''}) ${inert(p.text)}`).join('\n')}\n</dossier>`;
   const { data, model } = await host.ai.run(host.db, { purpose: 'analyse', system: ANALYSIS_SYSTEM, context, prompt: `Analyse ce dossier. Type d'offre présumé : ${ctx.serviceType}. Type de consultation : ${ctx.consultationType}. Client : ${ctx.clientName}. Date du jour : ${today()}.`, schema: analysisSchema, effort: 'high', maxTokens: 64_000, affairId, userId });
   let refused = 0;
   const findings = data.constats.map((c): DraftFinding => {
     const p = passages[Number(c.passage?.replace(/\D/g, '') || NaN)] ?? null, found = !!c.extrait && !!p && quoteFound(c.extrait, p.text), elsewhere = c.extrait && !found ? passages.find((x) => quoteFound(c.extrait!, x.text)) : null, source = found ? p : elsewhere;
     // Un « fait » dont l'extrait est introuvable n'en est pas un : il devient un point à confirmer.
     const nature = c.nature === 'fait' && !source ? (refused++, 'a_confirmer') : c.nature;
-    return { category: c.categorie, nature, obligation: c.obligation, title: c.titre, statement: c.enonce, priority: c.priorite, weight: c.poids, topics: topicsOf(normalize(`${c.titre} ${c.enonce}`)), value: valueOf(c.categorie, source ? c.extrait! : c.enonce), confidence: source ? c.confiance : 'basse', passageId: source?.id ?? null, excerpt: source ? c.extrait : null, question: c.question ?? undefined };
+    // Ce que Claude déduit, suppose ou conseille n'engage pas le client : seul un fait sourcé garde son caractère obligatoire.
+    return { category: c.categorie, nature, obligation: nature === 'fait' ? c.obligation : 'information', title: c.titre, statement: c.enonce, priority: c.priorite, weight: c.poids, topics: topicsOf(normalize(`${c.titre} ${c.enonce}`)), value: valueOf(c.categorie, source ? c.extrait! : c.enonce), confidence: source ? c.confiance : 'basse', passageId: source?.id ?? null, excerpt: source ? c.extrait : null, question: c.question ?? undefined };
   });
   // Contrôle de complétude : une obligation relevée par les règles et absente de la réponse est ajoutée, signalée comme telle.
   const seen = new Set(findings.map((f) => f.passageId).filter(Boolean)), st = findings.map((f) => new Set(stems(`${f.title} ${f.statement} ${f.excerpt ?? ''}`)));

@@ -23,13 +23,16 @@ const seal = (prev: string | null, e: JournalEntry, actorId: string | null, at: 
 
 /** Journal en ajout seul. Chaque entrée porte l'empreinte de la précédente : une ligne modifiée ou retirée se voit. */
 export async function journal(db: Db, actor: Actor, e: JournalEntry, requestId?: string): Promise<void> {
-  await db.q(`select pg_advisory_xact_lock(712026)`);
-  const prev = (await db.one<{ hash: string }>(`select hash from audit_log order by seq desc limit 1`))?.hash ?? null;
-  const at = new Date().toISOString(), details = e.details === undefined ? null : JSON.parse(JSON.stringify(e.details));
-  await db.insert('audit_log', {
-    at, actorId: actor.id, actorLabel: 'label' in actor ? actor.label : `${actor.firstName} ${actor.lastName}`,
-    action: e.action, objectType: e.objectType, objectId: e.objectId ?? null, affairId: e.affairId ?? null, summary: e.summary, details,
-    requestId: requestId ?? null, prevHash: prev, hash: await seal(prev, { ...e, details }, actor.id, at),
+  // Le verrou dure jusqu'à la fin de la transaction : hors transaction, deux écritures simultanées liraient la même empreinte précédente.
+  await db.tx(async (t) => {
+    await t.q(`select pg_advisory_xact_lock(712026)`);
+    const prev = (await t.one<{ hash: string }>(`select hash from audit_log order by seq desc limit 1`))?.hash ?? null;
+    const at = new Date().toISOString(), details = e.details === undefined ? null : JSON.parse(JSON.stringify(e.details));
+    await t.insert('audit_log', {
+      at, actorId: actor.id, actorLabel: 'label' in actor ? actor.label : `${actor.firstName} ${actor.lastName}`,
+      action: e.action, objectType: e.objectType, objectId: e.objectId ?? null, affairId: e.affairId ?? null, summary: e.summary, details,
+      requestId: requestId ?? null, prevHash: prev, hash: await seal(prev, { ...e, details }, actor.id, at),
+    });
   });
 }
 /** Rejoue la chaîne d'empreintes et renvoie la première rupture éventuelle. */

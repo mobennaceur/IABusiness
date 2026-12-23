@@ -41,14 +41,14 @@ function Frame({ a }: { a: any }) {
   return <div className="flex min-h-full flex-col">
     <header className="border-b border-filet bg-fond px-5 pt-4 lg:px-8">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <ClientLogo client={a.client} />
+        <span className="max-sm:hidden"><ClientLogo client={a.client} /></span>
         <div className="min-w-0 flex-1 basis-72">
           <p className="flex flex-wrap items-center gap-x-3 text-sm text-gris"><span className="font-semibold text-nuit">{a.client.name}</span><span className="chiffres">{a.reference}</span><span>{SERVICE_TYPES[a.serviceType as 'mco']}, {CONSULTATION_TYPES[a.consultationType as 'RFP'].split(',')[0]}</span>{a.dueAt && !a.submittedAt && <span className="chiffres">Remise le {formatDay(a.dueAt)}, <span className="font-semibold text-nuit">{countdown(a.dueAt)}</span></span>}{a.confidentiality === 'restreinte' && <span className="inline-flex items-center gap-1"><Lock size={12} aria-hidden />Diffusion restreinte</span>}</p>
           <h1 className="mt-0.5 flex items-center gap-2"><Priority value={a.priority} />{a.name}</h1>
           <div className="mt-1 flex flex-wrap items-start gap-x-6 gap-y-0.5 text-sm">{a.outcome || a.state !== 'active' ? <Result a={a} /> : <Health level={a.health.level} summary={a.health.summary} inline />}{a.health.total > 0 && <span className="inline-flex items-center gap-1.5"><Pie value={a.health.progress} /><span className="chiffres">{a.health.done} tâches validées sur {a.health.total}</span></span>}</div>
         </div>
-        <div className="flex flex-col items-start gap-1 sm:items-end">
-          <span className="text-xs text-gris">Étape {a.flow.indexOf(a.stage) + 1} sur {a.flow.length}</span><span className="etroit text-lg leading-5 font-bold">{STAGES[a.stage as Stage].label}</span>
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:w-auto sm:flex-col sm:items-end">
+          <span className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:items-end sm:gap-1"><span className="text-xs text-gris max-sm:order-1">Étape {a.flow.indexOf(a.stage) + 1} sur {a.flow.length}</span><span className="etroit text-lg leading-5 font-bold">{STAGES[a.stage as Stage].label}</span></span>
           {steer && a.next && open && <Button small kind={missing ? 'secondaire' : 'primaire'} icon={ArrowRight} onClick={() => setMove(true)}>{missing ? `${missing} condition${missing > 1 ? 's' : ''} avant ${STAGES[a.next as Stage].label.toLowerCase()}` : `Passer à ${STAGES[a.next as Stage].label.toLowerCase()}`}</Button>}
         </div>
       </div>
@@ -58,7 +58,7 @@ function Frame({ a }: { a: any }) {
     </header>
     {a.state === 'suspendue' && <div className="px-5 pt-4 lg:px-8"><Notice tone="attention" title="Affaire suspendue">Le parcours est figé. Réactivez l’affaire depuis la synthèse pour continuer.</Notice></div>}
     <div className="min-h-0 flex-1"><Suspense fallback={<Body><Skeleton lines={8} /></Body>}><Routes><Route element={<Outlet context={{ a, base, can, jobs, open } satisfies AffairContext} />}>
-      <Route index element={<Navigate to={limited ? 'taches' : 'synthese'} replace />} /><Route path="synthese" element={<Summary />} /><Route path="documents" element={<Documents />} /><Route path="analyse" element={<Analysis />} /><Route path="taches" element={<Tasks />} /><Route path="timeline" element={<Timeline />} /><Route path="staffing" element={<Missions />} /><Route path="audit" element={<Audit />} /><Route path="chiffrage" element={<Pricing />} /><Route path="validation" element={<Approval />} /><Route path="proposition" element={<Deck />} /><Route path="rex" element={<Rex />} /><Route path="journal" element={<Journal />} /><Route path="*" element={<Navigate to="synthese" replace />} />
+      <Route index element={<Navigate to={limited ? 'taches' : 'synthese'} replace />} /><Route path="synthese" element={<Summary />} /><Route path="documents" element={<Documents />} /><Route path="analyse" element={<Analysis />} /><Route path="taches" element={<Tasks />} /><Route path="timeline" element={<Timeline />} /><Route path="staffing" element={<Missions />} /><Route path="audit" element={<Audit />} /><Route path="chiffrage" element={<Pricing />} /><Route path="validation" element={<Approval />} /><Route path="proposition" element={<Deck />} /><Route path="rex" element={<Rex />} /><Route path="journal" element={<Journal />} /><Route path="*" element={<Navigate to={`/affaires/${a.id}/${limited ? 'taches' : 'synthese'}`} replace />} />
     </Route></Routes></Suspense></div>
     {move && <StageModal a={a} can={can} onClose={() => setMove(false)} />}
   </div>;

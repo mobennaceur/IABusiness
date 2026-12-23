@@ -37,8 +37,10 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
     const groups = days.map((d, i) => { const items = points.filter((p) => p.day === d); return { day: d, i, x: pad + x(d), up: i % 2 === 0, items, late: items.some((p) => p.state === 'retard'), done: items.every((p) => p.state === 'fait'), text: items.map((p) => (compact ? p.short : p.label)).join(', ') }; });
     /* Largeur estimée au corps 11 resserré : 5,6 px par signe en gras, 5,2 en maigre. */
     const lefts = new Map<Day, { left: number; w: number; dated: boolean }>();
+    /* Sur un écran étroit, le rail d'en-tête garde la réception, le jalon suivant et la remise. */
+    const isDue = (g: (typeof groups)[number]) => g.items.some((p) => p.key === 'remise'), next = groups.find((g) => g.day > now && !isDue(g)), shown = groups.filter((g) => !compact || w >= 560 || g.i === 0 || g.late || g === next || isDue(g));
     for (const up of [true, false]) {
-      const row = groups.filter((g) => g.up === up), near = (k: number) => Math.min(k ? row[k]!.x - row[k - 1]!.x : Infinity, k < row.length - 1 ? row[k + 1]!.x - row[k]!.x : Infinity);
+      const row = shown.filter((g) => g.up === up), near = (k: number) => Math.min(k ? row[k]!.x - row[k - 1]!.x : Infinity, k < row.length - 1 ? row[k + 1]!.x - row[k]!.x : Infinity);
       const sized = row.map((g, k) => { if (!compact) return { x: g.x, w: Math.min(168, Math.max(84, near(k) - 10), 2 * Math.min(g.x, w - g.x)), dated: true }; const name = g.text.length * 5.7 + 2, full = name + formatDay(g.day, 'court').length * 5.3 + 5, dated = full <= near(k) + 24 || g.items.some((p) => p.key === 'remise'); return { x: g.x, w: dated ? full : name, dated }; });
       spread(sized, w, 8).forEach((left, k) => lefts.set(row[k]!.day, { left, w: sized[k]!.w, dated: sized[k]!.dated }));
     }
@@ -46,9 +48,7 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
   }, [points, w, inner, compact, pad, now]);
   const H = compact ? 14 : 24, top = compact ? 26 : 124, height = compact ? 66 : 272;
   if (!view) return <div ref={box} style={{ height }} />;
-  const { groups, todayX, days, lefts } = view, due = points.find((p) => p.key === 'remise'), narrow = w < 560;
-  /* Sur un écran étroit, le rail d'en-tête garde la réception, le jalon suivant et la remise. */
-  const next = groups.find((g) => g.day > now && !g.items.some((p) => p.key === 'remise')), keep = (g: (typeof groups)[number]) => !narrow || !compact || g.i === 0 || g.late || g === next || g.items.some((p) => p.key === 'remise');
+  const { groups, todayX, days, lefts } = view, due = points.find((p) => p.key === 'remise');
   return <div ref={box} className="relative select-none" style={{ height }} role="img" aria-label={`Calendrier : ${points.map((p) => `${p.label} le ${formatDay(p.day)}`).join(', ')}`}>
     <svg width={w} height={height} className="absolute inset-0" aria-hidden>
       {groups.slice(1).map((g, i) => {
@@ -59,8 +59,9 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
       {todayX !== null && <g><line x1={todayX} x2={todayX} y1={top - (compact ? 4 : 8)} y2={top + H + (compact ? 4 : 8)} stroke="var(--color-attention)" strokeWidth="2" /><path d={`M${todayX - 4} ${top - (compact ? 8 : 13)}h8l-4 5z`} fill="var(--color-attention)" /></g>}
     </svg>
     {groups.map((g) => {
-      const at = lefts.get(g.day)!, first = g.items[0]!, date = formatDay(g.day, 'court');
-      if (compact) return keep(g) && <div key={g.day} title={`${g.items.map((p) => p.label).join(', ')}, ${formatDay(g.day, 'long')}`} className="absolute text-center text-[11px] leading-4 whitespace-nowrap [font-stretch:86%]" style={{ left: at.left, width: at.w, ...(g.up ? { top: top - 22 } : { top: top + H + 6 }), ...(g.i === 0 ? { textAlign: 'left' } : g.i === groups.length - 1 ? { textAlign: 'right' } : {}) }}><span className={cx('font-semibold', g.late ? 'text-critique' : 'text-nuit')}>{g.text}</span>{at.dated && <span className="text-gris"> {date}</span>}</div>;
+      const at = lefts.get(g.day), first = g.items[0]!, date = formatDay(g.day, 'court');
+      if (!at) return null;
+      if (compact) return <div key={g.day} title={`${g.items.map((p) => p.label).join(', ')}, ${formatDay(g.day, 'long')}`} className="absolute text-center text-[11px] leading-4 whitespace-nowrap [font-stretch:86%]" style={{ left: at.left, width: at.w, ...(g.up ? { top: top - 22 } : { top: top + H + 6 }), ...(g.i === 0 ? { textAlign: 'left' } : g.i === groups.length - 1 ? { textAlign: 'right' } : {}) }}><span className={cx('font-semibold', g.late ? 'text-critique' : 'text-nuit')}>{g.text}</span>{at.dated && <span className="text-gris"> {date}</span>}</div>;
       const Icon = ICONS[g.items.at(-1)!.key] ?? Flag;
       return <div key={g.day}>
         <span className="absolute flex size-11 items-center justify-center rounded-full border-2 bg-white" style={{ left: g.x - 22, ...(g.up ? { top: 52 } : { top: height - 96 }), borderColor: g.late ? 'var(--color-critique)' : g.done ? 'var(--color-marine)' : first.state === 'encours' ? 'var(--color-acier)' : 'var(--color-brume)', background: g.done ? 'var(--color-marine)' : '#fff' }}><Icon size={19} color={g.done ? '#fff' : g.late ? 'var(--color-critique)' : INK[first.state]} aria-hidden /></span>

@@ -190,8 +190,8 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
     if (p.kind === 'tableau' && !/\d/.test(p.text) && !p.text.includes(' : ')) continue; // ligne d'en-tête
     const sec = normalize(p.section ?? ''), hint = hintOf(sec) ?? hintOf(chapter);
     const units = p.kind === 'texte' ? sentences(p.text) : [p.text];
-    for (const s of units) {
-      const norm = normalize(s);
+    for (const [at, s] of units.entries()) {
+      const norm = normalize(s), noun = /^cel(?:le|ui)s? (?:de|des|du) /.test(norm) && units[at - 1]?.match(/^(?:L['’]|La |Le |Les |Une? )[\p{L}-]{4,}/iu)?.[0], named = noun ? `${noun}${s.slice(s.indexOf(' '))}` : s;
       if (norm.length < 12) continue;
       const inList = p.kind === 'liste' && lead.section === p.section && lead.mandatory;
       const eliminatory = ELIMINATORY.test(norm), desired = DESIRED.test(norm) && !/\b(doit|doivent|devra|devront)\b/.test(norm) || /competences? appreciees?/.test(norm);
@@ -204,7 +204,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
       for (const d of findDates(s)) {
         const before = normalize(s.slice(0, d.index)), near = ROLES.map(([role, re]) => ({ role, at: Math.max(-1, ...[...before.matchAll(re)].map((m) => m.index)) })).sort((x, y) => y.at - x.at)[0]!, after = normalize(s.slice(d.index, d.index + d.text.length + 40));
         const asked = before.lastIndexOf('question'), about = near.role === 'remise' && asked >= 0 && !/offres?|plis?|candidatures?|propositions?/.test(before.slice(asked)) ? 'questions' : near.role;
-        const role = near.at >= 0 && before.length - near.at < 170 ? about : ROLES[1]![1].test(after) ? 'remise' : null;
+        const role = near.at >= 0 && before.length - near.at < 170 ? about : new RegExp(ROLES[1]![1].source).test(after) ? 'remise' : null;
         if (role) { dates.push({ role, day: d.day, time: d.time, p, s }); if (['questions', 'remise', 'soutenance'].includes(role)) procedural = true; }
       }
       // Critères de notation
@@ -220,7 +220,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
       for (const v of slas) slaSeen.push({ v, p, s });
       for (const v of volumesIn(s)) if (!(v.driver === 'utilisateurs' && v.value < 15) && !(p.kind === 'tableau' && /\| .* \|/.test(s) && v.driver !== 'incidents_mois')) volumes.push({ ...v, p, s });
 
-      if (eliminatory) { add(p, s, { category: 'eliminatoire', obligation: 'obligatoire', priority: 'P1', title: headline(s), statement: s }); continue; }
+      if (eliminatory) { add(p, s, { category: 'eliminatoire', obligation: 'obligatoire', priority: 'P1', title: headline(named), statement: s }); continue; }
       if (procedural) continue;
       const budget = norm.match(new RegExp(String.raw`(budget|enveloppe|montant maximum|montant estime)[^.]*?${NUM}\s*(k€|m€|€|euros)`));
       if (budget) { const v = toNumber(budget[2]!) * (budget[3] === 'k€' ? 1e3 : budget[3] === 'm€' ? 1e6 : 1); add(p, s, { category: 'budget', title: `Budget indiqué : ${euros(v)}`, statement: s, value: { kind: 'montant', value: v } }); continue; }
@@ -229,18 +229,20 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
         const category = classify(norm, hint), plage = category === 'sla' ? coverage(norm) : null;
         const priority: Priority = desired ? 'P4' : category === 'sla' || category === 'reglementaire' ? 'P2' : 'P3';
         const value = slas[0] ?? plage;
-        const title = p.kind === 'tableau' && slas.length ? serviceTitle(s) : headline(s);
+        const title = p.kind === 'tableau' && slas.length ? serviceTitle(s) : headline(named);
         add(p, s, { category, obligation: desired ? 'souhaite' : 'obligatoire', priority, title, statement: s, value, confidence: MANDATORY.test(norm) || PROHIBITED.test(norm) || future || desired ? 'haute' : 'moyenne' });
         continue;
       }
-      if (/(vise a|objectif (est|du)|ambition|afin de reduire|a pour but)/.test(norm) || (hint === 'objectif' && p.kind === 'liste')) add(p, s, { category: 'objectif', title: headline(s), statement: s });
-      else if (slas.length || /penalit/.test(norm)) add(p, s, { category: 'sla', obligation: 'obligatoire', priority: 'P2', title: headline(s), statement: s, value: slas[0] ?? null });
-      else if (hint === 'contexte' && p.kind === 'texte' && out.filter((x) => x.f.category === 'contexte').length < 8) add(p, s, { category: 'contexte', title: truncate(headline(s), 80), statement: s });
-      else if (/(tjm|taux journalier)[^.]*\d/.test(norm)) { const m = norm.match(new RegExp(`${NUM}\\s*€`)); add(p, s, { category: 'budget', title: headline(s), statement: s, obligation: 'obligatoire', priority: 'P2', value: m ? { kind: 'montant', value: toNumber(m[1]!) } : null }); }
-      else if (/((contrat|marche) est conclu|duree du (contrat|marche)|demarre le|(pour|de) \d+ mois)/.test(norm)) add(p, s, { category: 'planning', title: headline(s), statement: s });
-      else if (/certif/.test(norm) && certificationsIn(norm).length) add(p, s, { category: 'competence', obligation: 'obligatoire', title: headline(s), statement: s });
+      if (/(vise a|objectif (est|du)|ambition|afin de reduire|a pour but)/.test(norm) || (hint === 'objectif' && p.kind === 'liste')) add(p, s, { category: 'objectif', title: headline(named), statement: s });
+      else if (slas.length || /penalit/.test(norm)) add(p, s, { category: 'sla', obligation: 'obligatoire', priority: 'P2', title: headline(named), statement: s, value: slas[0] ?? null });
+      else if (hint === 'contexte' && p.kind === 'texte' && out.filter((x) => x.f.category === 'contexte').length < 8) add(p, s, { category: 'contexte', title: truncate(headline(named), 80), statement: s });
+      else if (/(tjm|taux journalier)[^.]*\d/.test(norm)) { const m = norm.match(new RegExp(`${NUM}\\s*€`)); add(p, s, { category: 'budget', title: headline(named), statement: s, obligation: 'obligatoire', priority: 'P2', value: m ? { kind: 'montant', value: toNumber(m[1]!) } : null }); }
+      else if (/((contrat|marche) est conclu|duree du (contrat|marche)|demarre le|(pour|de) \d+ mois)/.test(norm)) add(p, s, { category: 'planning', title: headline(named), statement: s });
+      else if (/certif/.test(norm) && certificationsIn(norm).length) add(p, s, { category: 'competence', obligation: 'obligatoire', title: headline(named), statement: s });
+      // « Leur qualité n'a pas fait l'objet d'un audit » ne se comprend qu'avec la phrase d'avant : elle complète le constat qui en est tiré.
+      else if (/^(leurs?|ses|son|sa|cela|ceci|ce dernier|cette derniere|celle-ci|celui-ci|ceux-ci|ils?|elles?) /.test(norm) && out.at(-1)?.f.passageId === p.id && out.at(-1)!.f.excerpt && p.text.includes(`${out.at(-1)!.f.excerpt} ${s}`)) { const last = out.at(-1)!; last.f.excerpt = `${last.f.excerpt} ${s}`; last.f.statement = `${last.f.statement} ${s}`; last.norm = normalize(last.f.statement); }
       // Dans un chapitre d'exigences, une phrase descriptive compte aussi : elle est relevée pour information, à qualifier par le relecteur.
-      else if (p.kind !== 'tableau' && /exigences?|besoins?|specifications?|perimetre/.test(`${sec} ${chapter}`) && !dated && !buyer && norm.length > 30) add(p, s, { category: classify(norm, hint), title: headline(s), statement: s, confidence: 'moyenne' });
+      else if (p.kind !== 'tableau' && /exigences?|besoins?|specifications?|perimetre/.test(`${sec} ${chapter}`) && !dated && !buyer && norm.length > 30) add(p, s, { category: classify(norm, hint), title: headline(named), statement: s, confidence: 'moyenne' });
     }
   }
 
@@ -387,7 +389,7 @@ export function briefFrom(f: DraftFinding[]): BriefSection[] {
   const order = { P1: 0, P2: 1, P3: 2, P4: 3 }, sorted = (l: { x: DraftFinding; i: number }[]) => l.sort((a, b) => order[a.x.priority] - order[b.x.priority]);
   const section = (title: string, items: BriefSection['items']): BriefSection[] => (items.length ? [{ title, items }] : []);
   const lines = (l: { x: DraftFinding; i: number }[], full = false) => l.map(({ x, i }) => ({ text: full ? x.statement : x.title, refs: [i] }));
-  const dates = idx((x) => x.category === 'planning' && x.value?.kind === 'date', 5), vol = idx((x) => x.category === 'volumetrie', 8), crit = idx((x) => x.category === 'critere', 8);
+  const dayOf = (x: DraftFinding) => (x.value?.kind === 'date' ? x.value.day : ''), dates = idx((x) => x.category === 'planning' && x.value?.kind === 'date', 5).sort((a, b) => dayOf(a.x).localeCompare(dayOf(b.x))), vol = idx((x) => x.category === 'volumetrie', 8), crit = idx((x) => x.category === 'critere', 8);
   const must = f.filter((x) => x.obligation === 'obligatoire').length;
   return [
     ...section('Le besoin', [...lines(idx((x) => x.category === 'objectif', 4), true), ...lines(idx((x) => x.category === 'contexte', 2), true)]),

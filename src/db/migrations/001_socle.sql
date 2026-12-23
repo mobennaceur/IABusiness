@@ -792,6 +792,15 @@ create table audit_log (
 );
 create index audit_log_affair on audit_log(affair_id, seq);
 create index audit_log_object on audit_log(object_type, object_id);
+-- Une entrée du journal ne se modifie ni ne se retire. Seul le chargement du jeu de démonstration étale ses dates, sous un réglage limité à sa transaction.
+create function audit_log_fige() returns trigger language plpgsql as $$
+begin
+  if coalesce(current_setting('bidops.reprise', true), '') <> 'oui' then
+    raise exception 'Une entrée du journal ne se modifie pas.' using errcode = 'insufficient_privilege';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+create trigger audit_log_immuable before update or delete on audit_log for each row execute function audit_log_fige();
 create table ai_calls (
   id text primary key,
   at timestamptz not null default now(),

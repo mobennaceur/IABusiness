@@ -5,7 +5,7 @@
 import { Fragment, jsx as create, jsxs as createMany } from 'react/jsx-runtime';
 
 const RAW = new Set<unknown>(['style', 'script', 'code', 'pre', 'textarea']);
-export const typo = (s: string): string => (s.includes(' ') ? s.replace(/« (?=\S)/g, '«\u00a0').replace(/ (?=[»:;?!%€](?:[\s.,;:)»…]|$))/g, '\u00a0').replace(/(\d) (?=(?:j|h|mois|ans?|pt)\b)/g, '$1\u00a0') : s);
+export const typo = (s: string): string => (s.includes(' ') ? s.replace(/« (?=\S)/g, '«\u00a0').replace(/ (?=[»:;?!%€](?:[\s.,;:)»…]|$))/g, '\u00a0').replace(/(\d) (?=(?:j|h|mois|ans?|pt)\b)/g, '$1\u00a0').replace(/(\d|1er) (janv\.|févr\.|mars|avr\.|avril|mai|juin|juil\.|juillet|août|sept\.|oct\.|nov\.|déc\.|janvier|février|septembre|octobre|novembre|décembre)(?: (?=\d{4}))?/g, (m) => m.replace(/ /g, '\u00a0')) : s);
 const tidy = (type: unknown, props: any): any => {
   const c = props?.children;
   if (c === undefined || RAW.has(type)) return props;

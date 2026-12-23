@@ -17,9 +17,14 @@ export interface DraftTask {
 }
 export interface PlanInput { findings: PlanFinding[]; serviceType: ServiceType; consultationType: ConsultationType; clientName: string }
 
+/** Constats rédigés par l'analyse elle-même : ils signalent un manque ou un risque, et ne valent jamais demande du client. */
+const NOTES = new Set<string>(['ambiguite', 'contradiction', 'manquant', 'risque']);
+export const saidByClient = <T extends { category: string }>(f: T[]): T[] => f.filter((x) => !NOTES.has(x.category));
+export const clientText = (f: { category: string; statement: string }[]): string => normalize(saidByClient(f).map((x) => x.statement).join(' \n '));
+
 class Dossier {
   readonly text: string;
-  constructor(readonly all: PlanFinding[], readonly input: PlanInput) { this.text = normalize(all.map((f) => f.statement).join(' \n ')); }
+  constructor(readonly all: PlanFinding[], readonly input: PlanInput) { this.text = clientText(all); }
   topic(...t: Topic[]) { return this.req().filter((f) => f.topics.some((x) => t.includes(x))); }
   lead(...t: Topic[]) { return this.req().filter((f) => f.topics.slice(0, 2).some((x) => t.includes(x))); }
   req() { return this.all.filter((f) => !['contexte', 'objectif', 'critere', 'ambiguite', 'contradiction', 'manquant', 'risque', 'volumetrie', 'budget'].includes(f.category)); }
@@ -45,6 +50,9 @@ interface Package {
   after?: string[];
   base?: number;
 }
+const isAccess = (f: PlanFinding) => /rgaa|accessibilite/.test(normalize(f.statement));
+/** Le règlement s'applique dès que le dossier parle de personnes, même s'il ne le cite pas. */
+const PRIVACY = /rgpd|donnees (personnelles|a caractere personnel|de sante|relatives a des)|informations de sante|analyse d'impact/;
 const BUILD: ServiceType[] = ['forfait', 'hybride'], RUN: ServiceType[] = ['mco', 'hybride'];
 
 export const PACKAGES: Package[] = [
@@ -70,10 +78,10 @@ export const PACKAGES: Package[] = [
     accept: (d) => [/(sans|hors) connexion/.test(d.text) && 'La règle de synchronisation et de résolution des conflits est décrite', 'Le choix natif ou multiplateforme est justifié par le parc de terminaux', 'Le comportement en cas de perte ou de vol du terminal est traité'], after: ['comprehension'], base: 1.5,
   },
   {
-    key: 'applicatif', phase: 'conception', family: 'Applications', activity: 'developpement', for: BUILD, covers: (d) => d.cat('fonctionnel').filter((f) => !f.topics.slice(0, 1).some((t) => ['mobile', 'data', 'ia'].includes(t)) && !/sans connexion/.test(normalize(f.statement))),
+    key: 'applicatif', phase: 'conception', family: 'Applications', activity: 'developpement', for: BUILD, covers: (d) => [...d.cat('fonctionnel').filter((f) => !f.topics.slice(0, 1).some((t) => ['mobile', 'data', 'ia'].includes(t)) && !/sans connexion/.test(normalize(f.statement))), ...d.cat('reglementaire').filter(isAccess)],
     title: (d) => (/portail/.test(d.text) ? 'Définir les fonctions et la conception du portail web' : 'Définir la réponse fonctionnelle et la conception applicative'),
     work: (_d, f) => `Construire la réponse fonctionnelle aux ${f.length} exigences concernées, dont : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Distinguer ce qui est standard, paramétré ou développé.`,
-    outputs: [['Réponse fonctionnelle', 'solution']], accept: (_d, f) => [`Les ${f.length} exigences ont une réponse explicite : couverte, couverte avec réserve ou non couverte`, 'Les écarts sont accompagnés d’une solution de contournement'], after: ['comprehension'], base: 1.5,
+    outputs: [['Réponse fonctionnelle', 'solution']], accept: (_d, f) => [`Les ${f.length} exigences ont une réponse explicite : couverte, couverte avec réserve ou non couverte`, 'Les écarts sont accompagnés d’une solution de contournement', f.some(isAccess) && 'La méthode de contrôle de l’accessibilité (RGAA) est décrite, avec le niveau visé'], after: ['comprehension'], base: 1.5,
   },
   {
     key: 'data', phase: 'conception', family: 'Données', activity: 'data', for: BUILD, covers: (d) => d.req().filter((f) => f.topics.slice(0, 2).includes('data') && f.category !== 'sla' && !f.topics.slice(0, 1).includes('ia')),
@@ -113,8 +121,8 @@ export const PACKAGES: Package[] = [
     accept: (d) => [d.sla('rto') && `Le scénario de reprise tient en ${d.sla('rto')}, avec les étapes et leur durée`, d.sla('rpo') && `La perte de données reste sous ${d.sla('rpo')} : mécanisme de réplication décrit`, /union europeenne|territoire francais/.test(d.text) && 'La localisation des données est démontrée', 'Le coût mensuel de la plateforme est estimé avec ses hypothèses'], after: ['architecture'], base: 1.5,
   },
   {
-    key: 'securite', phase: 'conception', family: 'Sécurité et conformité', activity: 'cybersecurite', for: BUILD, covers: (d) => d.cat('securite', 'reglementaire'),
-    title: (d) => { const n = [/rgpd/.test(d.text) && 'RGPD', ...d.certifications()].filter(Boolean) as string[]; return `Construire le dispositif de sécurité${n.length ? ` et la conformité ${listFr(n.slice(0, 3))}` : ''}`; },
+    key: 'securite', phase: 'conception', family: 'Sécurité et conformité', activity: 'cybersecurite', for: BUILD, covers: (d) => d.cat('securite', 'reglementaire').filter((f) => !isAccess(f)),
+    title: (d) => { const n = [PRIVACY.test(d.text) && 'RGPD', ...d.certifications()].filter(Boolean) as string[]; return `Construire le dispositif de sécurité${n.length ? ` et la conformité ${listFr(n.slice(0, 3))}` : ''}`; },
     work: (_d, f) => `Répondre aux ${f.length} exigences de sécurité et de conformité, dont : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Préparer la trame du plan d’assurance sécurité.`,
     outputs: [['Dispositif de sécurité et de conformité', 'securite']], accept: (d) => [d.certifications().length > 0 && `Preuve de certification disponible : ${listFr(d.certifications())}`, /intrusion/.test(d.text) && 'Le test d’intrusion est planifié, chiffré et confié à un tiers', /analyse d'impact/.test(d.text) && 'L’analyse d’impact est attribuée et planifiée', 'La matrice exigences et mesures est complète'], after: ['architecture'], base: 1.5,
   },

@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, ChevronDown, CircleAlert, Info, Loader2, Search, Upload, X, type LucideIcon } from 'lucide-react';
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Link, NavLink } from 'react-router';
 import { HEALTH_LEVELS, type HealthLevel } from '@shared/domain.ts';
 import type { Toast } from '../lib/hooks.tsx';
@@ -66,7 +66,26 @@ export const Swatch = ({ color, className }: { color: number | null | undefined;
 export function PageHeader({ title, intro, actions, children }: { title: ReactNode; intro?: ReactNode; actions?: ReactNode; children?: ReactNode }) { return <div className="border-b border-filet bg-fond px-5 pt-5 pb-4 lg:px-8"><div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3"><div className="min-w-0"><h1>{title}</h1>{intro && <p className="mt-1 max-w-[76ch] text-sm text-pretty text-gris">{intro}</p>}</div>{actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}</div>{children && <div className="mt-4">{children}</div>}</div>; }
 export const Body = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cx('px-5 py-5 lg:px-8', className)}>{children}</div>;
 export function Section({ title, count, actions, intro, children, className }: { title: ReactNode; count?: number; actions?: ReactNode; intro?: ReactNode; children: ReactNode; className?: string }) { return <section className={cx('min-w-0', className)}><div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-2"><h2 className="flex items-baseline gap-2">{title}{count !== undefined && <span className="chiffres text-sm font-normal text-gris">{count}</span>}</h2>{actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}</div>{intro && <p className="-mt-1 mb-3 max-w-[76ch] text-sm text-pretty text-gris">{intro}</p>}{children}</section>; }
-export const Scroll = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cx('-mx-1 overflow-x-auto px-1', className)}>{children}</div>;
+/**
+ * Tableau large. Sur téléphone, chaque ligne devient un bloc : la cellule qui porte le lien passe en titre, les autres reprennent
+ * l'intitulé de leur colonne. « matrice » garde le défilement horizontal, pour les tableaux qui se lisent en croisant deux axes.
+ */
+export function Scroll({ children, className, matrice }: { children: ReactNode; className?: string; matrice?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const t = matrice ? null : box.current?.querySelector('table');
+    if (!t) return;
+    const heads = [...(t.tHead?.rows[0]?.cells ?? [])].flatMap((c) => Array.from({ length: c.colSpan }, () => (c.querySelector('.sr-only') || c.textContent === 'N°' ? '' : ([...c.childNodes].find((n) => n.nodeType === 3)?.textContent ?? c.textContent ?? '').trim())));
+    t.setAttribute('role', 'table');
+    for (const r of t.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr, :scope > tfoot > tr')) {
+      const cells = [...r.cells], lead = cells.find((c) => c.querySelector('a, button, h3') && !c.querySelector('select')) ?? cells.find((c) => (c.textContent ?? '').trim());
+      let k = 0;
+      r.setAttribute('role', 'row');
+      for (const c of cells) { c.dataset.l = c === lead ? '' : heads[k] ?? ''; c.toggleAttribute('data-titre', c === lead); c.setAttribute('role', 'cell'); k += c.colSpan; }
+    }
+  });
+  return <div ref={box} className={cx('-mx-1 overflow-x-auto px-1', !matrice && 'empile', className)}>{children}</div>;
+}
 export function TabsNav({ items, label }: { items: { to: string; label: string; count?: number | null; alert?: boolean; end?: boolean }[]; label: string }) {
   const bar = useRef<HTMLElement>(null);
   useEffect(() => { bar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });

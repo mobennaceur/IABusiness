@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DELIVERABLE_STATUSES, PHASES, SECTIONS, TASK_STATUSES, type Phase, type Section, type TaskStatus } from '@shared/domain.ts';
 import { addBusinessDays, dayOf, formatDay, maxDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { DRAFT_SYSTEM, draftSchema, REWRITE_SYSTEM, rewriteSchema, TASKS_SYSTEM, tasksSchema } from '@engine/ai/prompts.ts';
+import { DRAFT_SYSTEM, draftSchema, REWRITE_SYSTEM, rewriteSchema, TASKS_SYSTEM, tasksSchema, inert } from '@engine/ai/prompts.ts';
 import { buildPlan, durationOf, type DraftTask } from '@engine/planning/packages.ts';
 import { CycleError, project, schedule, topological } from '@engine/planning/schedule.ts';
 import { stems, containment } from '@engine/text.ts';
@@ -51,7 +51,7 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
     if (st.ready) {
       await report(40, 'Découpage du travail par Claude');
       const lessons = await db.q<any>(`select k.title, k.body from knowledge_uses u join knowledge k on k.id = u.knowledge_id where u.affair_id = $1 and u.decision <> 'ecartee' order by u.score desc limit 8`, [affairId]);
-      const { data } = await host.ai.run(db, { purpose: 'taches', system: TASKS_SYSTEM, schema: tasksSchema, effort: 'high', affairId, userId: o.userId, context: `<exigences client="${a.clientName}">\n${findings.map((f) => `${f.code} [${f.category}, ${f.obligation}, ${f.priority}] ${f.title} : ${f.statement}`).join('\n')}\n</exigences>`, prompt: `Affaire : ${a.name}. Type d'offre : ${a.serviceType}. Remise : ${a.dueAt ? formatDay(dayOf(a.dueAt), 'long') : 'non fixée'}.\n<activites>${JSON.stringify(acts.map((x) => ({ cle: x.key, nom: x.name, objet: x.description })))}</activites>\n<enseignements>${JSON.stringify(lessons)}</enseignements>` });
+      const { data } = await host.ai.run(db, { purpose: 'taches', system: TASKS_SYSTEM, schema: tasksSchema, effort: 'high', affairId, userId: o.userId, context: `<exigences client="${a.clientName}">\n${findings.map((f) => `${f.code} [${f.category}, ${f.obligation}, ${f.priority}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>`, prompt: `Affaire : ${a.name}. Type d'offre : ${a.serviceType}. Remise : ${a.dueAt ? formatDay(dayOf(a.dueAt), 'long') : 'non fixée'}.\n<activites>${JSON.stringify(acts.map((x) => ({ cle: x.key, nom: x.name, objet: x.description })))}</activites>\n<enseignements>${JSON.stringify(lessons)}</enseignements>` });
       const m = mergeClaude(rules, data, new Map(findings.map((f) => [f.code, f.id])), new Set(acts.map((x) => x.key)), findings.filter((f) => f.obligation === 'obligatoire' && f.category !== 'critere'));
       draft = m.tasks; notes = m.notes; origin = 'claude';
     } else if (o.engine === 'claude') throw new FatalJobError(st.reason!);
@@ -246,7 +246,7 @@ export const taskRoutes: Route[] = [
   }),
   route({
     external: true, method: 'POST', path: '/affaires/:affairId/reformulation', tag: 'Livrables', summary: 'Reformuler un passage selon une remarque', access: { affaire: ['tache.contribuer', 'tache.affecter', 'audit.decider', 'deck.modifier'] }, body: z.object({ text: z.string().trim().min(5).max(4000), remark: z.string().trim().max(1000).default('Rendre le passage plus concret et spécifique au client.') }),
-    async handler(c) { const a = await affairName(c.db, c.affair.id), f = (await loadFindings(c.db, c.affair.id, 'retenus')).slice(0, 80); const { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: REWRITE_SYSTEM, schema: rewriteSchema, effort: 'low', maxTokens: 6000, affairId: c.affair.id, userId: c.user.id, prompt: `Client : ${a.clientName}.\n<faits>${f.map((x) => x.statement).join('\n')}</faits>\n<remarque>${c.body.remark}</remarque>\n<passage>${c.body.text}</passage>` }); return { text: data.texte, model }; },
+    async handler(c) { const a = await affairName(c.db, c.affair.id), f = (await loadFindings(c.db, c.affair.id, 'retenus')).slice(0, 80); const { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: REWRITE_SYSTEM, schema: rewriteSchema, effort: 'low', maxTokens: 6000, affairId: c.affair.id, userId: c.user.id, prompt: `Client : ${a.clientName}.\n<faits>${f.map((x) => inert(x.statement)).join('\n')}</faits>\n<remarque>${inert(c.body.remark)}</remarque>\n<passage>${inert(c.body.text)}</passage>` }); return { text: data.texte, model }; },
   }),
   /* ---------- Échanges et vues transverses ---------- */
   route({ method: 'GET', path: '/affaires/:affairId/commentaires', tag: 'Échanges', summary: 'Lire les échanges sur un objet', access: { affaire: 'lecture' }, query: z.object({ type: z.string(), id: z.string() }), handler: (c) => c.db.q(`select k.id, k.body, k.created_at, ${PERSON('u', 'author')} from comments k left join users u on u.id = k.author_id where k.affair_id = $1 and k.object_type = $2 and k.object_id = $3 order by k.created_at`, [c.affair.id, c.query.type, c.query.id]) }),

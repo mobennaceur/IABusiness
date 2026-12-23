@@ -87,15 +87,14 @@ export function mount(host: Host, routes: Route[]): Hono {
     app.on(r.method, `/api${r.path}`, async (c) => {
       const requestId = newId('req'), request = c.req.raw;
       const auth = r.access === 'public' ? null : await authenticate(host.db, request);
-      const query = parse(r.query, Object.fromEntries(new URL(request.url).searchParams), 'Paramètres');
-      let raw: unknown;
-      if (r.body) raw = await request.json().catch(() => { throw invalid('Le corps de la requête n’est pas un JSON lisible.'); });
-      const body = parse(r.body, raw, 'Saisie');
+      // Le corps est lu avant d'ouvrir une transaction, et contrôlé seulement une fois l'accès accordé.
+      let raw: unknown, unreadable = false;
+      if (r.body) raw = await request.json().catch(() => { unreadable = true; });
 
       const run = async (db: Db) => {
         const user = auth?.user as Principal;
         const ctx = {
-          host, db, user, requestId, request, params: c.req.param() as Record<string, string>, body, query, sent: new Set(raw && typeof raw === 'object' ? Object.keys(raw) : []), sessionId: auth?.sessionId ?? null,
+          host, db, user, requestId, request, params: c.req.param() as Record<string, string>, sent: new Set(raw && typeof raw === 'object' ? Object.keys(raw) : []), sessionId: auth?.sessionId ?? null,
           can: (p: Permission) => user?.permissions.has(p) ?? false,
         } as unknown as Ctx;
         ctx.need = (p, message) => { if (!ctx.can(p)) throw forbidden(message); };
@@ -110,6 +109,9 @@ export function mount(host: Host, routes: Route[]): Hono {
             if (!(Array.isArray(need) ? need : [need]).some((p) => user.permissions.has(p))) throw forbidden();
           }
         }
+        ctx.query = parse(r.query, Object.fromEntries(new URL(request.url).searchParams), 'Paramètres');
+        if (unreadable) throw invalid('Le corps de la requête n’est pas un JSON lisible.');
+        ctx.body = parse(r.body, raw, 'Saisie');
         return r.handler(ctx);
       };
       const out = r.method === 'GET' || r.external ? await run(host.db) : await host.db.tx(run);

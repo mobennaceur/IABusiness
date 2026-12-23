@@ -76,6 +76,18 @@
 /* Hors couche : doit primer sur la marge intérieure de « champ ». */
 select.champ { appearance: none; padding-right: 1.75rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%234F6378' stroke-width='1.6'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.55rem center; text-overflow: ellipsis; }
 
+/* Hors couche aussi : la largeur minimale posée sur chaque tableau ne vaut plus sur un téléphone. */
+@media (max-width: 40rem) {
+  .empile > .grille, .empile > .grille > tbody, .empile > .grille > tfoot { display: block; min-width: 0; }
+  .empile > .grille > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .empile > .grille > tbody > tr, .empile > .grille > tfoot > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.875rem; border-bottom: 1px solid var(--color-filet); padding: 0.625rem 0.25rem; }
+  .empile > .grille > * > tr > :is(td, th) { display: block; width: auto; max-width: none; border: 0; padding: 0; text-align: left; white-space: normal; }
+  .empile > .grille > * > tr > :is(td, th):empty { display: none; }
+  .empile > .grille > * > tr > [data-titre] { flex: 1 1 72%; }
+  .empile > .grille > * > tr > [colspan]:not([colspan='1']) { flex: 1 1 100%; }
+  .empile > .grille > * > tr > [data-l]:not([data-l=''])::before { content: attr(data-l) '\00a0'; color: var(--color-gris); font-size: var(--text-xs); font-weight: 400; }
+}
+
 @layer components {
   /* Tableaux : filets horizontaux, en-tête discret, aucune carte. */
   .grille { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }

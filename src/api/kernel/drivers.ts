@@ -24,6 +24,11 @@ export async function openPostgres(url: string): Promise<RawDriver> {
   pg.types.setTypeParser(INT8, Number as any);
   pg.types.setTypeParser(NUMERIC, Number as any);
   const pool = new pg.Pool({ connectionString: url, max: +(process.env.BIDOPS_DB_POOL ?? 10) });
+  // Une connexion coupée par la base (redémarrage, bascule) ne doit pas arrêter le serveur : le pool en ouvre une autre à la demande suivante.
+  const lost = (e: Error) => { if (!closing) console.error('[base] connexion perdue :', e.message); };
+  let closing = false;
+  pool.on('error', lost);
+  pool.on('connect', (c) => { c.on('error', lost); });
   const wrap = (c: { query: (s: string, p?: unknown[]) => Promise<any> }): RawClient => ({ query: (s, p) => c.query(s, p), exec: (s) => c.query(s) });
   return {
     ...wrap(pool),
@@ -41,6 +46,6 @@ export async function openPostgres(url: string): Promise<RawDriver> {
         client.release();
       }
     },
-    close: () => pool.end(),
+    close: () => { closing = true; return pool.end(); },
   };
 }

@@ -1,0 +1,78 @@
+/** Connexion, verrouillage, sessions, clés d'API, comptes et rôles. */
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { client } from '../../src/api/client.ts';
+import { hashPassword } from '../../src/api/kernel/crypto.ts';
+import { verifyJournal } from '../../src/api/kernel/journal.ts';
+import { bench, refusal, type Bench } from '../banc.ts';
+
+let b: Bench;
+const post = (path: string, body: object, headers: Record<string, string> = {}) => b.api.request(`http://bidops.local/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const login = (email: string, password: string) => post('/session', { email, password }), GOOD = 'Chemin-de-ronde-47';
+beforeAll(async () => { b = await bench(); await b.db.q(`update users set password_hash = $1 where last_name in ('Perrin', 'Leclerc')`, [await hashPassword(GOOD)]); });
+afterAll(() => b.close());
+const mail = (n: string) => b.people.find((p) => p.lastName === n)!.email as string;
+
+it('ouvre une session par mot de passe dans un cookie inaccessible aux scripts', async () => {
+  const r = await login(mail('Perrin').toUpperCase(), GOOD), cookie = r.headers.get('set-cookie')!;
+  expect(r.status).toBe(200); expect(cookie).toMatch(/HttpOnly/); expect(cookie).toMatch(/SameSite=Strict/); expect(await r.json()).not.toHaveProperty('token');
+  const token = cookie.match(/bidops_session=([^;]+)/)![1]!, row = await b.db.one<any>(`select id from sessions order by created_at desc limit 1`);
+  expect(row!.id).not.toContain(token); // seule l'empreinte du jeton est gardée
+  expect((await login(mail('Perrin'), GOOD)).headers.get('set-cookie')).not.toBe(cookie);
+});
+it('répond de la même façon à un compte inconnu et à un mauvais mot de passe', async () => {
+  const [a, z] = [await login('personne@orvelane.exemple', GOOD), await login(mail('Perrin'), 'faux')];
+  expect([a.status, z.status]).toEqual([401, 401]); expect(await a.json()).toEqual(await z.json());
+});
+it('verrouille le compte après cinq échecs, même avec le bon mot de passe ensuite', async () => {
+  for (let i = 0; i < 5; i++) expect((await login(mail('Leclerc'), `faux-${i}`)).status).toBe(401);
+  expect((await login(mail('Leclerc'), GOOD)).status).toBe(429);
+  expect((await b.db.one<any>(`select count(*)::int as n from audit_log where action = 'verrouiller'`))!.n).toBe(1);
+  await b.db.q(`update users set locked_until = now() - interval '1 second' where last_name = 'Leclerc'`);
+  expect((await login(mail('Leclerc'), GOOD)).status).toBe(200);
+});
+it('ferme une session inactive depuis deux heures ou âgée de douze', async () => {
+  const c = await b.as('Mercier'); expect(await c.get('/moi')).toBeTruthy();
+  await b.db.q(`update sessions set last_seen_at = now() - interval '3 hours' where user_id = $1`, [b.people.find((p) => p.lastName === 'Mercier')!.id]);
+  expect((await refusal(c.get('/moi'))).code).toBe('non_connecte');
+});
+it('refuse les mots de passe faibles et ferme les autres sessions au changement', async () => {
+  const token = async () => (await login(mail('Perrin'), GOOD)).headers.get('set-cookie')!.match(/bidops_session=([^;]+)/)![1]!, one = client(b.api, await token()), two = client(b.api, await token());
+  for (const next of ['court', 'aaaaaaaaaaaaaaaa', 'motdepasse12345']) expect((await refusal(one.put('/moi/mot-de-passe', { current: GOOD, next }))).status, next).toBe(400);
+  expect((await refusal(one.put('/moi/mot-de-passe', { current: 'faux', next: 'Passerelle-du-nord-9' }))).status).toBe(400);
+  await one.put('/moi/mot-de-passe', { current: GOOD, next: 'Passerelle-du-nord-9' });
+  expect(await one.get('/moi')).toBeTruthy(); expect((await refusal(two.get('/moi'))).status).toBe(401);
+});
+it('fait agir une clé d’API avec les droits de son compte, jusqu’à sa révocation', async () => {
+  const admin = await b.as('Noël'), { id, key } = await admin.post<any>('/admin/cles', { name: 'Tableau de bord externe', userId: b.people.find((p) => p.lastName === 'Fontaine')!.id, days: 30 }), k = client(b.api, key);
+  expect(key).toMatch(/^bok/); expect((await k.get<any>('/moi')).lastName).toBe('Fontaine');
+  expect((await refusal(k.get('/admin/journal'))).status).toBe(403);
+  expect(JSON.stringify(await admin.get('/admin/cles'))).not.toContain(key);
+  await admin.del(`/admin/cles/${id}`); expect((await refusal(k.get('/moi'))).status).toBe(401);
+});
+it('crée un rôle sur mesure dont l’effet est immédiat, sans permettre de s’accorder des droits', async () => {
+  const admin = await b.as('Noël'), c = await b.as('Vidal'), me = b.people.find((p) => p.lastName === 'Vidal')!, { id } = await admin.post<any>('/admin/roles', { name: 'Lecteur du portefeuille', permissions: ['affaire.voir.toutes', 'client.voir'] }), own = (await b.db.q<any>(`select role_id from user_roles where user_id = $1`, [me.id])).map((r) => r.roleId);
+  const before = (await c.get<any[]>('/affaires?portee=toutes&etat=toutes')).length;
+  await admin.patch(`/admin/utilisateurs/${me.id}`, { roleIds: [...own, id] });
+  const list = await c.get<any[]>('/affaires?portee=toutes&etat=toutes');
+  expect(list.length).toBeGreaterThan(before); expect(list.some((a) => a.confidentiality === 'restreinte')).toBe(false);
+  expect((await refusal(c.patch(`/affaires/${list[0].id}`, { name: 'Modification interdite' }))).status).toBe(403);
+  expect((await refusal(admin.patch(`/admin/utilisateurs/${b.people.find((p) => p.lastName === 'Noël')!.id}`, { roleIds: [id] }))).status).toBe(409);
+  expect((await refusal(admin.del(`/admin/roles/${id}`))).status).toBe(409);
+});
+it('ne laisse jamais l’application sans administrateur', async () => {
+  const admin = await b.as('Noël'), role = await b.db.one<any>(`select id, permissions from roles where key = 'administrateur'`);
+  const r = await refusal(admin.patch(`/admin/roles/${role!.id}`, { permissions: ['client.voir'] })); expect(r.status).toBe(409);
+  expect((await b.db.one<any>(`select permissions from roles where id = $1`, [role!.id]))!.permissions).toEqual(role!.permissions);
+});
+it('désactive un compte et coupe ses sessions aussitôt', async () => {
+  const admin = await b.as('Noël'), c = await b.as('Roy'); await c.get('/moi');
+  await admin.patch(`/admin/utilisateurs/${b.people.find((p) => p.lastName === 'Roy')!.id}`, { active: false });
+  expect((await refusal(c.get('/moi'))).status).toBe(401);
+});
+it('tient un journal chaîné : ni modification ni retrait, et toute altération forcée se voit', async () => {
+  const admin = await b.as('Noël'), ok = await admin.get<any>('/admin/journal/integrite'); expect(ok.valid).toBe(true); expect(ok.entries).toBeGreaterThan(100);
+  await expect(b.db.q(`update audit_log set summary = 'effacé' where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
+  await expect(b.db.q(`delete from audit_log where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
+  await b.db.tx(async (t) => { await t.q(`select set_config('bidops.reprise', 'oui', true)`); await t.q(`update audit_log set summary = 'effacé' where seq = 5`); });
+  expect(await verifyJournal(b.db)).toMatchObject({ valid: false, brokenAt: 5 });
+});

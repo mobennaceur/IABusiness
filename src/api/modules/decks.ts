@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { SECTIONS, SERVICE_TYPES, type Section, type ServiceType } from '@shared/domain.ts';
 import { dayOf } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { DECK_SYSTEM, deckSchema, slideSchema } from '@engine/ai/prompts.ts';
+import { DECK_SYSTEM, deckSchema, slideSchema, inert } from '@engine/ai/prompts.ts';
 import { compose, type PlacedSlide } from '@engine/deck/layout.ts';
 import { slideContent, SLIDE_KINDS, type LayoutRole, type Scene, type SlideContent, type SlideDraft } from '@engine/deck/model.ts';
 import { buildOutline, summarize, type Contribution } from '@engine/deck/outline.ts';
@@ -129,7 +129,7 @@ export async function composeDeck(host: Host, affairId: string, o: { engine: str
     const st = await host.ai.status(db);
     if (st.ready) {
       await report(45, 'Composition par Claude');
-      const crit = input.findings.filter((f) => f.category === 'critere'), r = await host.ai.run(db, { purpose: 'redaction', system: DECK_SYSTEM, schema: deckSchema, effort: 'medium', maxTokens: 48_000, affairId, userId: o.userId, context: input.contributions.map((c) => `<contribution id="${c.id}" titre="${c.title}" rubrique="${c.section}">\n${c.content}\n</contribution>`).join('\n'), prompt: `Client : ${a.clientName}. Affaire : ${a.name}.\nCritères de jugement : ${crit.map((f) => `${f.title}${f.weight ? ` (${f.weight} %)` : ''}`).join(' ; ') || 'non communiqués'}.` });
+      const crit = input.findings.filter((f) => f.category === 'critere'), r = await host.ai.run(db, { purpose: 'redaction', system: DECK_SYSTEM, schema: deckSchema, effort: 'medium', maxTokens: 48_000, affairId, userId: o.userId, context: input.contributions.map((c) => `<contribution id="${c.id}" titre="${c.title}" rubrique="${c.section}">\n${inert(c.content)}\n</contribution>`).join('\n'), prompt: `Client : ${a.clientName}. Affaire : ${a.name}.\nCritères de jugement : ${crit.map((f) => `${f.title}${f.weight ? ` (${f.weight} %)` : ''}`).join(' ; ') || 'non communiqués'}.` });
       model = r.model; origin = 'claude';
       const by = new Map(input.contributions.map((c) => [c.id, c])), body = r.data.diapositives.map((d) => ({ kind: d.contenu.kind, section: d.section as string, title: d.titre, content: d.contenu, sources: d.contributions.map((x) => by.get(x)).filter((x): x is Contribution => !!x).map((x) => ({ type: 'livrable', id: x.id, label: `${x.taskCode} ${x.title}` })), origin: 'claude' })).filter((d) => !['couverture', 'sommaire', 'cloture', 'prix', 'intercalaire'].includes(d.kind));
       const frame = (kinds: string[]) => slides.filter((s) => kinds.includes(s.kind)), money = slides.filter((s) => s.section === 'chiffrage'), team = slides.filter((s) => s.kind === 'equipe' && !s.sources.length);
@@ -258,7 +258,7 @@ export const deckRoutes: Route[] = [
       const src = input.contributions.filter((x) => ids.has(x.id) || (!ids.size && x.section === s.section));
       if ((await c.host.ai.status(c.db)).ready) {
         if (!src.length) throw conflict('Cette diapositive n’est rattachée à aucune contribution.');
-        const a = await affairName(c.db, c.affair.id), { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: DECK_SYSTEM, schema: slideSchema, effort: 'low', maxTokens: 8000, affairId: c.affair.id, userId: c.user.id, context: src.map((x) => `<contribution id="${x.id}" titre="${x.title}">\n${x.content}\n</contribution>`).join('\n'), prompt: `Client : ${a.clientName}.\nRefais cette seule diapositive.\n<actuelle>${JSON.stringify({ titre: s.title, contenu: s.content })}</actuelle>\nConsignes : ${c.body.instructions || 'aucune'}${c.body.kind ? `\nForme attendue : ${c.body.kind}` : ''}` });
+        const a = await affairName(c.db, c.affair.id), { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: DECK_SYSTEM, schema: slideSchema, effort: 'low', maxTokens: 8000, affairId: c.affair.id, userId: c.user.id, context: src.map((x) => `<contribution id="${x.id}" titre="${x.title}">\n${inert(x.content)}\n</contribution>`).join('\n'), prompt: `Client : ${a.clientName}.\nRefais cette seule diapositive.\n<actuelle>${JSON.stringify({ titre: s.title, contenu: s.content })}</actuelle>\nConsignes : ${c.body.instructions || 'aucune'}${c.body.kind ? `\nForme attendue : ${c.body.kind}` : ''}` });
         await c.db.tx(async (t) => { await revise(t, s, { title: data.titre, content: data.contenu, kind: data.contenu.kind, origin: 'claude' }, c.user); await journal(t, c.user, { action: 'regenerer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} régénérée par Claude : ${data.titre}`, details: { modele: model, consignes: c.body.instructions } }, c.requestId); });
         return { origin: 'claude' };
       }

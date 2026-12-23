@@ -1,0 +1,21 @@
+/** Prépare une fois la base de démonstration, puis chaque fichier de test repart d'une copie neuve. */
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { AiGateway } from '../src/api/modules/ai/gateway.ts';
+import { openPglite, openPostgres } from '../src/api/kernel/drivers.ts';
+import { boot } from '../src/hosts/install.ts';
+
+export const CACHE = 'node_modules/.cache/bidops', IMAGE = `${CACHE}/demo.tar`, TEMPLATE = 'bidops_modele_de_test';
+export const asset = async (n: string) => new Uint8Array(await readFile(`public/${n}`));
+export const migrations = async () => ({ '001_socle': await readFile('src/db/migrations/001_socle.sql', 'utf8') });
+/** Adresse d'un serveur PostgreSQL de test. Absente, les tests tournent sur PostgreSQL embarqué (PGlite). */
+export const PG = process.env.BIDOPS_TEST_PG;
+
+export default async function setup() {
+  await mkdir(CACHE, { recursive: true });
+  if (PG) { const root = await openPostgres(PG); await root.exec(`drop database if exists ${TEMPLATE} with (force)`); await root.exec(`create database ${TEMPLATE}`); await root.close(); }
+  const driver = PG ? await openPostgres(PG.replace(/\/[^/]*$/, `/${TEMPLATE}`)) : await openPglite();
+  const { host, runner } = await boot({ mode: 'serveur', demo: true, driver, migrations: await migrations(), ai: new AiGateway(null, false), asset });
+  await runner.idle(); runner.stop();
+  if (!PG) await writeFile(IMAGE, new Uint8Array(await (await (driver as any).raw.dumpDataDir('none')).arrayBuffer()));
+  await host.db.close();
+}

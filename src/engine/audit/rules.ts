@@ -5,7 +5,7 @@ import { businessDaysBetween, findDates, formatDay, type Day } from '@shared/dat
 import { lcFirst, listFr, num, plural } from '@shared/format.ts';
 import { slaValues, systemsIn, technologiesIn, UNIT_LABEL, volumesIn } from '../analysis/rules.ts';
 import type { FindingValue } from '../analysis/types.ts';
-import type { PlanFinding } from '../planning/packages.ts';
+import { clientText, type PlanFinding } from '../planning/packages.ts';
 import { project, type Edge } from '../planning/schedule.ts';
 import { containment, jaccard, normalize, sentences, stems, truncate } from '../text.ts';
 
@@ -53,7 +53,7 @@ const METRIC: Record<string, string> = { disponibilite: 'une disponibilité de',
 export function auditByRules(a: AuditInput): AuditFinding[] {
   const out: AuditFinding[] = [], add = (axis: AuditAxis, rule: string, severity: Severity, object: { type: string; id: string; label: string } | null, passage: string | null, problem: string, suggestion: string, rationale: string) => out.push({ axis, rule, severity, objectType: object?.type ?? null, objectId: object?.id ?? null, objectLabel: object?.label ?? 'Ensemble du dossier', passage: passage && truncate(passage, 420), problem, suggestion, rationale });
   const tasks = a.tasks.filter((t) => t.status !== 'annulee'), byTask = new Map(tasks.map((t) => [t.id, t])), written = a.deliverables.filter((d) => d.content.trim().length > 40), T = (t: AuditTask) => ({ type: 'tache', id: t.id, label: `${t.code} ${t.title}` }), D = (d: AuditDeliverable) => ({ type: 'livrable', id: d.id, label: d.title });
-  const dossier = normalize(a.findings.map((f) => f.statement).join(' \n ')), corpus = normalize(written.map((d) => d.content).join(' \n ')), corpusStems = new Set(stems(corpus)), required = a.findings.filter((f) => f.obligation === 'obligatoire');
+  const dossier = clientText(a.findings), corpus = normalize(written.map((d) => d.content).join(' \n ')), corpusStems = new Set(stems(corpus)), required = a.findings.filter((f) => f.obligation === 'obligatoire');
   const covering = new Map<string, AuditTask[]>();
   for (const t of tasks) for (const f of t.findingIds) covering.set(f, [...(covering.get(f) ?? []), t]);
 

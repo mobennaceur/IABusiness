@@ -7,6 +7,9 @@ export const PROMPT_VERSION = '2026-12-1';
 const keys = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as [K, ...K[]];
 const priority = z.enum(['P1', 'P2', 'P3', 'P4']), confidence = z.enum(['haute', 'moyenne', 'basse']);
 
+/** Texte venu d'un document ou d'une saisie, placé entre balises : il ne peut ni fermer la sienne ni en ouvrir une autre. */
+export const inert = (s: string | null | undefined): string => (s ?? '').replace(/<(?=\/?[a-z]+[\s>])/gi, '‹');
+
 const RULES = `Règles de travail
 - Tu écris en français professionnel : phrases courtes, verbes concrets, chiffres plutôt qu'adjectifs.
 - Tu n'inventes ni donnée, ni volume, ni tarif, ni nom, ni référence. Ce qui manque est signalé comme manquant.

@@ -7,7 +7,7 @@ import { FACTORS, type Confidence, type FactorKey, type LineNature, type Seniori
 import { diffDays } from '@shared/dates.ts';
 import { lcFirst, listFr, num, plural, round } from '@shared/format.ts';
 import { certificationsIn, systemsIn, technologiesIn, traineesOf } from '../analysis/rules.ts';
-import type { PlanFinding } from '../planning/packages.ts';
+import { clientText, saidByClient, type PlanFinding } from '../planning/packages.ts';
 import { normalize, truncate } from '../text.ts';
 
 export interface EffortRef { key: string; label: string; family: WorkFamily; unit: string; low: number; likely: number; high: number; profileKey: string; seniority: Seniority; source: string }
@@ -36,7 +36,7 @@ export function complexityOf(f: PlanFinding): 'simple' | 'moyenne' | 'complexe' 
 }
 
 export function buildFixedPrice(input: PricingInput): DraftEstimate {
-  const { findings: all } = input, req = all.filter(isReq), text = normalize(all.map((f) => f.statement).join(' \n ')), lines: DraftLine[] = [], warnings: string[] = [];
+  const { findings: all } = input, req = all.filter(isReq), text = clientText(all), lines: DraftLine[] = [], warnings: string[] = [];
   const ref = new Map(input.refs.map((r) => [r.key, r]));
   const add = (key: string, l: Partial<DraftLine> & Pick<DraftLine, 'phase' | 'lot' | 'title' | 'description'>, quantity: number | null, qSource: string, missing?: string) => {
     const r = ref.get(key);
@@ -126,7 +126,8 @@ export function buildFixedPrice(input: PricingInput): DraftEstimate {
 }
 
 /** Inducteurs du chiffrage MCO, avec leur provenance. */
-export function runParams(all: PlanFinding[]): Param[] {
+export function runParams(findings: PlanFinding[]): Param[] {
+  const all = saidByClient(findings);
   const from = (key: string, label: string, unit: string): Param => { const v = vol(all, key); return { key, label, unit, value: v?.value ?? null, status: v ? 'dossier' : 'absent', source: v ? v.statement : null, findingId: v?.id ?? null, note: null }; };
   const apps = vol(all, 'applications'), crit = vol(all, 'applications_critiques');
   const months = all.map((f) => normalize(f.statement).match(/(?:conclu|contrat|marche|duree)[^.]*?(\d+) mois/)).find(Boolean)?.[1], contract = all.find((f) => /(?:conclu|contrat|marche|duree)[^.]*?\d+ mois/.test(normalize(f.statement)));
@@ -146,7 +147,7 @@ export function runParams(all: PlanFinding[]): Param[] {
 const NEEDED: Record<string, RegExp> = { bases_oracle: /oracle/, bases_sqlserver: /sql server/, astreinte: /astreinte|24 ?(h|heures)/, presence_site: /present sur le site/ };
 
 export function buildManagedService(input: PricingInput, given?: Param[]): DraftEstimate {
-  const { findings: all } = input, params = given ?? runParams(all), text = normalize(all.map((f) => f.statement).join(' \n ')), by = new Map(params.map((p) => [p.key, p])), lines: DraftLine[] = [];
+  const { findings: all } = input, params = given ?? runParams(all), text = clientText(all), by = new Map(params.map((p) => [p.key, p])), lines: DraftLine[] = [];
   const phase: Record<LineNature, string> = { transition: 'Prise en charge', recurrent: 'Service récurrent', ponctuel: 'Interventions ponctuelles' };
   for (const s of input.services) {
     const p = by.get(s.driver);
@@ -171,7 +172,7 @@ function assumptionsFrom(all: PlanFinding[]): Assumption[] {
 
 /** Cotation des facteurs de complexité. Sans élément du dossier, un facteur reste neutre et le dit. */
 export function rateFactors(all: PlanFinding[], lines: DraftLine[]): FactorRating[] {
-  const text = normalize(all.map((f) => f.statement).join(' \n ')), req = all.filter(isReq), of = (re: RegExp) => all.filter((f) => re.test(normalize(f.statement))).slice(0, 6), ids = (f: PlanFinding[]) => f.map((x) => x.id);
+  const text = clientText(all), req = all.filter(isReq), of = (re: RegExp) => all.filter((f) => re.test(normalize(f.statement))).slice(0, 6), ids = (f: PlanFinding[]) => f.map((x) => x.id);
   const functional = req.filter((f) => f.category === 'fonctionnel'), complex = functional.filter((f) => complexityOf(f) === 'complexe'), systems = systemsIn(text).filter((s) => !/Entra|Active/.test(s)), open = all.filter((f) => ['ambiguite', 'contradiction', 'manquant'].includes(f.category));
   const hard = [[/(sans|hors) connexion/, 'fonctionnement sans connexion'], [/temps reel/, 'alertes en temps réel'], [/predicti|machine learning/, 'modèle prédictif'], [/kubernetes|openshift/, 'plateforme de conteneurs'], [/nfc|qr code/, 'lecture NFC et QR code']].filter(([re]) => (re as RegExp).test(text)).map(([, l]) => l as string);
   const certs = certificationsIn(text).filter((c) => /27001|HDS|Sec/.test(c)), secs = req.filter((f) => f.category === 'securite' || f.category === 'reglementaire');

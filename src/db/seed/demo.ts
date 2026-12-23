@@ -228,6 +228,7 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
 
 /** Étale sur les jours ouvrés écoulés les instants produits en quelques secondes par le chargement. */
 async function spread(db: Db, marks: { id: string; from: number; to: number; start: Day; end: Day }[], now: Day): Promise<void> {
+  await db.q(`select set_config('bidops.reprise', 'oui', true)`);
   const moments = await db.q<any>(`select c.table_name, c.column_name, exists (select 1 from information_schema.columns k where k.table_schema = 'public' and k.table_name = c.table_name and k.column_name = 'affair_id') as direct from information_schema.columns c where c.table_schema = 'public' and c.data_type = 'timestamp with time zone' and c.table_name not in ('affairs', 'sessions', 'users', 'jobs', 'settings', 'schema_migrations', 'audit_log', 'clients', 'consultants', 'integrations', 'knowledge', 'rate_cards', 'deck_templates', 'api_keys', 'approval_policies', 'blobs')`);
   const LINK: Record<string, string> = { document_versions: `document_id in (select id from documents where affair_id = $3)`, deliverable_versions: `deliverable_id in (select id from deliverables where affair_id = $3)`, approval_steps: `approval_id in (select id from approvals where affair_id = $3)`, slides: `deck_id in (select id from decks where affair_id = $3)` };
   for (const m of marks) {
