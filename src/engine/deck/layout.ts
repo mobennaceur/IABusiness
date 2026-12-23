@@ -32,6 +32,11 @@ const block = (name: string, x: number, y: number, w: number, h: number, o: { fi
 const line = (points: [number, number][], arrow = false, color: Color = A1, sw = 1.75): Element => ({ t: 'line', name: 'Liaison', points, color, sw, arrow });
 
 type Page = { elements: Element[]; dense: boolean };
+/** Un groupe moins haut que la zone descend légèrement, pour ne pas laisser toute la moitié basse vide. */
+function settle(els: Element[], height: number, f: Frame): Element[] {
+  const dy = Math.max(0, Math.min(64, (f.h - height) * 0.32));
+  return dy < 6 ? els : els.map((e) => (e.t === 'line' ? { ...e, points: e.points.map(([x, y]) => [x, y + dy] as [number, number]) } : { ...e, y: e.y + dy }));
+}
 const chunk = <T,>(list: T[], n: number): T[][] => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
 
 /** Coupe une liste en autant de pages que nécessaire, chaque page tenant dans la zone. */
@@ -48,14 +53,18 @@ function paginate<T>(items: T[], tall: (it: T[]) => boolean): T[][] {
 function points(c: Extract<SlideContent, { kind: 'points' }>, f: Frame, m: Measure): Page[] {
   const detailed = c.items.some((i) => i.detail), gap = 14;
   if (!detailed) {
-    const make = (its: typeof c.items) => (size: number) => its.map((i, k) => p(i.text, size, { bullet: true, before: k ? size * 0.75 : 0 }));
-    return paginate(c.items, (its) => m.fit(make(its), Math.min(f.w, 760), f.h, [18, 17, 16]).ok).map((its) => { const r = m.fit(make(its), Math.min(f.w, 760), f.h, [20, 19, 18, 17, 16]); return { dense: !r.ok, elements: [text('Points', f.x, f.y, Math.min(f.w, 760), Math.min(f.h, r.h + 6), r.paras)] }; });
+    const w = f.w * 0.9, make = (its: typeof c.items, air = 0.75) => (size: number) => its.map((i, k) => p(i.text, size, { bullet: true, before: k ? size * air : 0 }));
+    return paginate(c.items, (its) => m.fit(make(its), w, f.h, [18, 17, 16]).ok).map((its) => {
+      const size = [24, 22, 21, 20, 19, 18, 17].find((z) => m.height(make(its)(z), w) <= f.h * 0.72) ?? m.fit(make(its), w, f.h, [17, 16]).size, free = f.h - m.height(make(its)(size), w), air = 0.75 + (its.length > 1 ? Math.min(1.1, (free * 0.55) / ((its.length - 1) * size)) : 0), paras = make(its, air)(size), h = m.height(paras, w);
+      return { dense: h > f.h, elements: [text('Points', f.x, f.y, w, Math.min(f.h, h + 6), paras)] };
+    });
   }
   const lw = Math.round(f.w * 0.31), dx = lw + 28, dw = f.w - dx;
   const row = (i: (typeof c.items)[number], size: number) => { const a = [p(i.text, size + 1, { bold: true, color: NAVY })], b = [p(i.detail ?? '', size)]; return { a, b, h: Math.max(m.height(a, lw), m.height(b, dw)) }; };
   const total = (its: typeof c.items, size: number) => its.reduce((h, i) => h + row(i, size).h + gap, -gap);
   return paginate(c.items, (its) => total(its, 15) <= f.h).map((its) => {
-    const size = [17, 16, 15].find((z) => total(its, z) <= f.h) ?? 15, free = f.h - total(its, size), g = gap + Math.min(16, free / Math.max(1, its.length)), els: Element[] = [];
+    // Le corps grandit quand la place le permet, puis l'espace restant est réparti entre les lignes.
+    const size = [21, 20, 19, 18].find((z) => total(its, z) <= f.h * 0.8) ?? [17, 16, 15].find((z) => total(its, z) <= f.h) ?? 15, free = f.h - total(its, size), g = gap + Math.min(38, (free * 0.8) / Math.max(1, its.length)), els: Element[] = [];
     let y = f.y;
     for (const [k, i] of its.entries()) { const r = row(i, size); els.push(text(`Intitulé ${k + 1}`, f.x, y, lw, r.h + 2, r.a), text(`Détail ${k + 1}`, f.x + dx, y, dw, r.h + 2, r.b)); y += r.h + g; }
     return { elements: els, dense: total(its, size) > f.h };
@@ -66,7 +75,7 @@ function columns(c: Extract<SlideContent, { kind: 'colonnes' }>, f: Frame, m: Me
   const n = c.columns.length, g = 20, w = (f.w - g * (n - 1)) / n, pad = 16;
   const head = Math.max(...c.columns.map((x) => m.height([p(x.title, 18, { bold: true })], w - pad * 2)));
   const make = (its: string[]) => (size: number) => its.map((i, k) => p(i, size, { bullet: true, before: k ? size * 0.5 : 0 }));
-  const room = f.h - head - pad * 2 - 12, size = [17, 16, 15, 14].find((z) => c.columns.every((x) => m.height(make(x.items)(z), w - pad * 2) <= room)) ?? MIN;
+  const room = f.h - head - pad * 2 - 12, size = [20, 19, 18, 17, 16, 15, 14].find((z) => c.columns.every((x) => m.height(make(x.items)(z), w - pad * 2) <= (z > 17 ? room * 0.8 : room))) ?? MIN;
   const tallest = Math.max(...c.columns.map((x) => m.height(make(x.items)(size), w - pad * 2)));
   if (tallest > room && c.columns.some((x) => x.items.length > 1)) {
     const cut = c.columns.map((x) => { const k = Math.ceil(x.items.length / 2); return [x.items.slice(0, k), x.items.slice(k)] as const; });
@@ -77,10 +86,10 @@ function columns(c: Extract<SlideContent, { kind: 'colonnes' }>, f: Frame, m: Me
 }
 
 function figures(c: Extract<SlideContent, { kind: 'chiffres' }>, f: Frame, m: Measure): Page[] {
-  const n = c.items.length, per = n <= 4 ? n : 3, rows = Math.ceil(n / per), g = 28, w = (f.w - g * (per - 1)) / per, big = Math.min(46, ...c.items.map((i) => { let z = 46; while (z > 26 && m.width(i.value, z, true) > w) z -= 2; return z; })), els: Element[] = [];
-  const lab = Math.max(...c.items.map((i) => m.height([p(i.label, 16)], w))), rh = big * 1.25 + lab + 8, extra = c.points?.length ? 1 : 0;
-  c.items.forEach((i, k) => { const x = f.x + (k % per) * (w + g), y = f.y + 6 + Math.floor(k / per) * (rh + 26); els.push(text(`Valeur ${k + 1}`, x, y, w, big * 1.25, [p(i.value, big, { bold: true, color: A1 })], 'b'), text(`Libellé ${k + 1}`, x, y + big * 1.25 + 4, w, lab + 4, [p(i.label, 16)])); });
-  if (!extra) return [{ elements: els, dense: false }];
+  const n = c.items.length, per = n <= 4 ? n : 3, rows = Math.ceil(n / per), g = 28, w = (f.w - g * (per - 1)) / per, extra = c.points?.length ? 1 : 0, cap = extra ? 46 : 58, big = Math.min(cap, ...c.items.map((i) => { let z = cap; while (z > 26 && m.width(i.value, z, true) > w) z -= 2; return z; })), ls = extra ? 16 : 19, els: Element[] = [];
+  const lab = Math.max(...c.items.map((i) => m.height([p(i.label, ls)], w))), rh = big * 1.25 + lab + 8;
+  c.items.forEach((i, k) => { const x = f.x + (k % per) * (w + g), y = f.y + 6 + Math.floor(k / per) * (rh + 26); els.push(text(`Valeur ${k + 1}`, x, y, w, big * 1.25, [p(i.value, big, { bold: true, color: A1 })], 'b'), text(`Libellé ${k + 1}`, x, y + big * 1.25 + 4, w, lab + 4, [p(i.label, ls)])); });
+  if (!extra) return [{ elements: settle(els, rows * (rh + 26) - 26, f), dense: false }];
   const top = f.y + 6 + rows * (rh + 26) + 8, r = points({ kind: 'points', items: c.points! }, { ...f, y: top, h: f.y + f.h - top }, m);
   return r.map((pg, i) => ({ elements: i ? pg.elements.map((e) => ('y' in e ? { ...e, y: e.y - top + f.y } : e)) : [...els, ...pg.elements], dense: pg.dense }));
 }
@@ -119,14 +128,14 @@ function steps(c: Extract<SlideContent, { kind: 'etapes' }>, f: Frame, m: Measur
   if (c.steps.length > 6 || (c.steps.length > 4 && c.steps.some((s) => s.items.length > 3))) return chunk(c.steps, Math.ceil(c.steps.length / 2)).filter((x) => x.length > 1).flatMap((x) => steps({ kind: 'etapes', steps: x }, f, m));
   const n = c.steps.length, per = n > 4 ? Math.ceil(n / 2) : n, rows = Math.ceil(n / per), g = 34, rg = 34, w = (f.w - g * (per - 1)) / per, h0 = (f.h - rg * (rows - 1)) / rows, pad = 13;
   const body = (s: (typeof c.steps)[number], z: number): Para[] => [p(s.title, z + 1, { bold: true, color: NAVY }), ...(s.when ? [p(s.when, Math.max(14, z - 1), { color: A1, bold: true, before: 3 })] : []), ...s.items.map((i, k) => p(i, z, { bullet: true, before: k ? z * 0.4 : 9 }))];
-  const size = [18, 17, 16, 15, 14].find((z) => c.steps.every((s) => m.height(body(s, z), w - pad * 2) <= h0 - pad * 2)) ?? 14, need = Math.max(...c.steps.map((s) => m.height(body(s, size), w - pad * 2))) + pad * 2 + 4, h = Math.min(h0, need), els: Element[] = [];
+  const words = (z: number) => c.steps.every((s) => s.title.split(/\s/).every((x) => m.width(x, z + 1, true) <= w - pad * 2) && s.items.every((i) => i.split(/\s/).every((x) => m.width(x, z) <= w - pad * 2 - z * 1.1))), size = [20, 19, 18, 17, 16, 15, 14].find((z) => words(z) && c.steps.every((s) => m.height(body(s, z), w - pad * 2) <= (z > 18 ? h0 * 0.8 : h0) - pad * 2)) ?? 14, need = Math.max(...c.steps.map((s) => m.height(body(s, size), w - pad * 2))) + pad * 2 + 4, h = Math.min(h0, need), els: Element[] = [];
   c.steps.forEach((s, i) => {
     const r = Math.floor(i / per), x = f.x + (i % per) * (w + g), y = f.y + r * (h + rg);
     els.push(block(`Étape ${s.title}`, x, y, w, h, { fill: PALE, stroke: A1, sw: 1.25, paras: body(s, size), anchor: 't', pad }));
     if (i % per) els.push(line([[x - g, y + 26], [x, y + 26]], true));
     if (r && i % per === 0) { const px = f.x + (per - 1) * (w + g) + w / 2, py = y - rg; els.push(line([[px, py], [px, py + rg / 2], [x + w / 2, py + rg / 2], [x + w / 2, y]], true)); }
   });
-  return [{ elements: els, dense: need > h0 }];
+  return [{ elements: settle(els, h * rows + rg * (rows - 1), f), dense: need > h0 }];
 }
 
 function gantt(c: Extract<SlideContent, { kind: 'calendrier' }>, f: Frame, m: Measure): Page[] {
@@ -162,8 +171,8 @@ function team(c: Extract<SlideContent, { kind: 'equipe' }>, f: Frame, m: Measure
   if (c.members.length > 6) return chunk(c.members, c.members.length > 8 ? 6 : 4).flatMap((x) => team({ kind: 'equipe', members: x }, f, m));
   const count = c.members.length, per = count <= 3 ? count : count === 4 ? 2 : 3, rows = Math.ceil(count / per), g = 18, w = (f.w - g * (per - 1)) / per, h0 = (f.h - g * (rows - 1)) / rows, pad = 14;
   const body = (x: (typeof c.members)[number], z: number): Para[] => [p(x.role, z + 1, { bold: true, color: NAVY }), ...(x.name ? [p(x.name, z, { color: A1, bold: true, before: 2 })] : []), p(x.profile, z, { before: 7 })];
-  const size = [18, 17, 16, 15, 14].find((z) => c.members.every((x) => m.height(body(x, z), w - pad * 2) <= h0 - pad * 2)) ?? 14, h = Math.min(h0, Math.max(...c.members.map((x) => m.height(body(x, size), w - pad * 2))) + pad * 2 + 6);
-  return [{ dense: c.members.some((x) => m.height(body(x, size), w - pad * 2) > h0 - pad * 2), elements: c.members.map((x, i) => block(x.role, f.x + (i % per) * (w + g), f.y + Math.floor(i / per) * (h + g), w, h, { fill: PALE, stroke: EDGE, paras: body(x, size), anchor: 't', pad })) }];
+  const size = [20, 19, 18, 17, 16, 15, 14].find((z) => c.members.every((x) => m.height(body(x, z), w - pad * 2) <= (z > 18 ? h0 * 0.85 : h0) - pad * 2)) ?? 14, h = Math.min(h0, Math.max(...c.members.map((x) => m.height(body(x, size), w - pad * 2))) + pad * 2 + 6);
+  return [{ dense: c.members.some((x) => m.height(body(x, size), w - pad * 2) > h0 - pad * 2), elements: settle(c.members.map((x, i) => block(x.role, f.x + (i % per) * (w + g), f.y + Math.floor(i / per) * (h + g), w, h, { fill: PALE, stroke: EDGE, paras: body(x, size), anchor: 't', pad })), h * rows + g * (rows - 1), f) }];
 }
 
 function table(c: Extract<SlideContent, { kind: 'tableau' }>, f: Frame, m: Measure): Page[] {
@@ -175,7 +184,7 @@ function table(c: Extract<SlideContent, { kind: 'tableau' }>, f: Frame, m: Measu
     const head = rowOf(c.columns, true), rows = c.rows.map((r, i) => rowOf(r, false, !!c.total && i === c.rows.length - 1));
     return { widths, head, rows, fits: minSum <= f.w, h: rows.reduce((h, r) => h + r.h, head.h) };
   };
-  const best = [[18, 24], [17, 20], [16, 18], [16, 13], [15, 13], [14, 13]].map(([z, air]) => build(z!, air!)).find((b) => b.fits && b.h <= f.h) ?? build(14, 13), { widths, head, rows } = best, W = f.w, pages = paginate(rows, (rs) => rs.reduce((h, r) => h + r.h, head.h) <= f.h);
+  const best = [[20, 32, 0.78], [19, 28, 0.85], [18, 24, 1], [17, 20, 1], [16, 18, 1], [16, 13, 1], [15, 13, 1], [14, 13, 1]].map(([z, air, part]) => ({ ...build(z!, air!), part: part! })).find((b) => b.fits && b.h <= f.h * b.part) ?? build(14, 13), { widths, head, rows } = best, W = f.w, pages = paginate(rows, (rs) => rs.reduce((h, r) => h + r.h, head.h) <= f.h);
   return (pages.length ? pages : [[]]).map((rs) => { const body = rs.map((r, i) => ({ ...r, cells: r.cells.map((x) => ({ ...x, fill: x.fill ?? (i % 2 ? PALE : WHITE) })) })), h = [head, ...body].reduce((a, r) => a + r.h, 0); return { dense: h > f.h, elements: [{ t: 'table', name: 'Tableau', x: f.x, y: f.y, w: W, h, cols: widths, rows: [head, ...body] } as Element] }; });
 }
 

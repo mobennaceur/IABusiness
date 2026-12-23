@@ -25,6 +25,8 @@ import { storeVersion } from './documents.ts';
 import { completeGate } from './lifecycle.ts';
 import { riskOf } from './pricing.ts';
 
+/** Intitulés vus par le client : « Prix » plutôt que « Chiffrage », terme de travail. */
+const HEADINGS: Record<string, string> = { ...SECTIONS, chiffrage: 'Prix', hypotheses: 'Hypothèses et réserves' };
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 export const REFERENCE = 'bidops-reference.pptx';
 
@@ -86,24 +88,34 @@ export function inspectDeck(slides: any[], scenes: Scene[], o: { clientName: str
   }
   if (!normalize(slides.map((s) => `${s.title} ${summarize(s.content)}`).join(' ')).includes(normalize(o.clientName))) push('bloquant', null, 'Le nom du client n’apparaît nulle part.');
   if (o.priced && !slides.some((s) => s.section === 'chiffrage')) push('bloquant', null, 'La proposition ne comporte pas de prix.');
+  for (const s of slides) if (s.content.kind === 'prix') { const sum = s.content.lines.reduce((n: number, l: any) => n + l.amount, 0); if (Math.abs(sum - s.content.total) > 1) push('bloquant', s, `Le détail du prix ne correspond pas au total : écart de ${Math.round(sum - s.content.total)} €.`); }
   if (o.priced && o.deckEstimateId !== o.approvedId) push('bloquant', null, 'Le prix affiché ne vient pas du dernier chiffrage approuvé.');
   return out.sort((a, b) => +(b.level === 'bloquant') - +(a.level === 'bloquant'));
 }
 
 /* ---------- Composition ---------- */
+/** Prix présenté au client. L'ajustement (provision, remise) est réparti au prorata, et la somme des lignes redonne exactement le total approuvé. */
+export function clientPrice(t: { sell: number; adjustment: number; transition: number; monthly: number; oneOff: number; byLot: { label: string; sell: number }[] }, months: number): { total: number; lots: { label: string; sell: number }[]; transition: number; monthly: number; oneOff: number } {
+  const base = t.sell - t.adjustment, k = base ? t.sell / base : 1, lots = t.byLot.map((l) => ({ label: l.label, sell: Math.round(l.sell * k) })), gap = t.sell - lots.reduce((n, l) => n + l.sell, 0);
+  if (lots.length) lots.reduce((a, b) => (b.sell > a.sell ? b : a)).sell += gap;
+  let transition = Math.round(t.transition * k), oneOff = Math.round(t.oneOff * k), monthly = t.monthly ? Math.round(t.monthly * k) : 0;
+  const rest = t.sell - transition - oneOff - monthly * months;
+  if (t.monthly) { if (transition) transition += rest; else if (oneOff) oneOff += rest; else monthly += rest / months; } else oneOff += rest;
+  return { total: t.sell, lots, transition, monthly, oneOff };
+}
 async function outlineInput(db: Db, affairId: string): Promise<{ input: Parameters<typeof buildOutline>[0]; pending: number; estimateId: string | null; affair: any }> {
   const a = await affairName(db, affairId), findings = await loadFindings(db, affairId, 'utiles');
   const contributions = await db.q<Contribution>(`select d.id, d.title, d.section, v.content, t.code as task_code from deliverables d join tasks t on t.id = d.task_id join deliverable_versions v on v.deliverable_id = d.id and v.version = d.validated_version where d.affair_id = $1 and d.section is not null and t.status <> 'annulee' order by t.position, d.position`, [affairId]);
   const pending = (await db.one<any>(`select count(*)::int as n from deliverables d join tasks t on t.id = d.task_id where d.affair_id = $1 and d.section is not null and d.validated_version is null and t.status <> 'annulee' and t.gate is null and coalesce(t.family, '') not in ('Chiffrage', 'Proposition')`, [affairId]))!.n;
   const e = a.consultationType === 'RFI' ? null : await db.one<any>(`select v.id, v.version, v.totals, v.horizon_months, v.assumptions, e.label from estimate_versions v join estimates e on e.id = v.estimate_id where v.affair_id = $1 and v.status = 'approuve' order by v.approved_at desc limit 1`, [affairId]);
   const staff = await db.q<any>(`select m.title as mission, k.first_name || ' ' || k.last_name as name, k.title, k.years, x.strengths, x.proposed_rate as rate from candidacies x join missions m on m.id = x.mission_id join consultants k on k.id = x.consultant_id where x.affair_id = $1 and x.status = 'valide' order by m.position, x.score desc`, [affairId]);
-  return { affair: a, pending, estimateId: e?.id ?? null, input: { affairName: a.name, clientName: a.clientName, reference: a.consultationRef, serviceType: a.serviceType as ServiceType, dueDay: a.dueAt ? dayOf(a.dueAt) : null, firmName: (await firm(db)).name, findings, contributions, staff, estimate: e ? { id: e.id, label: e.label, version: e.version, total: e.totals.sell, lots: e.totals.byLot.map((l: any) => ({ label: l.label, sell: l.sell })), adjustment: e.totals.adjustment, transition: e.totals.transition, monthly: e.totals.monthly, oneOff: e.totals.oneOff, months: e.horizonMonths, assumptions: (e.assumptions as any[]).filter((x) => x.origin !== 'regles' || !/^Abaque/.test(x.text)).map((x) => x.text) } : null } };
+  return { affair: a, pending, estimateId: e?.id ?? null, input: { affairName: a.name, clientName: a.clientName, reference: a.consultationRef, serviceType: a.serviceType as ServiceType, dueDay: a.dueAt ? dayOf(a.dueAt) : null, firmName: (await firm(db)).name, findings, contributions, staff, estimate: e ? { id: e.id, label: e.label, version: e.version, ...clientPrice(e.totals, e.horizonMonths), months: e.horizonMonths, assumptions: (e.assumptions as any[]).filter((x) => x.origin === 'humain' || x.status === 'validee').map((x) => x.text) } : null } };
 }
 /** Intercalaires du modèle, devant les parties d'au moins deux diapositives d'un dossier long. */
 function withDividers(slides: SlideDraft[], mode: 'auto' | 'oui' | 'non'): SlideDraft[] {
   const n = new Map<string, number>();
   for (const s of slides) if (s.section) n.set(s.section, (n.get(s.section) ?? 0) + 1);
-  if (mode === 'non' || (mode === 'auto' && (slides.length < 16 || n.size < 4))) return slides;
+  if (mode === 'non' || (mode === 'auto' && (slides.length < 30 || n.size < 5))) return slides;
   const out: SlideDraft[] = [];
   for (const s of slides) { if (s.section && s.section !== out.at(-1)?.section && n.get(s.section)! > (mode === 'oui' ? 0 : 1)) out.push({ kind: 'intercalaire', section: s.section, title: SECTIONS[s.section as Section], content: { kind: 'intercalaire' }, sources: [] }); out.push(s); }
   return out;
@@ -144,7 +156,7 @@ const editable = async (c: Ctx<any, any>) => { const d = await deckOf(c); if (d.
 const slidesOf = (db: Db, deckId: string) => db.q<any>(`select s.*, ${PERSON('u', 'editor')} from slides s left join users u on u.id = s.updated_by where s.deck_id = $1 order by s.position`, [deckId]);
 const place = (s: any): PlacedSlide => ({ id: s.id, section: s.section, title: s.title, content: s.content });
 export async function renderDeck(host: Host, db: Db, d: any): Promise<{ slides: any[]; scenes: Scene[]; analysis: TemplateAnalysis; template: any; logo: DeckImage | null }> {
-  const template = (await db.one<any>(`select * from deck_templates where id = $1`, [d.templateId]))!, slides = await slidesOf(db, d.id), analysis = template.analysis as TemplateAnalysis, scenes = compose(slides.map(place), analysis.frame, SECTIONS), a = await affairName(db, d.affairId), logo = await clientLogo(host, db, a.clientId), cover = scenes.find((s) => s.role === 'couverture');
+  const template = (await db.one<any>(`select * from deck_templates where id = $1`, [d.templateId]))!, slides = await slidesOf(db, d.id), analysis = template.analysis as TemplateAnalysis, scenes = compose(slides.map(place), analysis.frame, HEADINGS), a = await affairName(db, d.affairId), logo = await clientLogo(host, db, a.clientId), cover = scenes.find((s) => s.role === 'couverture');
   if (logo && cover) placeLogo(cover, analysis, logo);
   return { slides, scenes, analysis, template, logo };
 }

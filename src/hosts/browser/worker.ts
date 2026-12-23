@@ -1,0 +1,54 @@
+/**
+ * Hôte navigateur : la même API, sur PostgreSQL compilé en WebAssembly, dans un worker partagé entre les onglets.
+ * Les données restent dans le navigateur de la personne. Ce mode sert à évaluer l'application, pas à protéger des données.
+ */
+import type { Hono } from 'hono';
+import { openPglite } from '../../api/kernel/drivers.ts';
+import { AiGateway } from '../../api/modules/ai/gateway.ts';
+import { boot, scheduleAlerts, type Booted } from '../install.ts';
+import { DATABASE, type FromHost, type ToHost } from './protocol.ts';
+
+const migrations = Object.fromEntries(Object.entries(import.meta.glob<string>('../../db/migrations/*.sql', { query: '?raw', import: 'default', eager: true })).map(([k, v]) => [k.split('/').at(-1)!.replace(/\.sql$/, ''), v]));
+interface Port { postMessage(m: FromHost, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent<ToHost>) => void) | null }
+const ports = new Set<Port>();
+let last: FromHost = { t: 'progression', percent: 0, step: 'Démarrage' }, booted: Booted | null = null, close: (() => Promise<void>) | null = null, api: Hono | null = null, wiping = false;
+const tell = (m: FromHost) => { last = m; for (const p of ports) p.postMessage(m); };
+// L'adresse de base est celle de la page : les ressources publiques sont à côté du dossier des scripts.
+const BASE = new URL('../', self.location.href).href;
+
+async function start(): Promise<void> {
+  try {
+    const driver = await openPglite(`idb://${DATABASE}`);
+    close = () => driver.close();
+    booted = await boot({
+      mode: 'navigateur', demo: true, driver, migrations, ai: new AiGateway(null, true), report: (percent, step) => tell({ t: 'progression', percent, step }),
+      async asset(name) { const r = await fetch(new URL(import.meta.env.DEV ? `/${name}` : name, import.meta.env.DEV ? self.location.origin : BASE)); if (!r.ok) throw new Error(`Ressource introuvable : ${name}`); return new Uint8Array(await r.arrayBuffer()); },
+    });
+    api = booted.api;
+    tell({ t: 'pret' });
+    const alerts = () => booted && scheduleAlerts(booted.host).catch((e) => console.warn('[alertes]', e));
+    alerts(); setInterval(alerts, 15 * 60_000);
+  } catch (e: any) { console.error(e); tell({ t: 'panne', message: String(e?.message ?? e) }); }
+}
+async function wipe(): Promise<void> {
+  wiping = true;
+  booted?.runner.stop();
+  await booted?.runner.idle();
+  await close?.();
+  await new Promise<void>((ok, ko) => { const r = indexedDB.deleteDatabase(`/pglite/${DATABASE}`); r.onsuccess = () => ok(); r.onerror = () => ko(r.error); r.onblocked = () => ok(); });
+}
+function attach(port: Port): void {
+  ports.add(port);
+  port.postMessage(last);
+  port.onmessage = async ({ data: m }) => {
+    if (m.t === 'etat') { port.postMessage(last); return; }
+    const reply = (status: number, body: ArrayBuffer | null, headers: [string, string][] = []) => port.postMessage({ t: 'reponse', id: m.id, status, headers, body }, body ? [body] : []);
+    if (m.t === 'effacer') { try { await wipe(); reply(204, null); } catch (e: any) { reply(500, new TextEncoder().encode(JSON.stringify({ code: 'erreur', message: String(e?.message ?? e) })).buffer as ArrayBuffer, [['content-type', 'application/json']]); } return; }
+    if (!api || wiping) { reply(503, new TextEncoder().encode(JSON.stringify({ code: 'demarrage', message: 'L’application démarre encore.' })).buffer as ArrayBuffer, [['content-type', 'application/json']]); return; }
+    const r = await api.fetch(new Request(m.url, { method: m.method, headers: m.headers, body: m.body && m.method !== 'GET' ? m.body : undefined }));
+    reply(r.status, r.status === 204 ? null : await r.arrayBuffer(), [...r.headers]);
+  };
+}
+if ('onconnect' in self) (self as any).onconnect = (e: MessageEvent) => attach(e.ports[0] as unknown as Port);
+else attach(self as unknown as Port);
+void start();

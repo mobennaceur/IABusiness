@@ -10,7 +10,7 @@ export interface Contribution { id: string; title: string; section: string | nul
 export interface OutlineInput {
   affairName: string; clientName: string; reference: string | null; serviceType: ServiceType; dueDay: Day | null; firmName: string;
   findings: PlanFinding[]; contributions: Contribution[];
-  estimate: { id: string; label: string; version: number; total: number; lots: { label: string; sell: number }[]; adjustment: number; transition: number; monthly: number; oneOff: number; months: number; assumptions: string[] } | null;
+  estimate: { id: string; label: string; version: number; total: number; lots: { label: string; sell: number }[]; transition: number; monthly: number; oneOff: number; months: number; assumptions: string[] } | null;
   staff: { mission: string; name: string; title: string; years: number; strengths: string[]; rate: number | null }[];
 }
 
@@ -51,11 +51,11 @@ function toSlides(c: Contribution, input: OutlineInput): { title: string; conten
       const marks = lis.map((l) => ({ l, d: findDates(l.detail ?? '') })).filter((x) => x.d.length === 1);
       out.push({ title: g.title, content: { kind: 'calendrier', phases: dated.map((x) => ({ label: x.l.text, start: x.d[0]!.day, end: x.d[1]!.day, group: (x.l.detail!.match(/\(([^)]+)\)/)?.[1]) })), milestones: marks.map((x) => ({ label: x.l.text, day: x.d[0]!.day })).slice(0, 7) } });
     } else if (c.section === 'gouvernance' && lis.filter((l) => /comite|revue|instance|point/.test(normalize(l.text))).length >= 2) {
-      const bodies = lis.filter((l) => /comite|revue|instance|point/.test(normalize(l.text)) && l.detail).map((l) => { const [freq, ...rest] = l.detail!.split(/[.;,]\s*/); return { name: l.text, frequency: freq ?? '', purpose: rest.join(', ').replace(/\.$/, '') || (freq ?? '') }; }).slice(0, 5), side = (re: RegExp) => list(lis.find((l) => re.test(normalize(l.text)))?.detail ?? '').slice(0, 5);
+      const bodies = lis.filter((l) => /comite|revue|instance|point/.test(normalize(l.text)) && l.detail).map((l) => { const [freq, ...rest] = l.detail!.split(/[.;,]\s*/); return { name: l.text, frequency: freq ?? '', purpose: rest.map((x) => x.trim()).filter(Boolean).join(', ').replace(/\.$/, '') || (freq ?? '') }; }).slice(0, 5), side = (re: RegExp) => list(lis.find((l) => re.test(normalize(l.text)))?.detail ?? '').slice(0, 5).map((x) => x.replace(/^./, (k) => k.toUpperCase()));
       out.push({ title: g.title, content: { kind: 'gouvernance', client: { name: input.clientName, roles: side(/client|cote (regie|cooperative|banque|mutuelle)|maitrise d'ouvrage/) }, firm: { name: input.firmName, roles: side(/cabinet|prestataire|notre/) }, bodies } });
     } else if (c.section === 'architecture' && lis.filter((l) => l.detail && list(l.detail).length >= 2 && l.detail.length < 160).length >= 3 && /couche|vue|architecture|composant/.test(key)) {
       out.push({ title: g.title, content: { kind: 'couches', layers: lis.filter((l) => l.detail).slice(0, 6).map((l) => ({ name: l.text.replace(/\s*\(externe\)/i, ''), items: list(l.detail!).slice(0, 6).map((x) => truncate(x, 40)), external: /externe|systemes? (du|de la|client)/.test(normalize(l.text)) || undefined })) } });
-    } else if (c.section === 'organisation' && lis.filter((l) => l.detail).length >= 2) out.push({ title: g.title, content: { kind: 'equipe', members: lis.filter((l) => l.detail).slice(0, 9).map((l) => ({ role: l.text, profile: truncate(l.detail!, 200) })) } });
+    } else if (c.section === 'organisation' && /equipe|profil|intervenant|\bcv\b|presentation/.test(key) && lis.filter((l) => l.detail).length >= 2) out.push({ title: g.title, content: { kind: 'equipe', members: lis.filter((l) => l.detail).slice(0, 9).map((l) => ({ role: l.text, profile: truncate(l.detail!, 200) })) } });
     else if (ols.length >= 2) out.push({ title: g.title, content: { kind: 'etapes', steps: ols.slice(0, 8).map((s) => { const when = s.detail?.match(/^\(([^)]+)\)\s*/) ?? s.text.match(/\(([^)]+)\)$/); return { title: s.text.replace(/\s*\([^)]*\)$/, ''), when: when?.[1], items: s.detail ? s.detail.replace(/^\([^)]+\)\s*/, '').split(/(?<=[.;])\s+/).map((x) => x.replace(/[.;]$/, '')).filter(Boolean).slice(0, 4) : [] }; }) } });
     else if (lis.length) out.push({ title: g.title, content: { kind: 'points', items: lis.slice(0, 12).map((l) => ({ text: truncate(l.text, 150), detail: l.detail && truncate(l.detail, 420) })) } });
     else if (ps.length) { const items = condense(ps); if (items.length) out.push({ title: g.title, content: { kind: 'points', items } }); }
@@ -101,8 +101,9 @@ export function buildOutline(i: OutlineInput): SlideDraft[] {
   if (i.estimate) {
     const e = i.estimate, source = [{ type: 'chiffrage', id: e.id, label: `${e.label}, version ${e.version}` }];
     if (i.serviceType === 'regie' && i.staff.length) add('chiffrage', 'Conditions financières', { kind: 'tableau', columns: ['Mission', 'Intervenant', 'TJM HT'], rows: i.staff.map((s) => [s.mission, s.name, s.rate ? euros(s.rate) : 'À confirmer']) }, source);
-    if (e.monthly) add('chiffrage', 'Structure du prix', { kind: 'chiffres', items: [...(e.transition ? [{ value: euros(e.transition), label: 'Prise en charge, une fois' }] : []), { value: euros(e.monthly), label: 'Redevance mensuelle' }, ...(e.oneOff ? [{ value: euros(e.oneOff), label: 'Interventions ponctuelles' }] : []), { value: euros(e.total), label: `Total sur ${plural(e.months, 'mois', 'mois')}` }] }, source);
-    else if (i.serviceType !== 'regie') add('chiffrage', 'Prix par lot', { kind: 'prix', lines: [...e.lots.map((l) => ({ label: l.label, amount: l.sell })), ...(e.adjustment ? [{ label: 'Provision pour aléas', amount: e.adjustment }] : [])], total: e.total, totalLabel: 'Total forfaitaire HT', notes: e.assumptions.slice(0, 4).map((a) => truncate(a, 150)) }, source);
+    // Le détail remis au client s'additionne : la provision pour aléas est déjà répartie dans chaque montant.
+    if (e.monthly) add('chiffrage', 'Structure du prix', { kind: 'prix', lines: [...(e.transition ? [{ label: 'Prise en charge', detail: 'une fois', amount: e.transition }] : []), { label: 'Service récurrent', detail: `${euros(e.monthly)} par mois pendant ${e.months} mois`, amount: e.monthly * e.months }, ...(e.oneOff ? [{ label: 'Interventions ponctuelles', amount: e.oneOff }] : [])], total: e.total, totalLabel: `Total sur ${e.months} mois HT`, notes: e.assumptions.slice(0, 4).map((a) => truncate(a, 150)) }, source);
+    else if (i.serviceType !== 'regie') add('chiffrage', 'Prix par lot', { kind: 'prix', lines: e.lots.map((l) => ({ label: l.label, amount: l.sell })), total: e.total, totalLabel: 'Total forfaitaire HT', notes: e.assumptions.slice(0, 4).map((a) => truncate(a, 150)) }, source);
   }
   add(null, 'Merci de votre attention', { kind: 'cloture', subtitle: i.firmName });
   return slides;

@@ -1,0 +1,104 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/open-sans/wdth.css';
+
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-nuit: #0d2a4a;
+  --color-marine: #1a3a5c;
+  --color-acier: #2a5286;
+  --color-acier-fonce: #1f4070;
+  --color-brume: #81a4bf;
+  --color-givre: #e6eef5;
+  --color-fond: #f4f6fa;
+  --color-filet: #d3dde8;
+  --color-gris: #4f6378;
+  --color-gris-clair: #7b8da1;
+  --color-critique: #b91c1c;
+  --color-critique-fond: #fbeceb;
+  --color-attention: #c2620a;
+  --color-attention-texte: #9a4c06;
+  --color-attention-fond: #fdf1e5;
+  --color-succes: #1a7a3a;
+  --color-succes-fond: #e8f3ec;
+  --color-act-1: #00938a;
+  --color-act-2: #6a4cc8;
+  --color-act-3: #4c8c2f;
+  --color-act-4: #2a6cb8;
+  --color-act-5: #c2553f;
+  --color-act-6: #4a9ad9;
+  --color-act-7: #b8860b;
+  --color-act-8: #a8478f;
+  --color-act-9: #5b6b7e;
+  --font-sans: 'Open Sans Variable', 'Open Sans', 'Segoe UI', sans-serif;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.3125rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.15;
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --shadow-flottant: 0 8px 28px -8px rgb(13 42 74 / 0.28), 0 0 0 1px rgb(13 42 74 / 0.08);
+  --ease-net: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@layer base {
+  html { font-size: 16px; -webkit-text-size-adjust: 100%; }
+  body { @apply bg-white font-sans text-base text-nuit; font-synthesis: none; }
+  h1, h2, h3, .etroit { font-stretch: 87%; letter-spacing: -0.005em; }
+  h1 { @apply text-xl font-bold; text-wrap: balance; }
+  h2 { @apply text-lg font-bold; }
+  h3 { @apply text-base font-bold; }
+  table, .serre { font-stretch: 92%; }
+  .chiffres, td, time { font-variant-numeric: tabular-nums; }
+  button, [role='button'], summary, select, label[for], input[type='checkbox'], input[type='radio'] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-acier); outline-offset: 2px; border-radius: 3px; }
+  .sur-nuit :focus-visible { outline-color: var(--color-brume); }
+  ::selection { background: #cfe0ee; }
+  * { scrollbar-width: thin; scrollbar-color: #b9c8d6 transparent; }
+  a { color: inherit; }
+}
+
+@utility lien { @apply text-acier underline decoration-filet underline-offset-3 hover:decoration-acier; }
+@utility champ { @apply w-full rounded-sm border border-filet bg-white px-2.5 py-1.5 text-base text-nuit placeholder:text-gris-clair hover:border-brume focus:border-acier focus:outline-none focus:ring-2 focus:ring-acier/20 disabled:bg-fond disabled:text-gris aria-invalid:border-critique; }
+
+@layer components {
+  /* Tableaux : filets horizontaux, en-tête discret, aucune carte. */
+  .grille { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+  .grille th { @apply border-b border-brume/60 px-3 py-2 text-left align-bottom text-xs font-semibold text-gris; }
+  .grille td { @apply border-b border-filet/70 px-3 py-2.5 align-top; }
+  .grille th.num, .grille td.num { text-align: right; white-space: nowrap; }
+  .grille tbody tr.ouvrable:hover { background: var(--color-fond); }
+  .grille tbody tr[aria-selected='true'] { background: var(--color-givre); }
+
+  .react-flow__node { transition: transform 460ms var(--ease-net), opacity 260ms linear; }
+  .react-flow__node.dragging { transition: none; }
+  .react-flow__edge { transition: opacity 260ms linear; }
+  .react-flow__attribution { display: none; }
+
+  dialog.panneau::backdrop { background: rgb(13 42 74 / 0.34); }
+  dialog.panneau[open] { animation: glisser 220ms var(--ease-net); }
+  dialog.fenetre::backdrop { background: rgb(13 42 74 / 0.34); }
+  dialog.fenetre[open] { animation: monter 180ms var(--ease-net); }
+}
+@keyframes glisser { from { transform: translateX(28px); opacity: 0; } }
+@keyframes monter { from { transform: translateY(10px); opacity: 0; } }
+@keyframes tourner { to { transform: rotate(1turn); } }
+@keyframes pulser { 50% { opacity: 0.45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
+}
+@media print {
+  aside, header.barre, .sans-impression { display: none !important; }
+}

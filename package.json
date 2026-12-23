@@ -9,15 +9,18 @@
   },
   "scripts": {
     "dev": "vite",
-    "dev:server": "tsx watch src/hosts/node/server.ts",
-    "build": "vite build",
+    "dev:web": "VITE_HOST=server vite",
+    "dev:server": "BIDOPS_DEMO=1 tsx watch src/hosts/node/server.ts",
+    "build": "npm run build:web && npm run build:server",
+    "build:web": "VITE_HOST=server vite build --outDir dist/web",
+    "build:server": "esbuild src/hosts/node/server.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@shared=./src/shared --alias:@engine=./src/engine --outfile=dist/server.js && cp -r src/db/migrations dist/migrations",
     "build:pages": "VITE_HOST=browser vite build --outDir dist-pages",
-    "build:server": "VITE_HOST=server vite build --outDir dist/web && esbuild src/hosts/node/server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "docs:api": "tsx scripts/generate-docs.ts"
+    "docs:api": "tsx scripts/generate-docs.ts",
+    "modele": "tsx scripts/build-template.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
