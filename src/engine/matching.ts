@@ -38,25 +38,26 @@ export function skillFit(need: string, owned: string[]): { score: number; via?: 
 const LEVELS: Seniority[] = ['junior', 'confirme', 'senior', 'expert'];
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 
-/** Une compétence obligatoire absente ne se compense pas par un bon tarif : elle plafonne le score. */
-const CAPS = [60, 45, 30];
+/** Une compétence obligatoire absente, ou seulement approchée, ne se compense pas par un bon tarif : elle plafonne le score. */
+const CAPS = [60, 45, 30], NEAR_CAP = 70;
 
 export function match(m: MissionNeed, c: Candidate, weights: Weights, now: Day): MatchResult {
   const strengths: string[] = [], gaps: string[] = [], warnings: string[] = [], parts: CriterionScore[] = [], matched: string[] = [], missing: string[] = [];
-  let cap = 100;
+  let cap = 100, why = '';
   const add = (criterion: MatchCriterion, score: number, detail: string) => parts.push({ criterion, score: clamp(score), weight: weights[criterion] ?? 0, detail });
   const owned = c.skills.map((s) => s.name).concat(c.experiences.flatMap((e) => e.skills ?? []));
 
   if (m.skills.length) {
     let sum = 0, max = 0;
-    const near: string[] = [], absent: string[] = [];
+    const near: string[] = [], absent: string[] = [], close: string[] = [];
     for (const s of m.skills) {
       const w = (s.weight ?? 1) * (s.required ? 2 : 1), f = skillFit(s.name, owned), known = c.skills.find((k) => canon(k.name) === canon(s.name));
       const depth = f.score === 1 && known?.years !== undefined ? clamp(0.7 + known.years * 0.075) : f.score;
       sum += w * depth; max += w;
-      if (f.score >= 0.9) matched.push(s.name); else { if (f.via) near.push(`${s.name} (pratique ${f.via})`); else missing.push(s.name); if (s.required) { if (f.via) gaps.push(`${s.name} : pratique proche avec ${f.via}, à vérifier`); else absent.push(s.name); } }
+      if (f.score >= 0.9) matched.push(s.name); else { if (f.via) near.push(`${s.name} (pratique ${f.via})`); else missing.push(s.name); if (s.required) { if (f.via) { close.push(s.name); gaps.push(`${s.name} : pratique proche avec ${f.via}, à vérifier`); } else absent.push(s.name); } }
     }
-    if (absent.length) { cap = CAPS[Math.min(absent.length, CAPS.length) - 1]!; gaps.unshift(absent.length > 1 ? `Compétences obligatoires absentes : ${listFr(absent)}` : `Compétence obligatoire absente : ${absent[0]}`); }
+    if (close.length) { cap = NEAR_CAP; why = `${listFr(close)} ${close.length > 1 ? 'ne sont couverts' : 'n’est couvert'} que par une pratique proche`; }
+    if (absent.length) { cap = CAPS[Math.min(absent.length, CAPS.length) - 1]!; why = absent.length > 1 ? 'plusieurs compétences obligatoires manquent' : 'une compétence obligatoire manque'; gaps.unshift(absent.length > 1 ? `Compétences obligatoires absentes : ${listFr(absent)}` : `Compétence obligatoire absente : ${absent[0]}`); }
     add('competences', sum / max, `${matched.length} sur ${m.skills.length} compétences${matched.length ? ` : ${listFr(matched)}` : ''}${near.length ? `. Proches : ${listFr(near)}` : ''}${missing.length ? `. Absentes : ${listFr(missing)}` : ''}`);
     const req = m.skills.filter((s) => s.required);
     if (req.length && req.every((s) => matched.includes(s.name))) strengths.push(`Toutes les compétences obligatoires : ${listFr(req.map((s) => s.name))}`);
@@ -120,6 +121,6 @@ export function match(m: MissionNeed, c: Candidate, weights: Weights, now: Day):
 
   const total = parts.reduce((n, p) => n + p.weight, 0) || 1;
   const raw = Math.round((parts.reduce((n, p) => n + p.score * p.weight, 0) / total) * 100);
-  if (raw > cap) warnings.unshift(`Score plafonné à ${cap} au lieu de ${raw} : ${gaps[0]!.toLowerCase().startsWith('compétences') ? 'plusieurs compétences obligatoires manquent' : 'une compétence obligatoire manque'}`);
+  if (raw > cap) warnings.unshift(`Score plafonné à ${cap} au lieu de ${raw} : ${why}`);
   return { candidateId: c.id, score: Math.min(raw, cap), breakdown: parts, strengths: strengths.slice(0, 5), gaps, matched, missing, relevant, rateGap, warnings };
 }

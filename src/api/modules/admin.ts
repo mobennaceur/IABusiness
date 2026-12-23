@@ -78,10 +78,10 @@ export async function restore(db: Db, data: any): Promise<number> {
     if (!Array.isArray(rows)) throw invalid(`Table illisible : ${t}.`);
     if (t === 'blobs') { for (const r of rows) await db.insert('blobs', { key: r.key, bytes: Uint8Array.from(atob(r.bytes), (x) => x.charCodeAt(0)), createdAt: r.created_at }); n += rows.length; continue; }
     const cols = (await db.q<any>(`select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER'`, [t])).map((x) => x.columnName as string), list = cols.map((x) => `"${x}"`).join(', ');
-    for (let i = 0; i < rows.length; i += 200) await db.q(`insert into ${t} (${list}) ${t === 'audit_log' ? 'overriding system value' : ''} select ${list} from jsonb_populate_recordset(null::${t}, $1::jsonb)`, [JSON.stringify(rows.slice(i, i + 200))]);
+    for (let i = 0; i < rows.length; i += 200) await db.q(`insert into ${t} (${list}) select ${list} from jsonb_populate_recordset(null::${t}, $1::jsonb)`, [JSON.stringify(rows.slice(i, i + 200))]);
     n += rows.length;
   }
-  await db.exec(`alter table divisions add constraint divisions_director_fk foreign key (director_id) references users(id) on delete set null; alter table activities add constraint activities_lead_fk foreign key (lead_id) references users(id) on delete set null; select setval(pg_get_serial_sequence('audit_log', 'seq'), coalesce((select max(seq) from audit_log), 1));`);
+  await db.exec(`alter table divisions add constraint divisions_director_fk foreign key (director_id) references users(id) on delete set null; alter table activities add constraint activities_lead_fk foreign key (lead_id) references users(id) on delete set null;`);
   return n;
 }
 

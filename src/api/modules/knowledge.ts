@@ -74,12 +74,15 @@ export async function suggestKnowledge(host: Host, affairId: string): Promise<nu
   return found.length;
 }
 
+/** « Aucun écart », « rien à signaler » : une réponse au questionnaire, sans enseignement à réutiliser. */
+const EMPTY = /^(aucune? (écart|risque|erreur|difficulté|remarque|incident|retard|point|problème)s?|rien à signaler|néant|sans objet|ras|n\/?a)\b/i;
 /** Transforme un REX validé en enseignements réutilisables, reliés à leur affaire. */
 async function publishRex(c: Ctx, answers: Record<string, unknown>): Promise<number> {
   const a = await affairName(c.db, c.affair.id), { text: _t, ...context } = await contextOf(c.db, c.affair.id), rows: any[] = [];
   await c.db.q(`delete from knowledge where affair_id = $1 and tags @> array['rex'] and not exists (select 1 from knowledge_uses u where u.knowledge_id = knowledge.id and u.decision = 'retenue')`, [c.affair.id]);
   for (const f of REX_FIELDS) if (f.knowledge) for (const l of f.kind === 'liste' ? lines(answers[f.key]) : [String(answers[f.key] ?? '').trim()].filter((x) => x.length > 20)) {
-    const [head, ...rest] = l.split(/(?<=[.:])\s+/), title = truncate(head!.replace(/[.:]$/, ''), 110), body = rest.length ? l : l;
+    if (EMPTY.test(l.trim())) continue;
+    const [head] = l.split(/(?<=[.:])\s+/), title = truncate(head!.replace(/[.:]$/, ''), 110), body = l;
     rows.push({ id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...(context.technologies ?? []).slice(0, 5)], context, affairId: c.affair.id, sourceLabel: `REX ${a.reference}, ${a.clientName}`, divisionId: a.divisionId, confidentiality: c.affair.confidentiality, searchText: normalize(`${title} ${body} ${(context.technologies ?? []).join(' ')} ${context.sector ?? ''}`), createdBy: c.user.id });
   }
   await c.db.insert('knowledge', rows);

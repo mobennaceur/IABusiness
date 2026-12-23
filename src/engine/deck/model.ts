@@ -18,6 +18,11 @@ export const slideContent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('prix'), lines: z.array(z.object({ label: s(140).min(1), detail: s(200).optional(), amount: z.number() })).min(1).max(20), total: z.number(), totalLabel: s(80), notes: z.array(s(240)).max(6) }),
   z.object({ kind: z.literal('cloture'), subtitle: s(200).optional() }),
 ]);
+/** Formes que l'application pose seule : l'ossature du document et le prix, qui vient du chiffrage approuvé. */
+export const RESERVED_KINDS = ['couverture', 'sommaire', 'intercalaire', 'prix', 'cloture'] as const;
+const isReserved = (k: string): boolean => (RESERVED_KINDS as readonly string[]).includes(k);
+/** Contenu demandé à Claude : il ne peut ni poser une couverture, ni écrire un prix. */
+export const writtenContent = z.discriminatedUnion('kind', slideContent.options.filter((o) => !isReserved(o.shape.kind.value)) as unknown as [(typeof slideContent.options)[3], ...(typeof slideContent.options)[number][]]);
 export type SlideContent = z.infer<typeof slideContent>;
 export type SlideKind = SlideContent['kind'];
 export const SLIDE_KINDS: Record<SlideKind, string> = {

@@ -71,6 +71,7 @@ it('désactive un compte et coupe ses sessions aussitôt', async () => {
 });
 it('tient un journal chaîné : ni modification ni retrait, et toute altération forcée se voit', async () => {
   const admin = await b.as('Noël'), ok = await admin.get<any>('/admin/journal/integrite'); expect(ok.valid).toBe(true); expect(ok.entries).toBeGreaterThan(100);
+  const { n, last } = (await b.db.one<any>(`select count(*)::int as n, max(seq)::int as last from audit_log`))!; expect(last, 'numérotation sans trou').toBe(n);
   await expect(b.db.q(`update audit_log set summary = 'effacé' where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
   await expect(b.db.q(`delete from audit_log where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
   await b.db.tx(async (t) => { await t.q(`select set_config('bidops.reprise', 'oui', true)`); await t.q(`update audit_log set summary = 'effacé' where seq = 5`); });

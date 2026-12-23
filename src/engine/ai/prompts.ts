@@ -1,7 +1,7 @@
 /** Consignes données à Claude et formes de réponse attendues. Toute réponse est revalidée, et toute citation est recherchée dans la source avant d'être affichée comme un fait. */
 import { z } from 'zod';
 import { AUDIT_AXES, CATEGORIES, FACTORS, NATURES, SECTIONS, SENIORITIES, WORK_FAMILIES, type AuditAxis, type Category, type FactorKey, type Nature, type Section, type Seniority, type WorkFamily } from '@shared/domain.ts';
-import { slideContent } from '../deck/model.ts';
+import { writtenContent } from '../deck/model.ts';
 
 export const PROMPT_VERSION = '2026-12-1';
 const keys = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as [K, ...K[]];
@@ -126,8 +126,8 @@ export const REWRITE_SYSTEM = `Tu corriges un passage d'une réponse à appel d'
 
 ${RULES}`;
 
-export const slideSchema = z.object({ titre: z.string().max(70), contenu: slideContent });
-export const deckSchema = z.object({ diapositives: z.array(z.object({ section: z.enum(keys(SECTIONS) as [Section, ...Section[]]), titre: z.string().max(70), contenu: slideContent, contributions: z.array(z.string()) })).min(3).max(45) });
+export const slideSchema = z.object({ titre: z.string().max(70), contenu: writtenContent });
+export const deckSchema = z.object({ diapositives: z.array(z.object({ section: z.enum(keys(SECTIONS) as [Section, ...Section[]]), titre: z.string().max(70), contenu: writtenContent, contributions: z.array(z.string()) })).min(3).max(45) });
 export const DECK_SYSTEM = `Tu composes la présentation de remise d'une offre à partir de contributions validées.
 
 ${RULES}

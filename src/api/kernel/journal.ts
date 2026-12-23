@@ -21,15 +21,15 @@ const canonical = (v: unknown): string => {
 const seal = (prev: string | null, e: JournalEntry, actorId: string | null, at: string) =>
   sha256([prev ?? '', at, actorId ?? '', e.action, e.objectType, e.objectId ?? '', e.affairId ?? '', e.summary, canonical(e.details ?? null)].join('\u001f'));
 
-/** Journal en ajout seul. Chaque entrée porte l'empreinte de la précédente : une ligne modifiée ou retirée se voit. */
+/** Journal en ajout seul. Les numéros se suivent sans trou et chaque entrée porte l'empreinte de la précédente : une ligne modifiée ou retirée se voit. */
 export async function journal(db: Db, actor: Actor, e: JournalEntry, requestId?: string): Promise<void> {
   // Le verrou dure jusqu'à la fin de la transaction : hors transaction, deux écritures simultanées liraient la même empreinte précédente.
   await db.tx(async (t) => {
     await t.q(`select pg_advisory_xact_lock(712026)`);
-    const prev = (await t.one<{ hash: string }>(`select hash from audit_log order by seq desc limit 1`))?.hash ?? null;
+    const last = await t.one<{ seq: number; hash: string }>(`select seq, hash from audit_log order by seq desc limit 1`), prev = last?.hash ?? null;
     const at = new Date().toISOString(), details = e.details === undefined ? null : JSON.parse(JSON.stringify(e.details));
     await t.insert('audit_log', {
-      at, actorId: actor.id, actorLabel: 'label' in actor ? actor.label : `${actor.firstName} ${actor.lastName}`,
+      seq: Number(last?.seq ?? 0) + 1, at, actorId: actor.id, actorLabel: 'label' in actor ? actor.label : `${actor.firstName} ${actor.lastName}`,
       action: e.action, objectType: e.objectType, objectId: e.objectId ?? null, affairId: e.affairId ?? null, summary: e.summary, details,
       requestId: requestId ?? null, prevHash: prev, hash: await seal(prev, { ...e, details }, actor.id, at),
     });
@@ -43,7 +43,7 @@ export async function verifyJournal(db: Db): Promise<{ entries: number; valid: b
     if (!rows.length) return { entries, valid: true, brokenAt: null };
     for (const r of rows) {
       const hash: string = await seal(prev, r as JournalEntry, r.actorId, r.at);
-      if (r.prevHash !== prev || r.hash !== hash) return { entries, valid: false, brokenAt: r.seq };
+      if (Number(r.seq) !== entries + 1 || r.prevHash !== prev || r.hash !== hash) return { entries, valid: false, brokenAt: r.seq };
       prev = r.hash; last = r.seq; entries++;
     }
   }
@@ -52,9 +52,9 @@ export async function verifyJournal(db: Db): Promise<{ entries: number; valid: b
 /** Recompose la chaîne après un déplacement de dates. Réservé au chargement du jeu de démonstration, avant toute utilisation. */
 export async function reseal(db: Db): Promise<void> {
   const rows = await db.q<any>(`select * from audit_log order by at, seq`);
-  await db.exec(`truncate audit_log restart identity`);
+  await db.exec(`truncate audit_log`);
   let prev: string | null = null;
   const out: any[] = [];
-  for (const { seq: _seq, hash: _hash, prevHash: _prev, ...r } of rows) { const hash: string = await seal(prev, r as JournalEntry, r.actorId, r.at); out.push({ ...r, prevHash: prev, hash }); prev = hash; }
+  for (const { seq: _seq, hash: _hash, prevHash: _prev, ...r } of rows) { const hash: string = await seal(prev, r as JournalEntry, r.actorId, r.at); out.push({ ...r, seq: out.length + 1, prevHash: prev, hash }); prev = hash; }
   for (let i = 0; i < out.length; i += 200) await db.insert('audit_log', out.slice(i, i + 200));
 }

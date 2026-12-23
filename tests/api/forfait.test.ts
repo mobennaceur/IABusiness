@@ -111,6 +111,7 @@ it('interdit de clôturer sans retour d’expérience complet', async () => {
   expect((await refusal(c.put(`/affaires/${id}/rex`, { answers: { motif: 'Note technique' }, complete: true }))).status).toBe(400);
   const { published } = await c.put<any>(`/affaires/${id}/rex`, { answers: REX, complete: true });
   expect(published).toBeGreaterThanOrEqual(5);
+  expect((await b.db.q<any>(`select title from knowledge where affair_id = $1`, [id])).map((k) => k.title).join(' ')).not.toMatch(/rien à signaler/i);
   await to(c, id, 'cloture');
   expect((await refusal(c.patch(`/affaires/${id}`, { name: 'Nom changé après clôture' }))).status).toBe(409);
 });

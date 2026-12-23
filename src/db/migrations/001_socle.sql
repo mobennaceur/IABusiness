@@ -776,7 +776,7 @@ create table knowledge_uses (
 
 -- Exploitation ------------------------------------------------------------------------------
 create table audit_log (
-  seq bigint generated always as identity primary key,
+  seq bigint primary key, -- numérotation continue, attribuée sous verrou : un numéro absent signale un retrait
   at timestamptz not null default now(),
   actor_id text,
   actor_label text,
