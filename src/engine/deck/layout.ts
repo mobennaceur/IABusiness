@@ -195,12 +195,14 @@ function price(c: Extract<SlideContent, { kind: 'prix' }>, f: Frame, m: Measure)
   return t.map((pg, i) => ({ dense: pg.dense || (i === 0 && !r.ok), elements: i ? pg.elements : [...pg.elements, text('Conditions', X, f.y, nw, Math.min(f.h, r.h + 6), r.paras)] }));
 }
 
-export interface PlacedSlide { id?: string; section: string | null; title: string; content: SlideContent }
+export interface PlacedSlide { id?: string; section: string | null; title: string; content: SlideContent; /** Titre choisi par une personne : il remplace le nom de la rubrique quand la diapositive y est seule. */ own?: boolean }
 /** Compose le deck : numérotation des titres, sommaire cohérent, répartition des contenus denses. */
 export function compose(slides: PlacedSlide[], f: Frame, sections: Record<string, string>): Scene[] {
   const m = new Measure(fontScale(f.font)), order: string[] = [], out: Scene[] = [];
   for (const s of slides) if (s.section && !['couverture', 'sommaire', 'cloture'].includes(s.content.kind) && !order.includes(s.section)) order.push(s.section);
-  const label = (k: string) => sections[k] ?? k, count = new Map<string, number>(), size = new Map(order.map((k) => [k, slides.filter((s) => s.section === k && s.content.kind !== 'intercalaire').length]));
+  const count = new Map<string, number>(), within = (k: string) => slides.filter((s) => s.section === k && s.content.kind !== 'intercalaire'), size = new Map(order.map((k) => [k, within(k).length]));
+  // Le sommaire et le titre de la diapositive portent toujours le même intitulé.
+  const label = (k: string) => { const only = within(k); return only.length === 1 && only[0]!.own ? only[0]!.title : sections[k] ?? k; };
   for (const s of slides) {
     const c = s.content, n = s.section ? order.indexOf(s.section) + 1 : 0, base = { section: s.section, slideId: s.id };
     if (c.kind === 'couverture') { out.push({ ...base, role: 'couverture', title: s.title, subtitle: [c.subtitle, [c.reference, c.date].filter(Boolean).join(', ')].filter(Boolean).join('\n'), elements: [], dense: false }); continue; }

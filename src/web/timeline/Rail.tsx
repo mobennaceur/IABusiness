@@ -68,7 +68,7 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
         <div className="absolute text-center text-xs leading-4" style={{ left: at.left, width: at.w, ...(g.up ? { bottom: height - 47 } : { top: height - 47 }) }}><span className="chiffres block text-sm leading-4 font-bold">{date}</span><span className={g.late ? 'font-semibold text-critique' : 'text-gris'}>{g.text}{g.late && ', en retard'}</span></div>
       </div>;
     })}
-    {!compact && todayX !== null && !days.includes(now) && <span className="absolute -translate-x-1/2 rounded-sm bg-attention px-1.5 text-[11px] leading-4 font-bold text-white" style={{ left: Math.min(w - 40, Math.max(40, todayX)), top: top - 31 }}>Aujourd’hui</span>}
+    {!compact && todayX !== null && !days.includes(now) && <span className="absolute -translate-x-1/2 rounded-sm bg-attention-texte px-1.5 text-[11px] leading-4 font-bold text-white" style={{ left: Math.min(w - 40, Math.max(40, todayX)), top: top - 31 }}>Aujourd’hui</span>}
   </div>;
 }
 

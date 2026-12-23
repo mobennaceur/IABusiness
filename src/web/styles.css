@@ -16,7 +16,7 @@
   --color-fond: #f4f6fa;
   --color-filet: #d3dde8;
   --color-gris: #4f6378;
-  --color-gris-clair: #7b8da1;
+  --color-gris-clair: #5d7085;
   --color-critique: #b91c1c;
   --color-critique-fond: #fbeceb;
   --color-attention: #c2620a;
@@ -63,6 +63,8 @@
   .chiffres, td, time { font-variant-numeric: tabular-nums; }
   button, [role='button'], summary, select, label[for], input[type='checkbox'], input[type='radio'] { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
+  /* Un cadre qui défile sert de repère à ses textes réservés aux lecteurs d'écran ; sans quoi, placés hors du cadre, ils élargissent la page. */
+  .overflow-x-auto, .overflow-y-auto { position: relative; }
   :focus-visible { outline: 2px solid var(--color-acier); outline-offset: 2px; border-radius: 3px; }
   .sur-nuit :focus-visible { outline-color: var(--color-brume); }
   ::selection { background: #cfe0ee; }

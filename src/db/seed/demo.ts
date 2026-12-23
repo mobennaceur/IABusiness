@@ -100,9 +100,9 @@ export async function installDemo(s: Scene): Promise<void> {
     await c.post(`/affaires/${id}/audits/${auditId}/cloture`);
   };
   /** Chaque valideur traite les demandes qui l'attendent, jusqu'à la limite fixée. */
-  const approve = async (limit = 99, comment?: string) => {
+  const approve = async (limit = 99, comments: (string | undefined)[] = []) => {
     let n = 0;
-    for (let again = true; again && n < limit; ) { again = false; for (const [key] of USERS) { if (n >= limit) break; for (const a of await as(key).get('/validations?vue=a_decider')) { if (n >= limit) break; const st = a.steps.find((x: any) => x.status === 'a_decider' && x.approverIds.includes(user[key])); await as(key).post(`/validations/${st.id}/decision`, { decision: 'approuve', comment }); n++; again = true; } } }
+    for (let again = true; again && n < limit; ) { again = false; for (const [key] of USERS) { if (n >= limit) break; for (const a of await as(key).get('/validations?vue=a_decider')) { if (n >= limit) break; const st = a.steps.find((x: any) => x.status === 'a_decider' && x.approverIds.includes(user[key])); await as(key).post(`/validations/${st.id}/decision`, { decision: 'approuve', comment: comments[n % Math.max(1, comments.length)] }); n++; again = true; } } }
     return n;
   };
 
@@ -117,7 +117,7 @@ export async function installDemo(s: Scene): Promise<void> {
     if (empty.length) await c.put(`/affaires/${id}/chiffrages/${v.id}/inducteurs`, { params: empty.map((p: any) => ({ key: p.key, value: p.key === 'demandes_mois' ? 260 : 1, status: 'hypothese', note: p.key === 'demandes_mois' ? 'Rapport constaté sur trois contrats comparables, révisé au réel après trois mois' : 'Hypothèse posée avec le responsable d’exploitation' })) });
     await c.patch(`/affaires/${id}/chiffrages/${v.id}`, { adjustment: { mode: 'p80', reason: 'Documentation incomplète et volume des demandes inconnu : prix calé sur un niveau prudent' } });
     await c.post(`/affaires/${id}/chiffrages/${v.id}/soumission`, { note: 'Prix séparé pour la prise en charge, la redevance et les interventions ponctuelles.' });
-    await step('ferrand', id, 'validation'); await approve(99, 'Conforme au dispositif relu avec l’équipe.'); await step('ferrand', id, 'proposition');
+    await step('ferrand', id, 'validation'); await approve(99, ['Conforme au dispositif relu avec l’équipe.', undefined, 'Effectif d’astreinte vérifié, accord pour l’engagement de quatre heures.', undefined]); await step('ferrand', id, 'proposition');
     await c.post(`/affaires/${id}/propositions`, RULES); await idle(); done(id);
   }
   /* ---------- 2. Forfait : validation du prix en cours ---------- */
@@ -131,7 +131,7 @@ export async function installDemo(s: Scene): Promise<void> {
     const v = (await c.get(`/affaires/${id}/chiffrages`))[0], full = await c.get(`/affaires/${id}/chiffrages/${v.id}`);
     for (const l of full.lines.filter((x: any) => x.missing)) await c.patch(`/affaires/${id}/chiffrages/${v.id}/lignes/${l.id}`, { quantity: 8, lowDays: 0.6, baseDays: 1.2, highDays: 2.4, assumptions: [...l.assumptions, 'Huit incidents par mois retenus avec le responsable d’exploitation, à confirmer au cadrage.'] });
     await c.patch(`/affaires/${id}/chiffrages/${v.id}`, { adjustment: { mode: 'p80', reason: 'Qualité des comptes SAP non vérifiée : provision calée sur le niveau prudent' } });
-    await c.post(`/affaires/${id}/chiffrages/${v.id}/soumission`, { note: 'Version simplifiée proposée en option, hors prix.' }); await step('roussel', id, 'validation'); await approve(3, 'Charges cohérentes avec l’abaque de l’équipe.'); done(id);
+    await c.post(`/affaires/${id}/chiffrages/${v.id}/soumission`, { note: 'Version simplifiée proposée en option, hors prix.' }); await step('roussel', id, 'validation'); await approve(7, ['Charges cohérentes avec l’abaque de l’équipe.', undefined, 'Accord. La qualité des comptes SAP reste à contrôler dès le cadrage.', undefined, undefined]); done(id);
   }
   /* ---------- 3. Forfait : audit à traiter ---------- */
   await say(56, 'Énergies de Saône-Vive : audit du dossier');

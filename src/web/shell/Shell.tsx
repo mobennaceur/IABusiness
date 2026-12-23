@@ -36,7 +36,8 @@ export function Shell({ children }: { children: ReactNode }) {
     {open && <div className="fixed inset-0 z-40 lg:hidden"><button type="button" aria-label="Fermer le menu" className="absolute inset-0 bg-nuit/50" onClick={() => set(false)} /><aside className="sur-nuit absolute inset-y-0 left-0 flex w-72 flex-col bg-nuit text-white"><div className="flex items-center justify-between pr-2">{brand}<IconButton icon={X} label="Fermer le menu" onClick={() => set(false)} className="text-white hover:bg-white/10 hover:text-white" /></div>{list}<Account me={me} /></aside></div>}
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="barre flex h-13 shrink-0 items-center gap-2 border-b border-filet px-3 lg:px-6"><IconButton icon={MenuIcon} label="Ouvrir le menu" onClick={() => set(true)} className="lg:hidden" /><Finder /><div className="flex-1" />{me.permissions.includes('affaire.creer') && <Button kind="primaire" icon={Plus} to="/affaires/nouvelle"><span className="hidden sm:inline">Nouvelle affaire</span><span className="sm:hidden">Affaire</span></Button>}<Notifications count={me.counters.unread} /></header>
-      <main id="contenu" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">{children}</main>
+      {/* relative : les éléments réservés aux lecteurs d’écran sont en position absolue ; sans repère ici, ils allongeraient la page entière. */}
+      <main id="contenu" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto outline-none">{children}</main>
     </div>
   </div>;
 }
