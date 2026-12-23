@@ -74,6 +74,8 @@ Certaines conditions admettent une dérogation, réservée à une direction, mot
 
 Un retour en arrière reste possible, avec un motif. Ce qui avait été acquis dans les étapes rouvertes ne vaut plus : l'audit se relance, le prix se soumet à nouveau, ou s'adopte si rien n'a changé.
 
+L'application ne dépose rien à la place du commercial. Une offre approuvée reste donc une offre à remettre, avec ses alertes, jusqu'à l'enregistrement de la date et du canal de dépôt.
+
 Une affaire peut aussi être suspendue ou abandonnée à tout moment.
 
 ### Forfait

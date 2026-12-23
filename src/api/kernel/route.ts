@@ -7,6 +7,7 @@ import { canInAffair, loadAffair, reachOf, type AffairRow, type Principal, type 
 import type { BlobStore } from './blobs.ts';
 import type { Db } from './db.ts';
 import { AppError, forbidden, invalid } from './errors.ts';
+import { refuse } from './input.ts';
 import { authenticate } from './auth.ts';
 import { newId } from './crypto.ts';
 
@@ -70,13 +71,10 @@ export function route<B extends z.ZodType = z.ZodUndefined, Q extends z.ZodType 
   return spec as unknown as Route;
 }
 
-const fieldErrors = (e: z.ZodError) => e.issues.map((i) => ({ champ: i.path.join('.'), message: i.message }));
 function parse<T>(schema: z.ZodType<T> | undefined, value: unknown, what: string): T {
   if (!schema) return undefined as T;
   const r = schema.safeParse(value);
-  if (r.success) return r.data;
-  const first = fieldErrors(r.error)[0]!;
-  throw invalid(`${what} : ${first.champ ? `« ${first.champ} », ` : ''}${first.message}`, fieldErrors(r.error));
+  return r.success ? r.data : refuse(r.error, what);
 }
 
 /** Ne garde que les champs transmis. */

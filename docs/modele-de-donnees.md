@@ -5,7 +5,7 @@ PostgreSQL 16, un schéma, deux migrations (`src/db/migrations/`) : `001_socle.s
 ## Conventions
 
 - Les identifiants sont aléatoires et préfixés (`aff_…`, `tch_…`). Ils ne se devinent pas, et l'accès ne repose jamais sur cette propriété.
-- Un jour sans heure est une `date`, un instant est un `timestamptz`.
+- Un jour sans heure est une `date`, un instant est un `timestamptz`. Un jour tiré d'un instant est un jour de Paris : la connexion fixe le fuseau.
 - Les structures variables (critères d'acceptation, détail d'un score, contenu d'une diapositive) sont en `jsonb`, validées par un schéma à l'écriture.
 - Les valeurs fermées (statuts, priorités) sont contraintes par la base.
 - Toute donnée produite par la machine porte une colonne `origin` : `claude`, `regles`, `humain`, `import` ou `rex`.

@@ -104,6 +104,7 @@ select.champ { appearance: none; padding-right: 1.75rem; background-image: url("
   .react-flow__edge { transition: opacity 260ms linear; }
   .react-flow__attribution { display: none; }
 
+  dialog:focus { outline: none; }
   dialog.panneau::backdrop { background: rgb(13 42 74 / 0.34); }
   dialog.panneau[open] { animation: glisser 220ms var(--ease-net); }
   dialog.fenetre::backdrop { background: rgb(13 42 74 / 0.34); }

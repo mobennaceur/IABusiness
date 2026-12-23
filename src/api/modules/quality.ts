@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { AUDIT_AXES, RECO_STATUSES, SEVERITIES, type RecoStatus } from '@shared/domain.ts';
 import { addBusinessDays, dayOf, minDay, today } from '@shared/dates.ts';
-import { plural } from '@shared/format.ts';
+import { ofName, plural } from '@shared/format.ts';
 import { AUDIT_SYSTEM, auditSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
 import { auditByRules, scoreAudit, type AuditFinding, type AuditInput } from '@engine/audit/rules.ts';
 import { jaccard, quoteFound, stems, truncate } from '@engine/text.ts';
@@ -96,7 +96,7 @@ export const qualityRoutes: Route[] = [
         if (!b.ask) throw forbidden('Le refus d’une anomalie bloquante relève d’une direction. Transmettez-lui la demande.');
         const who = `${c.user.firstName} ${c.user.lastName}`, heads = await c.db.q<any>(`select d.director_id as id from affairs a join divisions d on d.id = a.division_id where a.id = $1 union select u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where r.key = 'direction_commerciale' and u.active`, [c.affair.id]);
         await c.db.update('quality_findings', f.id, { decisionNote: `Refus demandé par ${who} : ${b.note}` });
-        await notify(c.db, heads.map((x) => x.id), { kind: 'audit', title: `Refus d’une anomalie bloquante demandé sur ${c.affair.reference}`, body: `${f.problem} Motif de ${who} : ${b.note}`, link: `/affaires/${c.affair.id}/audit`, affairId: c.affair.id }, c.user.id);
+        await notify(c.db, heads.map((x) => x.id), { kind: 'audit', title: `Refus d’une anomalie bloquante demandé sur ${c.affair.reference}`, body: `${f.problem} Motif ${ofName(who)} : ${b.note}`, link: `/affaires/${c.affair.id}/audit`, affairId: c.affair.id }, c.user.id);
         await journal(c.db, c.user, { action: 'demander', objectType: 'recommandation', objectId: f.id, affairId: c.affair.id, summary: `Refus d’une anomalie bloquante demandé à la direction : ${f.problem}`.slice(0, 240), details: { motif: b.note } }, c.requestId);
         return { taskId: f.taskId, asked: true };
       }

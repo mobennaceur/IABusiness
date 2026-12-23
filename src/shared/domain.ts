@@ -22,20 +22,23 @@ export type Stage =
   | 'qualification' | 'analyse' | 'contribution' | 'staffing' | 'audit' | 'chiffrage'
   | 'validation' | 'proposition' | 'remise' | 'resultat' | 'rex' | 'cloture';
 
-export const STAGES: Record<Stage, { label: string; doing: string }> = {
-  qualification: { label: 'Qualification', doing: 'Décider de répondre ou non' },
-  analyse: { label: 'Analyse', doing: 'Établir et revoir les exigences' },
-  contribution: { label: 'Contributions', doing: 'Produire les réponses par expertise' },
-  staffing: { label: 'Staffing', doing: 'Identifier et retenir les profils' },
-  audit: { label: 'Audit', doing: 'Contrôler la cohérence du dossier' },
-  chiffrage: { label: 'Chiffrage', doing: 'Construire et justifier le prix' },
-  validation: { label: 'Validation', doing: 'Faire approuver le chiffrage' },
-  proposition: { label: 'Proposition', doing: 'Composer et valider le deck' },
-  remise: { label: 'Remise', doing: 'Déposer l’offre chez le client' },
-  resultat: { label: 'Résultat', doing: 'Soutenir et attendre la décision' },
-  rex: { label: 'REX', doing: 'Tirer les enseignements' },
-  cloture: { label: 'Clôturée', doing: 'Affaire archivée' },
+export const STAGES: Record<Stage, { label: string; /** Avec son article, pour les phrases. */ name: string; doing: string }> = {
+  qualification: { label: 'Qualification', name: 'la qualification', doing: 'Décider de répondre ou non' },
+  analyse: { label: 'Analyse', name: 'l’analyse', doing: 'Établir et revoir les exigences' },
+  contribution: { label: 'Contributions', name: 'les contributions', doing: 'Produire les réponses par expertise' },
+  staffing: { label: 'Staffing', name: 'le staffing', doing: 'Identifier et retenir les profils' },
+  audit: { label: 'Audit', name: 'l’audit', doing: 'Contrôler la cohérence du dossier' },
+  chiffrage: { label: 'Chiffrage', name: 'le chiffrage', doing: 'Construire et justifier le prix' },
+  validation: { label: 'Validation', name: 'la validation', doing: 'Faire approuver le chiffrage' },
+  proposition: { label: 'Proposition', name: 'la proposition', doing: 'Composer et valider la présentation' },
+  remise: { label: 'Remise', name: 'la remise', doing: 'Déposer l’offre chez le client' },
+  resultat: { label: 'Résultat', name: 'le résultat', doing: 'Soutenir et attendre la décision' },
+  rex: { label: 'REX', name: 'le REX', doing: 'Tirer les enseignements' },
+  cloture: { label: 'Clôturée', name: 'la clôture', doing: 'Affaire archivée' },
 };
+
+/** « Passer à l'audit », « Passer au chiffrage », « Passer aux contributions ». */
+export const stepTo = (s: Stage): string => (s === 'cloture' ? 'Clôturer l’affaire' : `Passer ${STAGES[s].name.replace(/^les /, 'aux ').replace(/^le /, 'au ').replace(/^(?=la |l’)/, 'à ')}`);
 
 /** Le parcours dépend de la nature de l'offre : une régie passe par le staffing, une RFI n'est pas chiffrée. */
 export function stageFlow(serviceType: ServiceType, consultationType: ConsultationType): Stage[] {
@@ -43,7 +46,8 @@ export function stageFlow(serviceType: ServiceType, consultationType: Consultati
   const price: Stage[] = consultationType === 'RFI' ? [] : ['chiffrage', 'validation'];
   return ['qualification', 'analyse', ...build, 'audit', ...price, 'proposition', 'remise', 'resultat', 'rex', 'cloture'];
 }
-export const OPEN_STAGES: Stage[] = ['qualification', 'analyse', 'contribution', 'staffing', 'audit', 'chiffrage', 'validation', 'proposition'];
+/** Étapes où l'offre reste à remettre. À l'étape « Remise », elle l'est jusqu'à l'enregistrement du dépôt (`submittedAt`). */
+export const OPEN_STAGES: Stage[] = ['qualification', 'analyse', 'contribution', 'staffing', 'audit', 'chiffrage', 'validation', 'proposition', 'remise'];
 
 export type AffairState = 'active' | 'suspendue' | 'abandonnee';
 export const AFFAIR_STATES: Record<AffairState, string> = { active: 'Active', suspendue: 'Suspendue', abandonnee: 'Abandonnée' };

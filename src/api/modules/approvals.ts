@@ -13,6 +13,7 @@ import { notify } from '../kernel/notify.ts';
 import { redact, seesOf } from '../kernel/redact.ts';
 import { route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
+import { followDocument } from './lifecycle.ts';
 
 export interface ApprovalContext { /** Candidatures soumises : la décision ne porte que sur elles. */ candidacyIds?: string[]; amount?: number | null; marginRate?: number | null; serviceType: string; divisionId: string | null; riskLevel?: 'faible' | 'moyen' | 'eleve'; complexity?: number; activityIds: string[]; ownerId: string }
 interface Conditions { minAmount?: number; maxAmount?: number; serviceTypes?: string[]; divisionIds?: string[]; riskLevels?: string[]; maxMarginRate?: number; minComplexity?: number; anyOf?: Conditions }
@@ -86,6 +87,7 @@ export async function startApproval(c: Ctx<any, any>, o: { type: ApprovalObject;
   await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = $1 and object_id = $2 and status = 'en_cours'`, [o.type, o.objectId]);
   await db.insert('approvals', { id, objectType: o.type, objectId: o.objectId, affairId: c.affair.id, policyId: policy.id, policyName: policy.name, context: { ...o.context, motifs: reasons(policy.conditions, o.context), resume: o.summary }, startedBy: c.user.id });
   await db.insert('approval_steps', steps.map((s) => ({ id: newId('vst'), approvalId: id, ...s, status: s.position === first ? 'a_decider' : 'en_attente', openedAt: s.position === first ? new Date().toISOString() : null })));
+  await followDocument(db, c.affair.id, o.type, 'a_valider');
   await notify(db, steps.filter((s) => s.position === first).flatMap((s) => s.approverIds), { kind: 'validation', title: `${APPROVAL_OBJECTS[o.type]} à valider sur ${c.affair.reference}`, body: o.summary, link: `/validations?demande=${id}`, affairId: c.affair.id }, c.user.id);
   await journal(db, c.user, { action: 'soumettre', objectType: o.type, objectId: o.objectId, affairId: c.affair.id, summary: `${APPROVAL_OBJECTS[o.type]} soumis au circuit « ${policy.name} »`, details: { motifs: reasons(policy.conditions, o.context), etapes: steps.map((s) => s.label) } }, c.requestId);
   return id;

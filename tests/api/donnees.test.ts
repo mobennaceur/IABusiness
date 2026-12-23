@@ -33,6 +33,12 @@ it('met à niveau une base déjà installée : colonnes et services de catalogue
   await migrate(db, all); const rows = await db.q<any>(`select code, likely, driver from service_catalog order by position`); expect(rows.map((r) => r.code).sort()).toEqual(SERVICES.map((s) => s.code).sort()); expect(rows.find((r) => r.code === 'EXP-01').likely).toBe(0.33); for (const code of ['SUP-04', 'EXP-04']) { const s = SERVICES.find((x) => x.code === code)!; expect(await db.one<any>(`select name, category, description, driver, nature, low, likely, high, profile_key, seniority, source from service_catalog where code = $1`, [code])).toEqual({ name: s.name, category: s.category, description: s.description, driver: s.driver, nature: s.nature, low: s.low, likely: s.likely, high: s.high, profileKey: s.profileKey, seniority: s.seniority, source: s.source }); }
   expect(await migrate(db, all)).toEqual([]); await db.close();
 });
+it('compte les jours à l’heure de Paris, côté base aussi', async () => {
+  await start(); const { today } = await import('../../src/shared/dates.ts');
+  expect(await b.db.one<any>(`select ('2027-07-14T22:30:00Z'::timestamptz)::date as ete, ('2027-01-14T22:30:00Z'::timestamptz)::date as hiver, current_date as jour`)).toEqual({ ete: '2027-07-15', hiver: '2027-01-14', jour: today() });
+  // Une transaction du pool, elle aussi.
+  expect(await b.db.tx(async (t) => (await t.one<any>(`select current_setting('timezone') as z`))!.z)).toBe('Europe/Paris');
+});
 it('date la démonstration de façon cohérente, quelle que soit la précision de la base', async () => {
   await start(); const n = async (sql: string) => (await b.db.one<any>(`select count(*)::int as n from ${sql}`))!.n;
   // Rien ne se termine avant d'avoir commencé : une date laissée au moment du chargement se verrait ici.

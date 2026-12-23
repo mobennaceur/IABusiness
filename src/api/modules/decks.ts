@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { SECTIONS, SERVICE_TYPES, type Section, type ServiceType } from '@shared/domain.ts';
 import { dayOf, formatDay, today } from '@shared/dates.ts';
-import { euros, num, plural } from '@shared/format.ts';
+import { euros, num, ofName, plural } from '@shared/format.ts';
 import { amountsIn, toNumber } from '@engine/analysis/values.ts';
 import { DECK_SYSTEM, deckSchema, slideSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
 import { compose, type PlacedSlide } from '@engine/deck/layout.ts';
@@ -24,7 +24,7 @@ import { MODES } from './analysis.ts';
 import { effects, startApproval } from './approvals.ts';
 import { firm, loadFindings, PERSON } from './common.ts';
 import { storeVersion } from './documents.ts';
-import { completeGate, unaudited } from './lifecycle.ts';
+import { completeGate, followDocument, unaudited } from './lifecycle.ts';
 import { riskOf } from './pricing.ts';
 
 /** Intitulés vus par le client : « Prix » plutôt que « Chiffrage », terme de travail. */
@@ -147,7 +147,7 @@ async function outlineInput(db: Db, affairId: string): Promise<{ input: Paramete
   for (const x of staff) x.strengths = (x.strengths as string[]).filter((t) => !/\bTJM\b|€|plafond/i.test(t));
   const lines = e ? await db.q<any>(`select lot, title, nature, family, days, daily_rate, source_key from estimate_lines where version_id = $1 order by position`, [e.id]) : [], price = e ? clientPrice(e.totals, e.horizonMonths) : null, k = e && e.totals.sell - e.totals.adjustment ? e.totals.sell / (e.totals.sell - e.totals.adjustment) : 1;
   // Une ligne de mission nomme la personne chiffrée : si son accord n'existe plus, elle ne peut pas être présentée à ce prix.
-  const agreed = new Set(staff.map((x) => x.id)), missions = lines.filter((l) => l.family === 'mission'), people = [...missions.filter((l) => l.sourceKey?.startsWith('cand:') && !agreed.has(l.sourceKey.slice(5))).map((l) => `${l.title.split(' : ').at(-1)} est chiffré mais n’est plus validé : reprenez le chiffrage.`), ...staff.filter((x) => !x.confirmed).map((x) => `La disponibilité de ${x.name} n’est plus confirmée : vérifiez-la avant de la présenter.`)];
+  const agreed = new Set(staff.map((x) => x.id)), missions = lines.filter((l) => l.family === 'mission'), people = [...missions.filter((l) => l.sourceKey?.startsWith('cand:') && !agreed.has(l.sourceKey.slice(5))).map((l) => `${l.title.split(' : ').at(-1)} est chiffré mais n’est plus validé : reprenez le chiffrage.`), ...staff.filter((x) => !x.confirmed).map((x) => `La disponibilité ${ofName(x.name)} n’est plus confirmée : vérifiez-la avant de la présenter.`)];
   const recurring = new Set([...Map.groupBy(lines, (l) => l.lot as string)].filter(([, ls]) => ls.every((l) => l.nature === 'recurrent')).map(([lot]) => lot)), amounts = new Set<number>(price ? [price.total, price.transition, price.oneOff, price.monthly, price.monthly * e!.horizonMonths, ...price.lots.flatMap((l) => [l.sell, Math.round(l.sell / e!.horizonMonths)]), ...lines.flatMap((l) => [l.dailyRate ?? 0, l.days * (l.dailyRate ?? 0), l.days * (l.dailyRate ?? 0) * k])].map((x) => Math.round(x)) : []);
   return { affair: a, pending, amounts, people, discount: e && e.totals.adjustment < 0 ? Math.round((-e.totals.adjustment / (e.totals.sell - e.totals.adjustment)) * 1000) / 10 : undefined, estimateId: e?.id ?? null, input: { affairName: a.name, clientName: a.clientName, reference: a.consultationRef, serviceType: a.serviceType as ServiceType, dueDay: a.dueAt ? dayOf(a.dueAt) : null, firmName: (await firm(db)).name, findings, contributions, staff, estimate: e ? { id: e.id, label: e.label, version: e.version, ...price!, lots: price!.lots.map((l) => ({ ...l, recurring: recurring.has(l.label) })), rates: missions.map((l) => ({ mission: l.lot, name: l.title.includes(' : ') ? l.title.split(' : ').at(-1) : l.title, rate: l.dailyRate })), months: e.horizonMonths, assumptions: (e.assumptions as any[]).filter((x) => x.origin === 'humain' || x.status === 'validee').map((x) => x.text) } : null } };
 }
@@ -350,7 +350,7 @@ const toBase64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.
 
 effects.proposition = async (c, a, outcome) => {
   const { db, host, user } = c, d = (await db.one<any>(`select * from decks where id = $1`, [a.objectId]))!;
-  if (outcome !== 'approuve') { await db.update('decks', d.id, { status: 'brouillon' }); return; }
+  if (outcome !== 'approuve') { await db.update('decks', d.id, { status: 'brouillon' }); await followDocument(db, d.affairId, 'proposition', 'en_cours'); return; }
   // La version remise au client garde son état : une offre négociée ensuite vient à côté, elle ne la remplace pas.
   const sent = (await db.one<any>(`select submitted_at from affairs where id = $1`, [d.affairId]))?.submittedAt;
   await db.q(`update decks set status = 'remplace' where affair_id = $1 and id <> $2 and status <> 'remplace' and not (status = 'valide' and $3::boolean)`, [d.affairId, d.id, !!sent]);

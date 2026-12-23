@@ -4,7 +4,7 @@ import { match, DEFAULT_WEIGHTS, skillFit, type Candidate, type MissionNeed } fr
 import { CycleError, project, schedule } from '@engine/planning/schedule.ts';
 import { factorEffect, FACTOR_CAP, totalize } from '@engine/pricing/build.ts';
 import { simulate } from '@engine/pricing/simulate.ts';
-import { addBusinessDays, businessDaysBetween, findDates, formatDay, formatTime, holidays, isBusinessDay, parisToIso } from '@shared/dates.ts';
+import { addBusinessDays, awayFromParis, businessDaysBetween, dayOf, findDates, formatDateTime, formatDay, formatTime, holidays, isBusinessDay, parisToIso } from '@shared/dates.ts';
 import { phrase, withArticle, workload } from '@shared/format.ts';
 import { typo } from '../../src/web/jsx/jsx-runtime.ts';
 
@@ -16,6 +16,15 @@ describe('Dates', () => {
     expect(f('au plus tard le lundi 4 janvier 2027 à 17h00')).toEqual([['2027-01-04', '17:00']]); expect(f('le 1er février 2027 à 9 h 30')).toEqual([['2027-02-01', '09:30']]); expect(f('avant le 22/01/2027, 12:00')[0]![0]).toBe('2027-01-22'); expect(f('version 12.04.21 du 31 février 2027')).toEqual([]);
   });
   it('convertit l’heure de Paris, été comme hiver', () => { expect(parisToIso('2027-01-22', '12:00')).toBe('2027-01-22T11:00:00.000Z'); expect(parisToIso('2027-07-22', '12:00')).toBe('2027-07-22T10:00:00.000Z'); });
+  it('donne l’heure de Paris, où que se trouve la machine', () => {
+    const was = process.env.TZ, noon = '2027-01-04T11:00:00.000Z', late = '2027-07-14T22:30:00.000Z';
+    try {
+      for (const zone of ['Europe/Paris', 'Africa/Abidjan', 'Africa/Algiers', 'America/Toronto', 'Asia/Tokyo']) {
+        process.env.TZ = zone; expect(new Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(zone);
+        expect(formatDateTime(noon).replace(/\u00a0/g, ' '), zone).toBe('4 janv. 2027 à 12 h'); expect(dayOf(late), zone).toBe('2027-07-15'); expect(parisToIso('2027-01-04', '12:00'), zone).toBe(noon); expect(awayFromParis(noon), zone).toBe(!['Europe/Paris', 'Africa/Algiers'].includes(zone));
+      }
+    } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+  });
   it('écrit les dates et les heures à la française', () => { expect(formatDay('2027-02-01', 'long')).toBe('lundi 1er février 2027'); expect(formatTime('17:00').replace(/\u00a0/g, ' ')).toBe('17 h'); expect(formatTime('09:05').replace(/\u00a0/g, ' ')).toBe('9 h 05'); });
 });
 describe('Écriture', () => {

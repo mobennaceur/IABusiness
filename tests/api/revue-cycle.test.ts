@@ -1,6 +1,7 @@
 /** Défauts de parcours prouvés par la revue métier : dossier rectifié, plan régénéré, staffing, circuits, retour en arrière. */
 import { expect, it } from 'vitest';
 import { parisToIso } from '@shared/dates.ts';
+import { sendAlerts } from '../../src/api/alerts.ts';
 import type { Client } from '../../src/api/client.ts';
 import { pickPolicy, planSteps } from '../../src/api/modules/approvals.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
@@ -84,5 +85,26 @@ on('ne publie pas deux fois un enseignement déjà retenu ailleurs', async (b) =
   await c.put(`/affaires/${id}/rex`, { answers: REX, complete: true }); const count = async () => (await b.db.one<any>(`select count(*)::int as n, count(distinct body)::int as d from knowledge where affair_id = $1`, [id]))!, n = await count(); expect(n.n).toBeGreaterThan(3);
   const one = await b.db.one<any>(`select id from knowledge where affair_id = $1 limit 1`, [id]), other = (await b.affair('012')).id; await b.db.insert('knowledge_uses', { id: 'usg_test', knowledgeId: one!.id, affairId: other, decision: 'retenue', reason: 'Même contexte', score: 0.5 }).catch(async () => { throw new Error((await b.db.q<any>(`select column_name from information_schema.columns where table_name = 'knowledge_uses'`)).map((x) => x.columnName).join(', ')); });
   await c.put(`/affaires/${id}/rex`, { answers: REX, complete: true }); expect(await count()).toEqual(n);
+});
+on('garde parmi les offres à remettre celle qui est prête, jusqu’à l’enregistrement du dépôt', async (b) => {
+  const c = await b.as('Ferrand'), boss = await b.as('Vasseur'), id = (await b.affair('009')).id, deck = (await c.get<any>(`/affaires/${id}/propositions`)).decks[0], board = () => boss.get<any>('/pilotage?vue=global'), { kpis: before } = await board();
+  const due = async (at: string) => { await b.db.update('affairs', id, { dueAt: at }); return (await c.get<any>(`/affaires/${id}`)).health; }, warned = async () => (await b.db.q<any>(`select n.title from notifications n join users u on u.id = n.user_id where n.affair_id = $1 and n.kind = 'alerte' and u.last_name = 'Ferrand' order by n.created_at desc`, [id])).map((n) => n.title as string);
+  await c.post(`/affaires/${id}/propositions/${deck.id}/soumission`); await approve(b, id); await to(c, id, 'remise');
+  expect(await due(parisToIso(biz(25)))).toMatchObject({ level: 'maitrisee', summary: expect.stringMatching(/^Offre prête, à déposer avant le /), margin: null });
+  const near = await due(parisToIso(biz(1))); expect(near.level).toBe('risque'); expect(near.alerts[0].title).toMatch(/^Remise (demain avant 12.h|dans 1 jour ouvré)$/); expect(near.alerts[0].detail).toMatch(/^Offre prête, dépôt à faire et à enregistrer/);
+  const { kpis, pipeline } = await board(); expect([kpis.open, kpis.waiting, kpis.pipeline]).toEqual([before.open, before.waiting, before.pipeline]); expect(pipeline.find((x: any) => x.stage === 'remise').count).toBe(1);
+  // L'heure passe sans dépôt enregistré : la personne qui porte l'affaire et sa direction le savent.
+  expect((await due(new Date(Date.now() - 60_000).toISOString())).summary).toMatch(/dépassée/); await sendAlerts(b.db); expect((await warned())[0]).toMatch(/remise dépassée/);
+  await c.post(`/affaires/${id}/remise`, { at: new Date(Date.now() - 120_000).toISOString(), channel: 'Plateforme de dématérialisation' }); expect((await c.get<any>(`/affaires/${id}`)).health).toMatchObject({ level: 'terminee', summary: expect.stringMatching(/^Offre remise le /), alerts: [] });
+  const after = (await board()).kpis; expect([after.open, after.waiting]).toEqual([before.open - 1, before.waiting + 1]); const n = (await warned()).length; await sendAlerts(b.db); expect((await warned()).length).toBe(n);
+});
+on('fait suivre la tâche au document soumis : plus de retard imputé à qui attend une décision', async (b) => {
+  const c = await b.as('Roussel'), id = (await b.affair('010')).id, task = async (family: string) => (await c.get<any>(`/affaires/${id}/taches`)).tasks.find((t: any) => t.family === family && t.kind === 'tache'), list = async () => (await c.get<any[]>('/contributions?vue=miennes')).filter((t) => t.affair.id === id && ['a_faire', 'en_cours', 'bloquee'].includes(t.status)).map((t) => t.title as string).join(' | ');
+  // Livrée avec un prix en validation : la tâche de chiffrage attend la décision, elle ne retient plus rien.
+  expect(await task('Chiffrage')).toMatchObject({ status: 'a_valider', progress: 90 }); expect(await list()).not.toMatch(/Chiffrer/); await b.db.q(`update tasks set due_on = current_date - 3 where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [id]);
+  expect((await c.get<any>(`/affaires/${id}`)).health.alerts.map((x: any) => x.kind)).not.toContain('blocage');
+  const step = (await b.db.one<any>(`select s.id, s.approver_ids from approval_steps s join approvals a on a.id = s.approval_id where a.affair_id = $1 and a.status = 'en_cours' and s.status = 'a_decider' limit 1`, [id]))!, boss = await b.as(b.people.find((p) => p.id === step.approverIds[0])!.lastName);
+  await boss.post(`/validations/${step.id}/decision`, { decision: 'a_corriger', comment: 'Revoir la provision sur la reprise de données.' }); expect(await task('Chiffrage')).toMatchObject({ status: 'en_cours' }); expect(await list()).toMatch(/Chiffrer/);
+  const v = (await b.db.one<any>(`select id from estimate_versions where affair_id = $1 order by version desc limit 1`, [id]))!, again = await c.post<any>(`/affaires/${id}/chiffrages/${v.id}/copie`, { note: 'Provision revue.' }); await c.post(`/affaires/${id}/chiffrages/${again.id}/soumission`, { note: 'Provision revue.' }); expect((await task('Chiffrage')).status).toBe('a_valider'); await approve(b, id); expect((await task('Chiffrage')).status).toBe('validee');
 });
 void form;

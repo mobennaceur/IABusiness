@@ -18,15 +18,18 @@ Ce guide suit une affaire de bout en bout, rôle par rôle. Pour s'exercer sans 
 |---|---|
 | Sous contrôle | Aucune alerte, fin prévue avant la remise |
 | À surveiller | Marge réduite, remise proche, validation qui traîne ou questions à envoyer |
-| Remise menacée | Une tâche en retard ou bloquée retient les suivantes, ou la fin prévue dépasse la date limite |
+| Remise menacée | Une tâche en retard ou bloquée retient les suivantes, la fin prévue dépasse la date limite, ou celle-ci est passée sans dépôt enregistré |
+| Remise effectuée | Le dépôt chez le client est enregistré |
 
 **Origine d'un contenu.** Une étiquette indique qui l'a produit : *Règles* (moteur de règles), *Claude*, *Saisi* (une personne), *Importé*, *REX*. Un contenu marqué *Claude* ou *Règles* est à relire.
 
-**Avancer d'une étape.** En haut à droite de l'affaire, un bouton nomme l'étape suivante : *Passer à analyse*, *Passer à audit*. Tant qu'une condition manque, il en donne le nombre. L'ouvrir montre la liste, avec un lien *Traiter* vers l'écran où agir. Rien n'avance tout seul.
+**Avancer d'une étape.** En haut à droite de l'affaire, un bouton nomme l'étape suivante : *Passer à l'analyse*, *Passer à l'audit*. Tant qu'une condition manque, il en donne le nombre. L'ouvrir montre la liste, avec un lien *Traiter* vers l'écran où agir. Rien n'avance tout seul.
 
 **Recherche.** La barre du haut trouve une affaire, un client ou une référence. La base de connaissance a sa propre recherche.
 
 **Notifications.** La cloche rassemble les tâches confiées, les relectures, les validations et les alertes. Une même situation ne vous est signalée qu'une fois par jour.
+
+**Heures.** Dates limites et horodatages sont donnés à l'heure de Paris. Depuis un autre fuseau, l'affaire le rappelle à côté de la date de remise.
 
 ## Commercial
 
@@ -42,7 +45,7 @@ Formats lus : PDF, Word, Excel, PowerPoint, texte. Un PDF numérisé sans texte 
 
 ### 2. Décider de répondre
 
-Dans *Synthèse*, *Prendre la décision*. Après une décision favorable, *Passer à analyse*. Une décision défavorable garde la trace du motif.
+Dans *Synthèse*, *Prendre la décision*. Après une décision favorable, *Passer à l'analyse*. Une décision défavorable garde la trace du motif.
 
 ### 3. Revoir l'analyse
 
@@ -98,7 +101,7 @@ Une contribution validée après la clôture n'a pas été contrôlée. L'applic
 
 *Exporter vers Excel*, modifier hors ligne, puis *Actions* > *Reprendre un classeur Excel* : une nouvelle version se crée, l'ancienne ne change pas. L'import indique ce qu'il a changé et ce qu'il n'a pas repris. Un seul lot peut être régénéré sans toucher aux autres ; les lignes modifiées à la main y restent.
 
-*Soumettre à validation* choisit le circuit selon le montant, la marge et le risque. Si une erreur apparaît avant la décision, *Validation* > *Retirer la demande* rend la version modifiable. Si un valideur demande une correction, *Modifier dans une nouvelle version*. Après approbation, une correction mineure s'adopte avec une explication ; au-delà de 5 %, un nouveau circuit s'impose.
+*Soumettre à validation* choisit le circuit selon le montant, la marge et le risque. La tâche de chiffrage passe alors d'elle-même à valider ; elle vous revient si le prix est refusé ou retiré. Si une erreur apparaît avant la décision, *Validation* > *Retirer la demande* rend la version modifiable. Si un valideur demande une correction, *Modifier dans une nouvelle version*. Après approbation, une correction mineure s'adopte avec une explication ; au-delà de 5 %, un nouveau circuit s'impose.
 
 ### 8. Composer et remettre
 
@@ -109,7 +112,7 @@ Une contribution validée après la clôture n'a pas été contrôlée. L'applic
 - Le prix ne se modifie pas ici : sur sa diapositive, seuls le titre et les conditions se retouchent. S'il change, un bandeau propose *Reprendre le prix*.
 - Les points à vérifier s'affichent au-dessus de l'aperçu : passage à compléter, code interne oublié, montant ou remise absent du chiffrage approuvé, contenu trop dense. Ceux qui bloquent sont marqués.
 
-*Soumettre à validation*, puis *Télécharger le PowerPoint*. Avant l'approbation, le fichier téléchargé porte la mention « projet ». Une fois l'offre déposée chez le client, *Synthèse* > *Enregistrer la remise*.
+*Soumettre à validation*, puis *Télécharger le PowerPoint*. Avant l'approbation, le fichier téléchargé porte la mention « projet ». Une fois l'offre déposée chez le client, *Synthèse* > *Enregistrer la remise*. Jusque-là, l'affaire compte parmi les offres à remettre et la date limite continue d'alerter, même si tout le reste est prêt.
 
 ### 9. Clore
 

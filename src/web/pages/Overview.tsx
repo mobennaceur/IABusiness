@@ -1,7 +1,7 @@
-import { ArrowUpRight, CalendarClock, CheckCheck, CircleAlert, ClipboardList, PenLine, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, CheckCheck, CircleAlert, ClipboardList, PenLine, Send, TriangleAlert } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
-import { businessDaysBetween, countdown, formatDay, today } from '@shared/dates.ts';
+import { businessDaysBetween, countdown, dayOf, formatDay, today } from '@shared/dates.ts';
 import { APPROVAL_OBJECTS } from '@shared/domain.ts';
 import { euros, eurosCompact, num, pct, plural } from '@shared/format.ts';
 import { useApi, useSession } from '../lib/hooks.tsx';
@@ -9,17 +9,18 @@ import { axisOf } from '../timeline/Rail.tsx';
 import { Body, Button, cx, Empty, Loader, PageHeader, Section } from '../ui/index.tsx';
 import { AffairTable } from './Portfolio.tsx';
 
-interface Todo { key: string; day: string | null; title: string; sub: string; to: string; kind: 'validation' | 'tache' | 'livrable' | 'alerte'; late: boolean }
-const KIND = { validation: { icon: CheckCheck, label: 'À décider' }, tache: { icon: ClipboardList, label: 'À produire' }, livrable: { icon: PenLine, label: 'À valider' }, alerte: { icon: CircleAlert, label: 'À traiter' } };
+interface Todo { key: string; day: string | null; title: string; sub: string; to: string; kind: 'validation' | 'tache' | 'livrable' | 'alerte' | 'depot'; late: boolean }
+const KIND = { validation: { icon: CheckCheck, label: 'À décider' }, tache: { icon: ClipboardList, label: 'À produire' }, livrable: { icon: PenLine, label: 'À valider' }, alerte: { icon: CircleAlert, label: 'À traiter' }, depot: { icon: Send, label: 'À remettre' } };
 export function Overview() {
   const { me, can } = useSession(), wide = can('pilotage.global') ? 'global' : can('pilotage.division') && me.divisions.length ? 'division' : can('pilotage.activite') && me.leads.length ? 'activite' : 'personnel', own = me.roles.some((r) => ['commercial', 'contributeur'].includes(r.key));
   const affairs = useApi<any[]>(`/affaires?portee=${own ? 'miennes' : 'toutes'}&etat=en_cours`), mine = useApi<any[]>('/contributions?vue=miennes'), team = useApi<any[]>(me.leads.length ? '/contributions?vue=activite' : null), approvals = useApi<any[]>('/validations?vue=a_decider'), board = useApi<any>(can('pilotage.personnel') || wide !== 'personnel' ? `/pilotage?vue=${wide}` : null);
   const todos = useMemo<Todo[]>(() => {
     const now = today(), out: Todo[] = [];
-    for (const a of approvals.data ?? []) { const step = a.steps.find((s: any) => s.status === 'a_decider' && s.approverIds.includes(me.id)); out.push({ key: a.id, day: a.affair.dueAt?.slice(0, 10) ?? null, title: `${APPROVAL_OBJECTS[a.objectType as 'chiffrage']} à valider${a.context?.amount ? `, ${euros(a.context.amount)}` : ''}`, sub: `${a.affair.client}, ${a.affair.name}`, to: `/validations?demande=${a.id}`, kind: 'validation', late: !!step?.openedAt && businessDaysBetween(step.openedAt.slice(0, 10), now) > 2 }); }
+    for (const a of approvals.data ?? []) { const step = a.steps.find((s: any) => s.status === 'a_decider' && s.approverIds.includes(me.id)); out.push({ key: a.id, day: a.affair.dueAt ? dayOf(a.affair.dueAt) : null, title: `${APPROVAL_OBJECTS[a.objectType as 'chiffrage']} à valider${a.context?.amount ? `, ${euros(a.context.amount)}` : ''}`, sub: `${a.affair.client}, ${a.affair.name}`, to: `/validations?demande=${a.id}`, kind: 'validation', late: !!step?.openedAt && businessDaysBetween(dayOf(step.openedAt), now) > 2 }); }
     for (const t of team.data ?? []) if (t.status === 'a_valider' && t.assignee?.id !== me.id) out.push({ key: `v${t.id}`, day: t.dueOn, title: t.title, sub: `${t.assignee ? `${t.assignee.firstName} ${t.assignee.lastName}, ` : ''}${t.affair.client}`, to: `/affaires/${t.affair.id}/taches?tache=${t.id}`, kind: 'livrable', late: !!t.dueOn && t.dueOn < now });
     for (const t of mine.data ?? []) if (['a_faire', 'en_cours', 'bloquee'].includes(t.status) && t.kind !== 'jalon' && t.dueOn && businessDaysBetween(now, t.dueOn) <= 6) out.push({ key: t.id, day: t.dueOn, title: t.title, sub: `${t.code}, ${t.affair.client}${t.status === 'bloquee' ? ', bloquée' : ''}`, to: `/affaires/${t.affair.id}/taches?tache=${t.id}`, kind: 'tache', late: t.dueOn < now });
-    for (const a of affairs.data ?? []) if (a.ownerId === me.id) for (const x of a.health.alerts.filter((x: any) => x.level === 'risque' && x.kind !== 'echeance').slice(0, 1)) out.push({ key: `${a.id}${x.kind}`, day: a.dueAt?.slice(0, 10) ?? null, title: x.title, sub: `${a.client.name}, ${a.name}`, to: `/affaires/${a.id}/${x.tab}`, kind: 'alerte', late: true });
+    for (const a of affairs.data ?? []) if (a.ownerId === me.id && a.state === 'active' && a.stage === 'remise' && !a.submittedAt) out.push({ key: `${a.id}depot`, day: a.dueAt ? dayOf(a.dueAt) : null, title: 'Déposer l’offre et enregistrer la remise', sub: `${a.client.name}, ${a.name}`, to: `/affaires/${a.id}/synthese`, kind: 'depot', late: !!a.dueAt && dayOf(a.dueAt) < now });
+    for (const a of affairs.data ?? []) if (a.ownerId === me.id) for (const x of a.health.alerts.filter((x: any) => x.level === 'risque' && x.kind !== 'echeance').slice(0, 1)) out.push({ key: `${a.id}${x.kind}`, day: a.dueAt ? dayOf(a.dueAt) : null, title: x.title, sub: `${a.client.name}, ${a.name}`, to: `/affaires/${a.id}/${x.tab}`, kind: 'alerte', late: true });
     return out.sort((x, y) => +y.late - +x.late || (x.day ?? '9').localeCompare(y.day ?? '9')).slice(0, 12);
   }, [approvals.data, team.data, mine.data, affairs.data, me]);
   const watch = own ? [] : (affairs.data ?? []).filter((a) => !a.submittedAt && ['risque', 'vigilance'].includes(a.health.level)).sort((x, y) => +(y.health.level === 'risque') - +(x.health.level === 'risque') || (x.dueAt ?? '9').localeCompare(y.dueAt ?? '9')).slice(0, 5), hour = new Date().getHours(), loading = approvals.isPending || mine.isPending || (me.leads.length > 0 && team.isPending), failed = [approvals, mine, team].find((x) => x.error);

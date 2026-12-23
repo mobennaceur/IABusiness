@@ -2,7 +2,7 @@ import { ArrowRight, Loader2, Lock } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router';
 import { countdown, formatDay, formatTime, parisToIso, timeOf } from '@shared/dates.ts';
-import { CONSULTATION_TYPES, SERVICE_TYPES, STAGES, type Stage } from '@shared/domain.ts';
+import { CONSULTATION_TYPES, SERVICE_TYPES, STAGES, stepTo, type Stage } from '@shared/domain.ts';
 import type { Permission } from '@shared/permissions.ts';
 import { api } from '../lib/api.ts';
 import { JOB_LABELS, useAct, useApi, useJobs, type JobInfo } from '../lib/hooks.tsx';
@@ -55,7 +55,7 @@ function Frame({ a }: { a: any }) {
         </div>
         <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:w-auto sm:flex-col sm:items-end">
           <span className="flex flex-wrap items-baseline gap-x-2 sm:flex-col sm:items-end sm:gap-1"><span className="text-xs text-gris max-sm:order-1">Étape {a.flow.indexOf(a.stage) + 1} sur {a.flow.length}</span><span className="etroit text-lg leading-5 font-bold">{STAGES[a.stage as Stage].label}</span></span>
-          {steer && a.next && open && <Button small kind={missing ? 'secondaire' : 'primaire'} icon={ArrowRight} onClick={() => setMove(true)}>{missing ? `${missing} condition${missing > 1 ? 's' : ''} avant ${STAGES[a.next as Stage].label.toLowerCase()}` : `Passer à ${STAGES[a.next as Stage].label.toLowerCase()}`}</Button>}
+          {steer && a.next && open && <Button small kind={missing ? 'secondaire' : 'primaire'} icon={ArrowRight} onClick={() => setMove(true)}>{missing ? `${missing} condition${missing > 1 ? 's' : ''} avant ${STAGES[a.next as Stage].name}` : stepTo(a.next)}</Button>}
         </div>
       </div>
       {!pathname.endsWith('/timeline') && <div className="mt-3"><Rail points={pointsOf(a, tasks.data?.tasks)} compact /></div>}

@@ -21,7 +21,7 @@ import { effects, startApproval } from './approvals.ts';
 import { firm, loadFindings, PERSON, setting, thresholds } from './common.ts';
 import { storeVersion } from './documents.ts';
 import { retainedLessons } from './knowledge.ts';
-import { completeGate, reopenGate } from './lifecycle.ts';
+import { completeGate, followDocument, reopenGate } from './lifecycle.ts';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const NO_RATE = 'Aucun tarif dans la grille pour ce profil et cette séniorité';
@@ -428,9 +428,12 @@ async function approveVersion(c: { db: Db; host: Host; user: Ctx['user']; reques
   await storeVersion({ db, host: c.host, userId: c.user.id }, { documentId, version, fileName: name, bytes });
   // Une proposition remise au client ne bouge plus : un prix négocié ensuite donne lieu à une nouvelle proposition.
   const stale = sent ? [] : await db.q<any>(`update decks set status = 'brouillon', validated_at = null, validated_by = null where affair_id = $1 and status in ('soumis', 'valide') and estimate_version_id is distinct from $2 returning id, version`, [v.affairId, v.id]);
-  if (stale.length) { await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = 'proposition' and object_id = any($1::text[]) and status = 'en_cours'`, [stale.map((d) => d.id)]); await reopenGate(db, v.affairId, ['proposition']); await notify(db, [a.ownerId], { kind: 'proposition', title: `La proposition de ${a.reference} doit reprendre le nouveau prix`, body: `Chiffrage V${v.version} approuvé`, link: `/affaires/${v.affairId}/proposition`, affairId: v.affairId }); }
+  if (stale.length) { await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = 'proposition' and object_id = any($1::text[]) and status = 'en_cours'`, [stale.map((d) => d.id)]); await reopenGate(db, v.affairId, ['proposition']); await followDocument(db, v.affairId, 'proposition', 'en_cours'); await notify(db, [a.ownerId], { kind: 'proposition', title: `La proposition de ${a.reference} doit reprendre le nouveau prix`, body: `Chiffrage V${v.version} approuvé`, link: `/affaires/${v.affairId}/proposition`, affairId: v.affairId }); }
 }
-effects.chiffrage = async (c, a, outcome) => { if (outcome === 'approuve') await approveVersion(c, a.objectId); else await c.db.update('estimate_versions', a.objectId, { status: outcome === 'refuse' ? 'refuse' : 'a_corriger' }); };
+effects.chiffrage = async (c, a, outcome) => {
+  if (outcome === 'approuve') return approveVersion(c, a.objectId);
+  await c.db.update('estimate_versions', a.objectId, { status: outcome === 'refuse' ? 'refuse' : 'a_corriger' }); await followDocument(c.db, a.affairId, 'chiffrage', 'en_cours');
+};
 
 /* ---------- Classeur Excel ---------- */
 const H: Style = { bold: true, color: 'FFFFFF', fill: '0D2A4A', wrap: true, valign: 'center' }, T: Style = { wrap: true, border: 'bas' }, N: Style = { border: 'bas', align: 'right', format: '#,##0.0' }, E: Style = { border: 'bas', align: 'right', format: '#,##0 "€"' }, IN: Style = { ...N, color: '1F4FA3', fill: 'F4F6FA' }, P: Style = { border: 'bas', align: 'right', format: '0.0%' }, B = { bold: true, border: 'haut' as const, borderColor: '0D2A4A' };

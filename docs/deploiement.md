@@ -60,7 +60,8 @@ Retirer ensuite `BIDOPS_ADMIN_PASSWORD` de l'environnement.
 | `ANTHROPIC_API_KEY` | Clé de l'API Claude. Absente, le moteur de règles prend le relais ; le premier jet et la reformulation d'un texte ne sont plus proposés | aucune |
 | `BIDOPS_DEMO` | `1` : charge le jeu de démonstration et la connexion sans mot de passe. Jamais en production | désactivé |
 | `PORT`, `HOST` | Écoute | `8080`, `0.0.0.0` |
-| `TZ` | Fuseau des échéances | `Europe/Paris` |
+
+Les échéances et les jours ouvrés se comptent à l'heure de Paris, quel que soit le fuseau du serveur, de la base ou du poste. Ce choix se change dans `src/shared/dates.ts` et `src/api/kernel/drivers.ts`.
 
 ### Mandataire
 

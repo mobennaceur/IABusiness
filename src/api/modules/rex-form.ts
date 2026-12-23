@@ -20,8 +20,12 @@ export const lines = (v: unknown): string[] => String(v ?? '').split('\n').map((
 /** « Aucun écart », « rien à signaler » : une réponse au questionnaire, sans enseignement à réutiliser. */
 export const isEmptyAnswer = (line: string): boolean => /^(aucune? (écart|risque|erreur|difficulté|remarque|incident|retard|point|problème)s?|rien à signaler|néant|sans objet|ras|n\/?a)(?![\p{L}\d])/iu.test(line.trim());
 export interface Lesson { kind: KnowledgeKind; title: string; body: string }
-/** Première phrase, sauf pour un motif : « Offre classée deuxième. » dit le résultat, la phrase la plus longue en donne la raison. */
-const headOf = (text: string, reason: boolean): string => { const all = text.split(/(?<=[.:])\s+/); return reason ? all.reduce((a, b) => (b.length > a.length ? b : a)) : all[0]!; };
+/** Première phrase, sauf pour un motif : « Offre classée deuxième. » dit le résultat, la phrase la plus longue en donne la raison. Un intitulé suivi d'un deux-points (« Réponse : trois jours de moins ») ne dit rien seul : la suite reste avec lui. */
+const headOf = (text: string, reason: boolean): string => {
+  if (reason) return text.split(/(?<=[.:])\s+/).reduce((a, b) => (b.length > a.length ? b : a));
+  const first = text.split(/(?<=[.!?])\s+/)[0]!, before = first.split(/\s*:\s/)[0]!;
+  return before.trim().split(/\s+/).length > 3 ? before : first;
+};
 /** Enseignements réutilisables d'un questionnaire. Un motif n'enseigne quelque chose que si le client a tranché. */
 export function lessonsOf(answers: Record<string, unknown>, outcome: string | null): Lesson[] {
   const grade = Number(answers.pertinence_chiffrage);

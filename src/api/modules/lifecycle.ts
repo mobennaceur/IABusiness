@@ -1,5 +1,5 @@
 /** Passage d'une étape à l'autre. Les conditions sont vérifiées par le serveur ; une dérogation est nominative, motivée et journalisée. */
-import { STAGES, stageFlow, type Stage } from '@shared/domain.ts';
+import { STAGES, stageFlow, type ApprovalObject, type Stage } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import type { AffairRow } from '../kernel/access.ts';
 import type { Db } from '../kernel/db.ts';
@@ -22,7 +22,7 @@ export async function gatesFor(db: Db, a: AffairRow): Promise<Gate[]> {
   switch (a.stage as Stage) {
     case 'qualification': {
       add('go', 'Décision de répondre', a.goDecision === 'go', a.goDecision === 'go' ? 'Décision favorable enregistrée' : a.goDecision === 'no_go' ? 'La décision enregistrée est de ne pas répondre' : 'Aucune décision enregistrée', 'synthese', false);
-      add('echeance', 'Date limite de remise', !!a.dueAt, a.dueAt ? 'Renseignée' : 'À renseigner', 'synthese');
+      add('echeance', 'Date limite de remise', !!a.dueAt, a.dueAt ? 'Renseignée' : 'À renseigner dans le dossier, bouton Modifier', 'synthese');
       const d = await n(db, `documents where affair_id = $1 and deleted_at is null and kind not in ('livrable', 'proposition', 'chiffrage')`, [id]);
       add('documents', 'Dossier de consultation', d > 0, d ? plural(d, 'document importé', 'documents importés') : 'Aucun document importé', 'documents');
       break;
@@ -107,4 +107,12 @@ export async function completeGate(db: Db, affairId: string, gate: string, userI
 }
 export async function reopenGate(db: Db, affairId: string, gates: string[]): Promise<void> {
   await db.q(`update tasks set status = 'a_faire', progress = 0, completed_at = null, validated_at = null, validated_by = null, updated_at = now() where affair_id = $1 and gate = any($2::text[]) and status = 'validee'`, [affairId, gates]);
+}
+/**
+ * Chiffrer et composer n'ont pas de livrable à déposer dans la tâche : elle suit le document qu'elle produit. Soumis, il n'attend plus rien de son auteur,
+ * et son retard n'est plus celui de la contribution ; refusé, retiré ou rouvert, il lui revient. L'approbation, elle, valide la tâche.
+ */
+export async function followDocument(db: Db, affairId: string, type: ApprovalObject, to: 'a_valider' | 'en_cours'): Promise<void> {
+  const family = ({ chiffrage: 'Chiffrage', proposition: 'Proposition' } as Partial<Record<ApprovalObject, string>>)[type], from = to === 'a_valider' ? ['a_faire', 'en_cours', 'bloquee'] : ['a_valider', 'validee'];
+  if (family) await db.q(`update tasks set status = $3, progress = case when $3 = 'a_valider' then greatest(progress, 90) else least(progress, 90) end, blocked_reason = null, completed_at = null, validated_at = null, validated_by = null, updated_at = now() where affair_id = $1 and family = $2 and kind = 'tache' and status = any($4::text[])`, [affairId, family, to, from]);
 }

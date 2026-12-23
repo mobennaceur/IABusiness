@@ -100,6 +100,9 @@ describe('retour d’expérience', () => {
     const of = (outcome: string | null) => lessonsOf(answers, outcome).map((l) => `${l.kind} ${l.title}`);
     expect(of('perdue')).toEqual(['erreur La période de prise en charge a été jugée trop courte', 'estimation Supervision comptée deux fois, 40 jours de trop', 'risque Volume des demandes non communiqué', 'coordination Deux inventaires différents pendant une semaine', 'facteur_succes Documentation reconstituée', 'erreur Astreinte en une seule ligne', 'erreur Compter la supervision deux fois', 'bonne_pratique Séparer la prise en charge', 'methode Demander douze mois de tickets']);
     expect(of('gagnee')[0]).toMatch(/^facteur_succes/); expect(of('sans_suite')[0]).toMatch(/^estimation/); expect(lessonsOf(answers, null)[0]!.body).toBe('Supervision comptée deux fois, 40 jours de trop. Chiffrage noté 2 sur 5.');
+    // Un intitulé seul ne ferait pas un titre ; une phrase entière avant un deux-points, si.
+    const title = (ecart_charges: string) => lessonsOf({ ecart_charges }, null)[0]!.title;
+    expect(title('Réponse : trois jours de moins que prévu. Réalisation non commencée.')).toBe('Réponse : trois jours de moins que prévu'); expect(title('Bascule réalisée en 9 nuits pour 11 prévues : les lots étaient plus petits.')).toBe('Bascule réalisée en 9 nuits pour 11 prévues');
   });
 });
 describe('contre-expertise des moteurs', () => {

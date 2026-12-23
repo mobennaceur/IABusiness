@@ -2,6 +2,8 @@ import type { PGliteOptions } from '@electric-sql/pglite';
 import type { RawClient, RawDriver, Row } from './db.ts';
 
 const iso = (v: string) => new Date(v).toISOString();
+/** Un jour tiré d'un instant (« created_at::date », « current_date ») est un jour de Paris, comme partout dans l'application. */
+const CLOCK = 'Europe/Paris';
 const DATE = 1082, TIMESTAMPTZ = 1184, INT8 = 20, NUMERIC = 1700;
 
 export async function openPglite(dataDir?: string, options: Omit<PGliteOptions, 'dataDir'> = {}): Promise<RawDriver & { raw: import('@electric-sql/pglite').PGlite; /** Attend que tout soit écrit sur le support. */ flush(): Promise<void> }> {
@@ -10,6 +12,7 @@ export async function openPglite(dataDir?: string, options: Omit<PGliteOptions, 
     ...options, dataDir, relaxedDurability: true,
     parsers: { [DATE]: (v: string) => v, [TIMESTAMPTZ]: iso, [INT8]: Number, [NUMERIC]: Number },
   });
+  await pg.exec(`set timezone to '${CLOCK}'`);
   const wrap = (c: { query: (s: string, p?: any[]) => Promise<any>; exec: (s: string) => Promise<any> }): RawClient => ({
     query: (sql, params) => c.query(sql, params) as Promise<{ rows: Row[] }>,
     exec: (sql) => c.exec(sql),
@@ -26,7 +29,7 @@ export async function openPostgres(url: string): Promise<RawDriver> {
   pg.types.setTypeParser(TIMESTAMPTZ, iso as any);
   pg.types.setTypeParser(INT8, Number as any);
   pg.types.setTypeParser(NUMERIC, Number as any);
-  const pool = new pg.Pool({ connectionString: url, max: +(process.env.BIDOPS_DB_POOL ?? 10) });
+  const pool = new pg.Pool({ connectionString: url, options: `-c timezone=${CLOCK}`, max: +(process.env.BIDOPS_DB_POOL ?? 10) });
   // Une connexion coupée par la base (redémarrage, bascule) ne doit pas arrêter le serveur : le pool en ouvre une autre à la demande suivante.
   const lost = (e: Error) => { if (!closing) console.error('[base] connexion perdue :', e.message); };
   let closing = false;

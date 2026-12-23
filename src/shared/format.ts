@@ -18,6 +18,8 @@ export function workload(quantity: number, driver: string): string {
 export const fileSize = (n: number): string => (n < 1024 ? `${n} o` : n < 1_048_576 ? `${NUM.format(n / 1024)} Ko` : `${NUM.format(n / 1_048_576)} Mo`);
 export const round = (n: number, d = 2): number => Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d;
 export const fullName = (u: { firstName: string; lastName: string } | null | undefined): string => (u ? `${u.firstName} ${u.lastName}` : '');
+/** « d'Élodie Bastide », « de Marc Delattre » : à écrire devant le nom d'une personne. */
+export const ofName = (name: string): string => { const s = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return /^(?:[aeiouh]|y(?![aeiou]))/.test(s) ? `d’${name}` : `de ${name}`; };
 export const listFr = (items: string[]): string => (items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} et ${items.at(-1)}`);
 /** « la Régie », « de l’Agence », « aux Ateliers » : article déduit du premier mot d'un nom d'organisation. */
 export function withArticle(name: string, form: 'le' | 'de' | 'a' = 'le'): string {

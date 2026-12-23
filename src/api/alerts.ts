@@ -7,7 +7,7 @@ import { notify } from './kernel/notify.ts';
 import { healthOf, loadPlan, pendingApprovals, peopleNames, thresholds } from './modules/common.ts';
 
 export async function sendAlerts(db: Db): Promise<number> {
-  const affairs = await db.q<AffairRow & { directorId: string | null; clientName: string }>(`select a.*, d.director_id, c.name as client_name from affairs a join clients c on c.id = a.client_id left join divisions d on d.id = a.division_id where a.state = 'active' and a.stage = any($1::text[])`, [OPEN_STAGES]), ids = affairs.map((a) => a.id);
+  const affairs = await db.q<AffairRow & { directorId: string | null; clientName: string }>(`select a.*, d.director_id, c.name as client_name from affairs a join clients c on c.id = a.client_id left join divisions d on d.id = a.division_id where a.state = 'active' and a.submitted_at is null and a.stage = any($1::text[])`, [OPEN_STAGES]), ids = affairs.map((a) => a.id);
   if (!ids.length) return 0;
   const [plans, pending, names, t] = [await loadPlan(db, ids), await pendingApprovals(db, ids), await peopleNames(db), await thresholds(db)], now = today();
   let sent = 0;

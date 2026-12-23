@@ -15,8 +15,6 @@ import { AiGateway } from '../../api/modules/ai/gateway.ts';
 import { weakness } from '../../api/modules/session.ts';
 import { boot, scheduleAlerts } from '../install.ts';
 
-// Les échéances et les jours ouvrés se comptent à l'heure de Paris, quel que soit le fuseau de la machine.
-process.env.TZ ||= 'Europe/Paris';
 // Une variable laissée vide, comme dans un fichier .env à compléter, vaut une variable absente.
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== '')) as NodeJS.ProcessEnv, here = dirname(fileURLToPath(import.meta.url)), first = (...p: string[]) => p.map((x) => resolve(here, x)).find(existsSync) ?? resolve(here, p[0]!);
 const WEB = first('web', '../../../dist/web'), PUBLIC = first('web', '../../../public'), MIGRATIONS = first('migrations', '../../db/migrations'), PORT = +(env.PORT ?? 8080), DEMO = env.BIDOPS_DEMO === '1', DATA = env.BIDOPS_DATA ?? '.data', MAX_BODY = 60 * 1024 * 1024;

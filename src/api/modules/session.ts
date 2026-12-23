@@ -1,5 +1,6 @@
 /** Connexion, profil, notifications, annuaire interne et suivi des travaux. */
 import { z } from 'zod';
+import { ofName } from '@shared/format.ts';
 import { visibleSql } from '../kernel/access.ts';
 import { COOKIE, openSession, SESSION_HOURS } from '../kernel/auth.ts';
 import { hashPassword, verifyPassword } from '../kernel/crypto.ts';
@@ -37,7 +38,7 @@ export const sessionRoutes: Route[] = [
       const u = await c.db.one<any>(`select id, first_name, last_name, password_hash, active, failed_logins, locked_until > now() as locked from users where lower(email) = lower($1)`, [c.body.email]), ok = await verifyPassword(c.body.password, u?.passwordHash ?? null), /* Une seule réponse, que le compte existe ou non, qu'il soit verrouillé ou non : elle n'apprend rien à qui essaie des adresses. */ refuse = () => new AppError(401, 'identifiants', `Adresse ou mot de passe incorrect. Après ${MAX_FAILURES} échecs, un compte se verrouille ${LOCK_MINUTES} minutes.`);
       if (u?.locked) throw refuse();
       if (!u || !u.active || !ok) {
-        if (u) { await c.db.q(`update users set failed_logins = failed_logins + 1, locked_until = case when failed_logins + 1 >= $2 then now() + make_interval(mins => $3) else locked_until end where id = $1`, [u.id, MAX_FAILURES, LOCK_MINUTES]); if (u.failedLogins + 1 === MAX_FAILURES) await c.db.tx((t) => journal(t, SYSTEM, { action: 'verrouiller', objectType: 'utilisateur', objectId: u.id, summary: `Compte de ${u.firstName} ${u.lastName} verrouillé après ${MAX_FAILURES} échecs` })); }
+        if (u) { await c.db.q(`update users set failed_logins = failed_logins + 1, locked_until = case when failed_logins + 1 >= $2 then now() + make_interval(mins => $3) else locked_until end where id = $1`, [u.id, MAX_FAILURES, LOCK_MINUTES]); if (u.failedLogins + 1 === MAX_FAILURES) await c.db.tx((t) => journal(t, SYSTEM, { action: 'verrouiller', objectType: 'utilisateur', objectId: u.id, summary: `Compte ${ofName(`${u.firstName} ${u.lastName}`)} verrouillé après ${MAX_FAILURES} échecs` })); }
         throw refuse();
       }
       return c.db.tx((t) => signIn(c.host, t, c.request, u, 'Connexion par mot de passe'));

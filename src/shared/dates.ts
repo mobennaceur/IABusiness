@@ -3,7 +3,10 @@
 export type Day = string;
 const DAY_MS = 86_400_000;
 
-export const toDay = (d: Date): Day => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Les échéances d'un dossier s'entendent à l'heure de Paris, où que se trouvent la personne et la machine : une offre remise depuis Abidjan ou Alger suit la même horloge. */
+const PARIS = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour12: false, ...o });
+const P_DAY = PARIS({ year: 'numeric', month: '2-digit', day: '2-digit' }), P_TIME = PARIS({ hour: '2-digit', minute: '2-digit' });
+export const toDay = (d: Date): Day => P_DAY.format(d).split('/').reverse().join('-');
 export const today = (): Day => toDay(new Date());
 export const dayOf = (iso: string): Day => (iso.length === 10 ? iso : toDay(new Date(iso)));
 const utc = (d: Day) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
@@ -77,12 +80,13 @@ export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 
 }
 /** « 17:00 » → « 17 h », « 09:30 » → « 9 h 30 », en espaces insécables. */
 export const formatTime = (t: string): string => { const [h, m] = t.split(':'); return `${+h!}\u00a0h${m && m !== '00' ? `\u00a0${m}` : ''}`; };
-const F_TIME = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '';
   if (iso.length === 10) return formatDay(iso);
-  return `${formatDay(toDay(new Date(iso)))} à ${formatTime(F_TIME.format(new Date(iso)))}`;
+  return `${formatDay(toDay(new Date(iso)))} à ${formatTime(timeOf(iso))}`;
 }
+/** Vrai quand l'horloge de la personne n'affiche pas l'heure de Paris à cet instant : l'écran le précise alors. */
+export const awayFromParis = (iso: string): boolean => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` !== timeOf(iso); };
 /** Compte à rebours lisible : « J-12 », « Aujourd'hui », « Dépassée de 3 j ». */
 export function countdown(due: string | null | undefined, from: Day = today()): string {
   if (!due) return 'Sans échéance';
@@ -113,14 +117,15 @@ export function findDates(text: string): FoundDate[] {
   for (const m of s.matchAll(new RegExp(String.raw`(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])` + time, 'g'))) push(+m[1]!, +m[2]!, +m[3]!, m[4], m[5], m.index!, m[0].length);
   return out.sort((a, b) => a.index - b.index);
 }
+const P_FULL = PARIS({ hour: '2-digit', minute: '2-digit', day: '2-digit' });
 /** Heure locale de Paris vers ISO UTC. Repose sur le fuseau de la plateforme, sans dépendance. */
 export function parisToIso(day: Day, time = '12:00'): string {
   const guess = new Date(`${day}T${time}:00Z`);
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', day: '2-digit', hour12: false }).formatToParts(guess);
+  const parts = P_FULL.formatToParts(guess);
   const get = (t: string) => +parts.find((p) => p.type === t)!.value;
   let offset = get('hour') * 60 + get('minute') - (+time.slice(0, 2) * 60 + +time.slice(3, 5));
   if (get('day') !== +day.slice(8, 10)) offset += 1440;
   return new Date(guess.getTime() - offset * 60_000).toISOString();
 }
 /** Heure de Paris d'un instant, sous la forme « 12:00 ». */
-export const timeOf = (iso: string): string => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+export const timeOf = (iso: string): string => P_TIME.format(new Date(iso));

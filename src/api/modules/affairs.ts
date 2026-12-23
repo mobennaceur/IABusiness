@@ -23,7 +23,7 @@ export const affairInput = z.object({
 
 export async function nextReference(db: Db): Promise<string> {
   await db.q(`select pg_advisory_xact_lock(712027)`);
-  const year = new Date().getFullYear(), last = await db.one<{ n: number }>(`select coalesce(max(substring(reference from '\\d+$')::int), 0) as n from affairs where reference like $1`, [`AFF-${year}-%`]);
+  const year = +today().slice(0, 4), last = await db.one<{ n: number }>(`select coalesce(max(substring(reference from '\\d+$')::int), 0) as n from affairs where reference like $1`, [`AFF-${year}-%`]);
   return `AFF-${year}-${String((last?.n ?? 0) + 1).padStart(3, '0')}`;
 }
 const HEAD = `a.*, jsonb_build_object('id', c.id, 'name', c.name, 'sector', c.sector, 'logoStatus', c.logo_status, 'logoDocumentId', c.logo_document_id) as client, ${PERSON('o', 'owner')}, case when d.id is null then null else jsonb_build_object('id', d.id, 'code', d.code, 'name', d.name) end as division`;

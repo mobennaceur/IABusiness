@@ -4,7 +4,7 @@
  */
 import { CircleCheck, CircleHelp, Eye, FileCheck2, Flag, Inbox, Presentation, Scale, Send, ShieldCheck, Trophy, type LucideIcon } from 'lucide-react';
 import { useMemo } from 'react';
-import { addDays, countdown, diffDays, formatDay, maxDay, minDay, today, type Day } from '@shared/dates.ts';
+import { addDays, countdown, dayOf, diffDays, formatDay, maxDay, minDay, today, type Day } from '@shared/dates.ts';
 import { useWidth } from '../lib/hooks.tsx';
 import { cx } from '../ui/index.tsx';
 import type { Point, PointState } from './points.ts';
@@ -74,9 +74,9 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
 
 /** Axe commun à plusieurs affaires : permet de comparer les calendriers d'une liste. */
 export interface Axis { from: Day; to: Day }
-export function axisOf(rows: any[]): Axis { const now = today(), open = rows.filter((a) => a.dueAt), from = open.reduce((m, a) => minDay(m, a.receivedOn ?? now), now), to = open.reduce((m, a) => maxDay(m, a.dueAt.slice(0, 10)), addDays(now, 14)); return { from: maxDay(from, addDays(now, -45)), to: addDays(minDay(to, addDays(now, 75)), 2) }; }
+export function axisOf(rows: any[]): Axis { const now = today(), open = rows.filter((a) => a.dueAt), from = open.reduce((m, a) => minDay(m, a.receivedOn ?? now), now), to = open.reduce((m, a) => maxDay(m, dayOf(a.dueAt)), addDays(now, 14)); return { from: maxDay(from, addDays(now, -45)), to: addDays(minDay(to, addDays(now, 75)), 2) }; }
 export function MiniRail({ affair: a, axis }: { affair: any; axis: Axis }) {
-  const [box, w] = useWidth(), now = today(), span = diffDays(axis.from, axis.to) || 1, x = (d: Day) => Math.max(0, Math.min(1, diffDays(axis.from, d) / span)) * Math.max(0, w - 8) + 4, due = a.dueAt?.slice(0, 10), start = a.receivedOn ?? now, sent = !!a.submittedAt;
+  const [box, w] = useWidth(), now = today(), span = diffDays(axis.from, axis.to) || 1, x = (d: Day) => Math.max(0, Math.min(1, diffDays(axis.from, d) / span)) * Math.max(0, w - 8) + 4, due = a.dueAt ? dayOf(a.dueAt) : undefined, start = a.receivedOn ?? now, sent = !!a.submittedAt;
   if (!due) return <div ref={box} className="text-xs text-gris-clair">Sans date de remise</div>;
   const x0 = x(start), x1 = Math.max(x0 + 14, x(due)), xt = x(now), finish = a.health?.finish, over = !sent && finish && finish > due, tone = sent ? 'var(--color-brume)' : a.health?.level === 'risque' ? 'var(--color-critique)' : a.health?.level === 'vigilance' ? 'var(--color-attention)' : 'var(--color-acier)';
   return <div ref={box} className="relative h-9 min-w-36" title={`${formatDay(start)} au ${formatDay(due)}${finish && !sent ? `, fin prévue au plus tôt le ${formatDay(finish)}` : ''}`}>

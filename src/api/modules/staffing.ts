@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { CANDIDACY_STATUSES, SENIORITIES, type Seniority } from '@shared/domain.ts';
 import { formatDay, today } from '@shared/dates.ts';
-import { plural } from '@shared/format.ts';
+import { ofName, plural } from '@shared/format.ts';
 import { DEFAULT_WEIGHTS, match, type Weights } from '@engine/matching.ts';
 import { extractMissions, type MissionDraft } from '@engine/missions.ts';
 import { MISSION_SYSTEM, missionSchema, inert } from '@engine/ai/prompts.ts';
@@ -38,7 +38,7 @@ async function warnAvailability(db: Db, k: { id: string; firstName: string; last
   for (const a of list) {
     const late = now.availability === 'confirmee' && a.startOn && now.availableFrom && now.availableFrom > a.startOn;
     if (now.availability === 'confirmee' && !late) continue;
-    await notify(db, [a.ownerId], { kind: 'staffing', title: `Disponibilité de ${k.firstName} ${k.lastName} à revoir sur ${a.reference}`, body: late ? `Disponible le ${formatDay(now.availableFrom)}, après le démarrage du ${formatDay(a.startOn)}` : 'La disponibilité n’est plus confirmée : à vérifier avant toute présentation au client', link: `/affaires/${a.id}/staffing`, affairId: a.id }, by ?? undefined);
+    await notify(db, [a.ownerId], { kind: 'staffing', title: `Disponibilité ${ofName(`${k.firstName} ${k.lastName}`)} à revoir sur ${a.reference}`, body: late ? `Disponible le ${formatDay(now.availableFrom)}, après le démarrage du ${formatDay(a.startOn)}` : 'La disponibilité n’est plus confirmée : à vérifier avant toute présentation au client', link: `/affaires/${a.id}/staffing`, affairId: a.id }, by ?? undefined);
   }
 }
 const missionOf = async (c: Ctx, id: string) => { const m = await c.db.one<any>(`select * from missions where id = $1 and affair_id = $2`, [id, c.affair.id]); if (!m) throw notFound('Mission'); return m; };
@@ -97,7 +97,7 @@ export const staffingRoutes: Route[] = [
   route({ method: 'PATCH', path: '/consultants/:id', tag: 'Staffing', summary: 'Modifier un consultant', access: { profil: 'staffing.disponibilite' }, body: consultantInput.partial(), async handler(c) { const k = await c.db.one<any>(`select * from consultants where id = $1`, [c.params.id]), b = patchOf(c); if (!k) throw notFound('Consultant'); await c.db.update('consultants', k.id, { ...b, searchText: search({ ...k, ...b }), updatedAt: new Date().toISOString(), ...(b.availableFrom !== undefined && b.availableFrom !== k.availableFrom ? { availability: b.availableFrom ? 'declaree' : 'inconnue', availabilityBy: null, availabilityAt: null } : {}) }); if (b.availableFrom !== undefined && b.availableFrom !== k.availableFrom) await warnAvailability(c.db, k, { availability: b.availableFrom ? 'declaree' : 'inconnue', availableFrom: b.availableFrom }, c.user.id); await journal(c.db, c.user, { action: 'modifier', objectType: 'consultant', objectId: k.id, summary: `Consultant modifié : ${k.firstName} ${k.lastName}`, details: { champs: Object.keys(b) } }, c.requestId); } }),
   route({
     method: 'POST', path: '/consultants/:id/disponibilite', tag: 'Staffing', summary: 'Confirmer ou infirmer une disponibilité', access: { profil: 'staffing.disponibilite' }, body: z.object({ availability: z.enum(['confirmee', 'declaree', 'inconnue']), availableFrom: day.nullable(), note: z.string().trim().min(5, 'indiquez auprès de qui la disponibilité a été vérifiée').max(400) }),
-    async handler(c) { const k = await c.db.one<any>(`select * from consultants where id = $1`, [c.params.id]); if (!k) throw notFound('Consultant'); if (c.body.availability === 'confirmee' && !c.body.availableFrom) throw invalid('Une disponibilité confirmée porte une date.'); await c.db.update('consultants', k.id, { availability: c.body.availability, availableFrom: c.body.availableFrom, availabilityNote: c.body.note, availabilityBy: c.user.id, availabilityAt: new Date().toISOString() }); await warnAvailability(c.db, k, c.body, c.user.id); await journal(c.db, c.user, { action: 'disponibilite', objectType: 'consultant', objectId: k.id, summary: `Disponibilité de ${k.firstName} ${k.lastName} : ${c.body.availability}`, details: c.body }, c.requestId); },
+    async handler(c) { const k = await c.db.one<any>(`select * from consultants where id = $1`, [c.params.id]); if (!k) throw notFound('Consultant'); if (c.body.availability === 'confirmee' && !c.body.availableFrom) throw invalid('Une disponibilité confirmée porte une date.'); await c.db.update('consultants', k.id, { availability: c.body.availability, availableFrom: c.body.availableFrom, availabilityNote: c.body.note, availabilityBy: c.user.id, availabilityAt: new Date().toISOString() }); await warnAvailability(c.db, k, c.body, c.user.id); await journal(c.db, c.user, { action: 'disponibilite', objectType: 'consultant', objectId: k.id, summary: `Disponibilité ${ofName(`${k.firstName} ${k.lastName}`)} : ${c.body.availability}`, details: c.body }, c.requestId); },
   }),
   route({
     method: 'POST', path: '/consultants/import', tag: 'Staffing', summary: 'Importer un vivier depuis Excel ou CSV', access: { profil: 'staffing.disponibilite' }, upload: { fichier: 'Vivier au format .xlsx ou .csv.' },
