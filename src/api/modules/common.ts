@@ -1,0 +1,64 @@
+/** Lectures partagées par plusieurs modules. */
+import type { PlanFinding } from '@engine/planning/packages.ts';
+import { project, type Edge, type LiveTask, type Projection } from '@engine/planning/schedule.ts';
+import type { HealthLevel, Stage } from '@shared/domain.ts';
+import { STAGES } from '@shared/domain.ts';
+import { businessDaysBetween, dayOf, diffDays, formatDay, today } from '@shared/dates.ts';
+import { plural } from '@shared/format.ts';
+import type { AffairRow } from '../kernel/access.ts';
+import type { Db } from '../kernel/db.ts';
+
+export interface Thresholds { revalidationPct: number; minMarginRate: number; alertDays: number; bufferDays: number; approvalReminderDays: number; billableDaysPerMonth: number }
+export const setting = async <T,>(db: Db, key: string): Promise<T> => (await db.one<{ value: T }>(`select value from settings where key = $1`, [key]))!.value;
+export const thresholds = (db: Db) => setting<Thresholds>(db, 'seuils');
+export const firm = (db: Db) => setting<{ name: string; tagline: string }>(db, 'cabinet');
+
+export const PERSON = (alias: string, as: string) => `case when ${alias}.id is null then null else jsonb_build_object('id', ${alias}.id, 'firstName', ${alias}.first_name, 'lastName', ${alias}.last_name, 'jobTitle', ${alias}.job_title) end as ${as}`;
+
+export async function loadFindings(db: Db, affairId: string, scope: 'retenus' | 'utiles' | 'tous' = 'utiles'): Promise<(PlanFinding & { status: string })[]> {
+  const cond = scope === 'retenus' ? `and status in ('accepte', 'corrige')` : scope === 'utiles' ? `and status <> 'rejete'` : '';
+  return db.q(`select id, code, category, obligation, priority, title, statement, topics, value, weight, status from findings where affair_id = $1 ${cond} order by code`, [affairId]);
+}
+export type TaskRow = LiveTask & { affairId: string; code: string; title: string; phase: string; family: string | null; activityId: string | null; assigneeId: string | null; priority: string; validatedAt: string | null };
+export async function loadPlan(db: Db, affairIds: string[]): Promise<Map<string, { tasks: TaskRow[]; edges: Edge[] }>> {
+  const out = new Map(affairIds.map((id) => [id, { tasks: [] as TaskRow[], edges: [] as Edge[] }]));
+  if (!affairIds.length) return out;
+  for (const t of await db.q<TaskRow>(`select id, affair_id, code, parent_id, title, kind, gate, phase, family, activity_id, assignee_id, status, priority, start_on, due_on, effort_days, progress, validated_at from tasks where affair_id = any($1::text[]) order by position`, [affairIds])) out.get(t.affairId)!.tasks.push(t);
+  for (const e of await db.q<Edge & { affairId: string }>(`select t.affair_id, d.task_id, d.depends_on_id from task_dependencies d join tasks t on t.id = d.task_id where t.affair_id = any($1::text[])`, [affairIds])) out.get(e.affairId)!.edges.push(e);
+  return out;
+}
+
+const FIELDS: Record<string, string> = {
+  title: 'intitulé', name: 'nom', description: 'description', rationale: 'justification', phase: 'phase', family: 'famille', activityId: 'activité', assigneeId: 'responsable', priority: 'priorité', startOn: 'début', dueOn: 'échéance', effortDays: 'charge', spentDays: 'temps passé', progress: 'avancement', acceptance: 'critères d’acceptation',
+  clientId: 'client', consultationRef: 'référence de consultation', consultationType: 'type de consultation', serviceType: 'type d’offre', ownerId: 'commercial', divisionId: 'division', estimatedBudget: 'budget', publishedOn: 'publication', receivedOn: 'réception', questionsDueOn: 'limite des questions', dueAt: 'remise', defenseOn: 'soutenance', confidentiality: 'confidentialité', summary: 'résumé', category: 'catégorie', obligation: 'obligation', statement: 'énoncé', nature: 'nature', topics: 'sujets', status: 'statut', content: 'contenu', section: 'rubrique', notes: 'notes', kind: 'nature',
+};
+/** Noms de champs lisibles, pour le journal et les notifications. */
+export const fieldNames = (keys: string[]): string => keys.map((k) => FIELDS[k] ?? k).join(', ');
+
+export interface Alert { kind: 'echeance' | 'retard' | 'blocage' | 'validation' | 'delai' | 'question'; level: 'risque' | 'vigilance'; title: string; detail: string; tab: string; objectId?: string }
+export interface Health { level: HealthLevel; summary: string; daysLeft: number | null; workdaysLeft: number | null; margin: number | null; finish: string | null; progress: number; done: number; total: number; alerts: Alert[] }
+
+const PAST: Stage[] = ['remise', 'resultat', 'rex', 'cloture'];
+/** Santé d'une affaire : lue dans ses tâches et ses dates, jamais saisie à la main. */
+export function healthOf(a: AffairRow, plan: { tasks: TaskRow[]; edges: Edge[] }, t: Thresholds, pending: { label: string; openedAt: string | null; id: string }[] = [], people: Map<string, string> = new Map()): Health & { projection: Projection } {
+  const now = today(), due = a.dueAt ? dayOf(a.dueAt) : null, work = plan.tasks.filter((x) => x.status !== 'annulee' && !x.parentId), done = work.filter((x) => x.status === 'validee').length, weight = (x: TaskRow) => (x.kind === 'jalon' ? 0.5 : Math.max(0.5, x.effortDays ?? 1)), total = work.reduce((n, x) => n + weight(x), 0);
+  const progress = total ? Math.round(work.reduce((n, x) => n + weight(x) * (x.status === 'validee' ? 100 : x.status === 'a_valider' ? 90 : x.progress), 0) / total) : 0, p = project(plan.tasks, plan.edges, now, due), alerts: Alert[] = [];
+  const base = { daysLeft: due ? diffDays(now, due) : null, workdaysLeft: due ? businessDaysBetween(now, due) : null, progress, done, total: work.length, projection: p };
+  if (a.submittedAt || PAST.includes(a.stage as Stage) || a.state === 'abandonnee') return { ...base, level: 'terminee', summary: a.state === 'abandonnee' ? 'Réponse abandonnée' : a.submittedAt ? `Offre remise le ${formatDay(dayOf(a.submittedAt))}` : STAGES[a.stage as Stage].label, margin: null, finish: null, alerts };
+  const who = (x: TaskRow) => (x.assigneeId && people.get(x.assigneeId)) || 'Sans responsable';
+  if (due && due < now) alerts.push({ kind: 'echeance', level: 'risque', title: `Date de remise dépassée depuis le ${formatDay(due)}`, detail: 'L’offre n’est pas enregistrée comme remise.', tab: 'synthese' });
+  else if (due && base.workdaysLeft! <= t.alertDays) alerts.push({ kind: 'echeance', level: base.workdaysLeft! <= 2 ? 'risque' : 'vigilance', title: `Remise dans ${plural(base.workdaysLeft!, 'jour ouvré', 'jours ouvrés')}`, detail: `Date limite : ${formatDay(due, 'long')}.`, tab: 'timeline' });
+  if (work.length && p.margin !== null && p.margin < 0) alerts.push({ kind: 'delai', level: 'risque', title: 'Remise dans les délais compromise', detail: `Au rythme actuel, le dossier serait prêt le ${formatDay(p.finish)}, ${plural(-p.margin, 'jour ouvré', 'jours ouvrés')} après la date limite.`, tab: 'timeline' });
+  else if (work.length && p.margin !== null && p.margin < t.bufferDays) alerts.push({ kind: 'delai', level: 'vigilance', title: p.margin ? `Marge réduite à ${plural(p.margin, 'jour ouvré', 'jours ouvrés')}` : 'Plus aucune marge avant la remise', detail: `Fin prévue le ${formatDay(p.finish)}.`, tab: 'timeline' });
+  for (const id of p.blocking) { const x = plan.tasks.find((y) => y.id === id)!; alerts.push({ kind: 'blocage', level: 'risque', title: `${x.code} retient d’autres travaux`, detail: `${x.title}. ${who(x)}.`, tab: 'taches', objectId: id }); }
+  for (const id of p.late.filter((i) => !p.blocking.includes(i))) { const x = plan.tasks.find((y) => y.id === id)!; alerts.push({ kind: 'retard', level: 'vigilance', title: `${x.code} en retard de ${plural(businessDaysBetween(x.dueOn!, now), 'jour ouvré', 'jours ouvrés')}`, detail: `${x.title}. ${who(x)}.`, tab: 'taches', objectId: id }); }
+  for (const s of pending) { const wait = s.openedAt ? businessDaysBetween(dayOf(s.openedAt), now) : 0; if (wait >= t.approvalReminderDays) alerts.push({ kind: 'validation', level: 'vigilance', title: `Validation en attente depuis ${plural(wait, 'jour ouvré', 'jours ouvrés')}`, detail: s.label, tab: 'validation', objectId: s.id }); }
+  if (a.questionsDueOn && a.questionsDueOn >= now && businessDaysBetween(now, a.questionsDueOn) <= 3) alerts.push({ kind: 'question', level: 'vigilance', title: `Questions au client à envoyer avant le ${formatDay(a.questionsDueOn)}`, detail: 'Passé ce délai, les points ouverts deviennent des hypothèses.', tab: 'analyse' });
+  const level: HealthLevel = alerts.some((x) => x.level === 'risque') ? 'risque' : alerts.length ? 'vigilance' : 'maitrisee';
+  return { ...base, level, margin: work.length ? p.margin : null, finish: work.length ? p.finish : null, alerts: alerts.sort((x, y) => +(y.level === 'risque') - +(x.level === 'risque')), summary: level === 'maitrisee' ? (work.length && p.margin !== null ? `Fin prévue le ${formatDay(p.finish)}, ${plural(p.margin, 'jour ouvré', 'jours ouvrés')} de marge` : 'Aucune alerte') : alerts[0]!.title };
+}
+export async function pendingApprovals(db: Db, affairIds: string[]): Promise<Map<string, { id: string; label: string; openedAt: string | null }[]>> {
+  const rows = affairIds.length ? await db.q<any>(`select a.affair_id, a.id, s.label, s.opened_at from approvals a join approval_steps s on s.approval_id = a.id where a.affair_id = any($1::text[]) and a.status = 'en_cours' and s.status = 'a_decider'`, [affairIds]) : [];
+  return Map.groupBy(rows, (r) => r.affairId as string);
+}
+export const peopleNames = async (db: Db): Promise<Map<string, string>> => new Map((await db.q<any>(`select id, first_name || ' ' || last_name as name from users`)).map((u) => [u.id, u.name]));

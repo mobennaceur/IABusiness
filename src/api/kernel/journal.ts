@@ -45,3 +45,13 @@ export async function verifyJournal(db: Db): Promise<{ entries: number; valid: b
     }
   }
 }
+
+/** Recompose la chaîne après un déplacement de dates. Réservé au chargement du jeu de démonstration, avant toute utilisation. */
+export async function reseal(db: Db): Promise<void> {
+  const rows = await db.q<any>(`select * from audit_log order by at, seq`);
+  await db.exec(`truncate audit_log restart identity`);
+  let prev: string | null = null;
+  const out: any[] = [];
+  for (const { seq: _seq, hash: _hash, prevHash: _prev, ...r } of rows) { const hash: string = await seal(prev, r as JournalEntry, r.actorId, r.at); out.push({ ...r, prevHash: prev, hash }); prev = hash; }
+  for (let i = 0; i < out.length; i += 200) await db.insert('audit_log', out.slice(i, i + 200));
+}

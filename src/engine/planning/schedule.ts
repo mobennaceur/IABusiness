@@ -47,12 +47,12 @@ export function schedule(items: PlanItem[], edges: Edge[], start: Day, end: Day)
   const succs = Map.groupBy(edges.filter((e) => by.has(e.taskId) && by.has(e.dependsOnId)), (e) => e.dependsOnId);
   const ls = new Map<string, number>();
   for (const id of [...order].reverse()) ls.set(id, Math.min(f.length, ...(succs.get(id) ?? []).map((e) => ls.get(e.taskId)!)) - dur(id));
-  // Marge répartie : les tâches démarrent dès que possible, le jeu restant est gardé avant la remise.
+  // Une tâche qui a du jeu est placée au milieu de sa plage : ni urgente sans raison, ni repoussée au dernier jour. Une même part de jeu pour toutes conserve l'ordre des dépendances.
   const spread = f.length < window ? (window - f.length) / Math.max(1, f.length) : 0, tasks = new Map<string, Planned>();
   for (const id of order) {
-    const d = dur(id), s0 = f.es.get(id)! * (1 + Math.min(spread, 0.6)), slack = ls.get(id)! - f.es.get(id)!;
-    const s = Math.min(Math.round(s0), Math.max(0, horizon - d)), e = Math.max(s, s + d - 1);
-    tasks.set(id, { start: addBusinessDays(start, s), end: addBusinessDays(start, d === 0 ? Math.max(0, s - 1) : e), slack, critical: slack <= 0 });
+    const d = dur(id), slack = ls.get(id)! - f.es.get(id)!, s0 = (f.es.get(id)! + slack / 2) * (1 + Math.min(spread, 0.6));
+    const s = Math.min(Math.floor(s0 + 1e-9), Math.max(0, horizon - d)), at = d === 0 ? Math.max(0, s - 1) : s;
+    tasks.set(id, { start: addBusinessDays(start, at), end: addBusinessDays(start, d === 0 ? at : s + d - 1), slack, critical: slack <= 0 });
   }
   return { tasks, length: f.length, window, ratio, feasible: f.length <= window };
 }
@@ -77,7 +77,9 @@ export function project(tasks: LiveTask[], edges: Edge[], now: Day, due: Day | n
   for (const id of order) {
     const t = by.get(id)!;
     if (done(id)) { const d = t.dueOn ?? today; projected.set(id, { start: t.startOn ?? d, end: d < today ? d : today }); continue; }
-    const after = (preds.get(id) ?? []).filter((e) => !done(e.dependsOnId)).map((e) => projected.get(e.dependsOnId)?.end).filter(Boolean) as Day[];
+    const before = preds.get(id) ?? [], after = before.filter((e) => !done(e.dependsOnId)).map((e) => projected.get(e.dependsOnId)?.end).filter(Boolean) as Day[];
+    // Un jalon planifié le jour où s'achève le travail qui le précède ne coûte pas de jour supplémentaire.
+    if (t.kind === 'jalon' && t.dueOn && before.some((e) => by.get(e.dependsOnId)!.dueOn === t.dueOn)) { const day = maxDay(after.length ? after.reduce(maxDay) : today, today); projected.set(id, { start: day, end: day }); continue; }
     const free = after.length ? addBusinessDays(after.reduce(maxDay), 1) : today, planned = t.status === 'a_faire' && t.startOn ? maxDay(free, t.startOn) : free, start = maxDay(planned, today);
     projected.set(id, { start, end: addBusinessDays(start, remaining(t) - 1) });
   }
@@ -88,7 +90,7 @@ export function project(tasks: LiveTask[], edges: Edge[], now: Day, due: Day | n
     if (critical.has(id)) continue;
     critical.add(id);
     const s = projected.get(id)!.start;
-    for (const e of preds.get(id) ?? []) if (!done(e.dependsOnId) && addBusinessDays(projected.get(e.dependsOnId)!.end, 1) >= s) stack.push(e.dependsOnId);
+    for (const e of preds.get(id) ?? []) if (!done(e.dependsOnId) && (addBusinessDays(projected.get(e.dependsOnId)!.end, 1) >= s || projected.get(e.dependsOnId)!.end >= s)) stack.push(e.dependsOnId);
   }
   const late = open.filter((i) => { const t = by.get(i)!; return t.dueOn !== null && t.dueOn < now && t.status !== 'a_valider'; });
   const blocking = open.filter((i) => (late.includes(i) || by.get(i)!.status === 'bloquee') && (succs.get(i) ?? []).some((e) => !done(e.taskId)));

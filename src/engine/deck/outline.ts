@@ -1,7 +1,7 @@
 /** Construit le plan du deck à partir des contributions validées, du dossier et du chiffrage approuvé. La structure suit le contenu disponible et le poids des critères. */
 import { SECTIONS, type Section, type ServiceType } from '@shared/domain.ts';
 import { findDates, formatDay, type Day } from '@shared/dates.ts';
-import { euros, num, plural } from '@shared/format.ts';
+import { euros, num, plural, withArticle } from '@shared/format.ts';
 import type { PlanFinding } from '../planning/packages.ts';
 import { containment, normalize, sentences, stems, truncate } from '../text.ts';
 import type { SlideContent, SlideDraft } from './model.ts';
@@ -15,7 +15,7 @@ export interface OutlineInput {
 }
 
 /* ---------- Texte structuré vers contenu de diapositive ---------- */
-type Node = { t: 'h'; text: string } | { t: 'li' | 'ol'; text: string } | { t: 'p'; text: string } | { t: 'table'; rows: string[][] };
+type Node = { t: 'h'; text: string } | { t: 'li'; text: string } | { t: 'ol'; text: string } | { t: 'p'; text: string } | { t: 'table'; rows: string[][] };
 export function parseMarkdown(md: string): Node[] {
   const out: Node[] = [];
   let para: string[] = [];
@@ -80,7 +80,7 @@ const TITLES: Partial<Record<Section, string>> = { risques: 'Risques et mesures'
 export function buildOutline(i: OutlineInput): SlideDraft[] {
   const slides: SlideDraft[] = [], add = (section: Section | null, title: string, content: SlideContent, sources: SlideDraft['sources'] = []) => slides.push({ kind: content.kind, section, title: truncate(title, 70), content, sources });
   const src = (c: Contribution) => [{ type: 'livrable', id: c.id, label: `${c.taskCode} ${c.title}` }], by = (s: Section) => i.contributions.filter((c) => c.section === s && c.content.trim().length > 40);
-  add(null, i.affairName, { kind: 'couverture', subtitle: `Proposition pour ${i.clientName}`, reference: i.reference ? `Consultation ${i.reference}` : undefined, date: i.dueDay ? formatDay(i.dueDay, 'long').replace(/^\S+ /, '') : undefined });
+  add(null, i.affairName, { kind: 'couverture', subtitle: `Proposition pour ${withArticle(i.clientName)}`, reference: i.reference ? `Consultation ${i.reference}` : undefined, date: i.dueDay ? formatDay(i.dueDay, 'long').replace(/^\S+ /, '') : undefined });
   add(null, 'Sommaire', { kind: 'sommaire' });
   for (const c of by('synthese')) for (const s of toSlides(c, i)) add('synthese', s.title === c.title ? 'Synthèse' : s.title, s.content, src(c));
 

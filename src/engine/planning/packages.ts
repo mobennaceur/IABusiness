@@ -4,10 +4,10 @@
  */
 import type { Category, ConsultationType, Obligation, Phase, Priority, Section, ServiceType } from '@shared/domain.ts';
 import { formatDay } from '@shared/dates.ts';
-import { lcFirst, listFr, num, round } from '@shared/format.ts';
+import { lcFirst, listFr, num, round, withArticle } from '@shared/format.ts';
 import { normalize, truncate } from '../text.ts';
 import type { Topic } from '../analysis/lexicon.ts';
-import { certificationsIn, systemsIn, technologiesIn, UNIT_LABEL } from '../analysis/rules.ts';
+import { certificationsIn, systemsIn, technologiesIn, traineesOf, UNIT_LABEL } from '../analysis/rules.ts';
 import type { FindingValue } from '../analysis/types.ts';
 
 export interface PlanFinding { id: string; code: string; category: Category; obligation: Obligation; priority: Priority; title: string; statement: string; topics: Topic[]; value: FindingValue | null; weight: number | null }
@@ -45,20 +45,20 @@ interface Package {
   after?: string[];
   base?: number;
 }
-const BUILD: ServiceType[] = ['forfait', 'hybride'], RUN: ServiceType[] = ['mco', 'hybride'], people = (n: number | null) => (n ? `${num(n)} utilisateurs` : 'utilisateurs');
+const BUILD: ServiceType[] = ['forfait', 'hybride'], RUN: ServiceType[] = ['mco', 'hybride'];
 
 export const PACKAGES: Package[] = [
   {
     key: 'clarification', phase: 'cadrage', family: 'Questions au client', activity: null, covers: (d) => d.cat('contradiction', 'ambiguite', 'manquant'),
-    title: (_d, f) => { const c = f.filter((x) => x.category === 'contradiction').length; return c ? `Lever ${c > 1 ? `les ${c} contradictions` : 'la contradiction'} du dossier et poser les questions au client` : `Poser au client les ${f.length} questions ouvertes par le dossier`; },
-    work: (d, f) => `Trier les ${f.length} points relevés, rédiger les questions à transmettre${d.date('questions') ? ` avant le ${formatDay(d.date('questions'), 'long')}` : ''} et fixer l’hypothèse de travail à retenir si le client ne répond pas.`,
+    title: (_d, f) => { const c = f.filter((x) => x.category === 'contradiction').length; return c ? `Lever ${c > 1 ? `les ${c} contradictions` : 'la contradiction'} du dossier et poser les questions au client` : f.length > 1 ? `Poser au client les ${f.length} questions ouvertes par le dossier` : 'Poser au client la question ouverte par le dossier'; },
+    work: (d, f) => `${f.length > 1 ? `Trier les ${f.length} points relevés` : 'Reprendre le point relevé'}, rédiger les questions à transmettre${d.date('questions') ? ` avant le ${formatDay(d.date('questions'), 'long')}` : ''} et fixer l’hypothèse de travail à retenir si le client ne répond pas.`,
     outputs: [['Questions au client et hypothèses retenues', 'hypotheses']],
     accept: (d, f) => [...f.filter((x) => x.category === 'contradiction').slice(0, 3).map((x) => `Position arrêtée sur : ${x.title}`), 'Chaque question porte l’hypothèse appliquée en l’absence de réponse', d.date('questions') ? `Questions transmises avant le ${formatDay(d.date('questions'))}` : false], base: 0.5,
   },
   {
     key: 'comprehension', phase: 'cadrage', family: 'Compréhension du besoin', activity: 'amoa', for: ['forfait', 'hybride', 'mco'], covers: (d) => d.cat('objectif', 'contexte'),
-    title: (d) => `Reformuler les enjeux de ${d.input.clientName} et les résultats attendus`,
-    work: (d) => `Expliquer la situation de départ, ce qu’elle coûte à ${d.input.clientName} et les résultats visés, avec les chiffres du dossier. Ce texte ouvre la proposition et sert de référence aux autres contributeurs.`,
+    title: (d) => `Reformuler les enjeux ${withArticle(d.input.clientName, 'de')} et les résultats attendus`,
+    work: (d) => `Expliquer la situation de départ, ce qu’elle coûte ${withArticle(d.input.clientName, 'a')} et les résultats visés, avec les chiffres du dossier. Ce texte ouvre la proposition et sert de référence aux autres contributeurs.`,
     outputs: [['Compréhension du contexte et des enjeux', 'contexte'], ['Objectifs et indicateurs de résultat', 'enjeux']],
     accept: (_d, f) => ['Les chiffres du dossier sont repris et sourcés', ...f.filter((x) => x.category === 'objectif').slice(0, 2).map((x) => `Objectif traité : ${truncate(x.title, 80)}`), 'Aucune affirmation sur le client sans source dans le dossier'], after: ['clarification'], base: 1,
   },
@@ -126,7 +126,7 @@ export const PACKAGES: Package[] = [
   },
   {
     key: 'changement', phase: 'production', family: 'Accompagnement', activity: 'amoa', for: BUILD, covers: (d) => d.topic('changement').filter((f) => f.category !== 'livrable').concat(d.cat('planning').filter((f) => f.topics.includes('deploiement') && f.value?.kind !== 'date')),
-    title: (d) => { const n = d.volume('utilisateurs'), s = d.volume('sites'); return `Organiser le déploiement et la formation de ${people(n)}${s && s > 1 ? ` sur ${s} sites` : ''}`; },
+    title: (d) => { const n = traineesOf(d.all), s = d.volume('sites'); return `Organiser le déploiement et la formation ${n ? `de ${n.label}` : 'des utilisateurs'}${s && s > 1 ? ` sur ${s} sites` : ''}`; },
     work: (d) => `Construire le plan de déploiement${/pilote/.test(d.text) ? ', du pilote à la généralisation' : ''} et le dispositif de formation : populations, formats, présence sur site, supports.`,
     outputs: [['Plan de déploiement et d’accompagnement', 'transition']], accept: (d) => [/pilote/.test(d.text) && 'Les critères de sortie du pilote sont définis', 'Le nombre de sessions et de formateurs est calculé', 'Le calendrier tient compte de l’activité des sites'], after: ['applicatif', 'mobile'], base: 1,
   },
@@ -212,7 +212,7 @@ export const PACKAGES: Package[] = [
     outputs: [['Contrôle de recevabilité', null]], accept: (_d, f) => f.filter((x) => x.category === 'eliminatoire').slice(0, 5).map((x) => truncate(x.title, 90)), base: 0.5,
   },
   {
-    key: 'regie-profil', phase: 'cadrage', family: 'Qualification du besoin', activity: null, for: ['regie'], covers: (d) => d.cat('competence', 'budget', 'contexte'), title: (d) => `Qualifier le besoin de ${d.input.clientName} et les critères de choix`, work: () => 'Échanger avec le demandeur sur le contexte, les priorités entre compétences, les conditions de travail et le processus de sélection.',
+    key: 'regie-profil', phase: 'cadrage', family: 'Qualification du besoin', activity: null, for: ['regie'], covers: (d) => d.cat('competence', 'budget', 'contexte'), title: (d) => `Qualifier le besoin ${withArticle(d.input.clientName, 'de')} et les critères de choix`, work: () => 'Échanger avec le demandeur sur le contexte, les priorités entre compétences, les conditions de travail et le processus de sélection.',
     outputs: [['Fiche de mission validée', 'contexte']], accept: () => ['Les compétences indispensables et souhaitées sont hiérarchisées', 'Le plafond tarifaire et la date de démarrage sont confirmés'], base: 0.5,
   },
   {
@@ -260,7 +260,7 @@ export function buildPlan(input: PlanInput): DraftTask[] {
   }
   if (crit.length || input.serviceType !== 'regie') tasks.push({
     key: 'argumentaire', kind: 'tache', phase: 'consolidation', family: 'Proposition de valeur', activity: null, title: crit.length ? `Construire l’argumentaire sur les ${crit.length} critères notés` : 'Construire la synthèse exécutive et la proposition de valeur',
-    description: crit.length ? `Pour chaque critère, formuler l’argument, sa preuve et la page où il se trouve. Doser l’effort selon la pondération : ${listFr(crit.map((c) => `${lcFirst(c.title)} ${c.weight} %`))}.` : `Formuler ce qui distingue l’offre pour ${input.clientName}, avec des preuves tirées des contributions.`,
+    description: crit.length ? `Pour chaque critère, formuler l’argument, sa preuve et la page où il se trouve. Doser l’effort selon la pondération : ${listFr(crit.map((c) => `${lcFirst(c.title)} ${c.weight} %`))}.` : `Formuler ce qui distingue l’offre pour ${withArticle(input.clientName)}, avec des preuves tirées des contributions.`,
     rationale: crit.length ? `Répond aux critères ${crit.map((c) => c.code).join(', ')}.` : 'Assemble les contributions validées.', findingIds: crit.map((c) => c.id), deliverables: [{ title: 'Synthèse exécutive', section: 'synthese' }],
     acceptance: [...crit.slice(0, 5).map((c) => `Critère « ${c.title} » (${c.weight} %) : argument et preuve`), 'Aucun argument applicable tel quel à un autre client'], after: solution.concat('references'), effort: 1.5, priority: 'P1',
   });
@@ -274,12 +274,13 @@ export function buildPlan(input: PlanInput): DraftTask[] {
     }, gate('validation', 'validation', 'Validation du chiffrage', 'Circuit de validation selon le montant, la marge et le niveau de risque.', ['chiffrage']));
   }
   tasks.push({
-    key: 'deck', kind: 'tache', phase: 'remise', family: 'Proposition', activity: null, title: `Composer et relire la proposition pour ${input.clientName}`, description: 'Assembler les contenus validés dans le modèle retenu, relire l’ensemble et contrôler la cohérence avec le chiffrage approuvé.', rationale: 'Assemble les contributions validées et le prix approuvé.', findingIds: [], deliverables: [],
+    key: 'deck', kind: 'tache', phase: 'remise', family: 'Proposition', activity: null, title: `Composer et relire la proposition pour ${withArticle(input.clientName)}`, description: 'Assembler les contenus validés dans le modèle retenu, relire l’ensemble et contrôler la cohérence avec le chiffrage approuvé.', rationale: 'Assemble les contributions validées et le prix approuvé.', findingIds: [], deliverables: [],
     acceptance: ['Aucun écart entre le prix de la proposition et le chiffrage approuvé', 'Relecture par une personne extérieure au dossier'], after: priced ? ['validation'] : ['audit'], effort: 1.5, priority: 'P1',
   }, gate('proposition', 'proposition', 'Validation de la proposition', 'Accord formel sur la version à remettre.', ['deck'], 'remise'), gate('remise', 'remise', 'Remise de l’offre', 'Dépôt sur le canal prévu, avant l’heure limite.', ['proposition'], 'remise'));
 
   const keys = new Set(tasks.map((t) => t.key));
   for (const t of tasks) t.after = [...new Set(t.after)].filter((k) => keys.has(k) && k !== t.key);
+  if (input.serviceType === 'regie') for (const t of tasks) if (t.effort !== null) t.effort = Math.min(t.effort, t.key === 'regie-sourcing' ? 1 : 0.5);
   return reduce(tasks);
 }
 /** Retire les dépendances déjà impliquées par une autre, pour un graphe lisible. */
@@ -299,4 +300,5 @@ function reduce(tasks: DraftTask[]): DraftTask[] {
   return tasks.map((t) => ({ ...t, after: t.after.filter((a) => !t.after.some((b) => b !== a && memo.get(b)!.has(a))) }));
 }
 /** Durée ouvrée d'une tâche de réponse : un contributeur y consacre environ 60 % de son temps. */
-export const durationOf = (t: { kind: string; effort: number | null }): number => (t.kind === 'jalon' ? 1 : Math.max(1, Math.ceil((t.effort ?? 1) / 0.6)));
+/** Durée en jours ouvrés d'un effort, à 60 % du temps. Une régie se répond en une à deux semaines : ses points de contrôle se tiennent le jour même. */
+export const durationOf = (t: { kind: string; effort: number | null; gate?: string | null }, service?: string): number => (t.kind === 'jalon' ? (service === 'regie' && t.gate !== 'remise' ? 0 : 1) : Math.max(1, Math.ceil((t.effort ?? 1) / 0.6 - 1e-9)));

@@ -71,8 +71,8 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
     const absent = t.findingIds.map((id) => required.find((f) => f.id === id)).filter((f): f is PlanFinding => !!f && !['eliminatoire', 'critere', 'planning', 'budget', 'livrable'].includes(f.category) && containment(stems(f.title), own) < 0.34 && containment(stems(f.title), corpusStems) < 0.6);
     if (absent.length) add('conformite', 'exigence_non_traitee', absent.length > 2 ? 'majeure' : 'mineure', D(d), absent.map((f) => `${f.code} ${f.title}`).slice(0, 5).join(' ; '), `${plural(absent.length, 'exigence rattachée', 'exigences rattachées')} à cette contribution ${absent.length > 1 ? 'ne sont pas abordées' : 'n’est pas abordée'} dans le texte.`, `Répondre explicitement à ${listFr(absent.slice(0, 5).map((f) => f.code))}, ou formuler une réserve.`, 'L’évaluateur cherche une réponse à chaque exigence ; un silence est noté comme une absence.');
   }
-  for (const c of a.findings.filter((f) => f.category === 'critere' && !/^prix|coût/i.test(f.title))) {
-    const key = stems(`${c.title} ${c.statement}`).filter((s) => s.length > 3), hit = written.filter((d) => containment(key, new Set(stems(`${d.title} ${d.content}`))) > 0.45);
+  for (const c of a.findings.filter((f) => f.category === 'critere' && !/^(prix|coût|montant|(valeur|qualité|note) technique)/i.test(f.title))) {
+    const key = stems(c.title).filter((s) => s.length > 3), hit = written.filter((d) => containment(key, new Set(stems(`${d.title} ${d.content}`))) > 0.3);
     if (written.length && !hit.length) add('conformite', 'critere_non_adresse', (c.weight ?? 0) >= 15 ? 'majeure' : 'mineure', { type: 'exigence', id: c.id, label: `${c.title}, ${c.weight} % de la note` }, null, `Le critère « ${c.title} » pèse ${c.weight} % et n’est traité explicitement dans aucune contribution.`, 'Ajouter un développement nommé d’après le critère, avec ses preuves.', 'Reprendre les mots du critère facilite la notation.');
   }
   for (const f of a.findings.filter((x) => x.category === 'contradiction' && !a.settled.has(x.id))) if (containment(stems(f.title), new Set(stems(written.filter((d) => d.section === 'hypotheses').map((d) => d.content).join(' ')))) < 0.5) add('conformite', 'reserve_absente', 'majeure', { type: 'exigence', id: f.id, label: `${f.code} ${f.title}` }, f.statement, 'Contradiction du dossier sans question posée, ni hypothèse écrite.', 'Poser la question au client, ou écrire l’hypothèse retenue dans les réserves.', 'Sans position écrite, le client pourra opposer la valeur la plus défavorable.');
@@ -122,9 +122,18 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
   if (framing.length) for (const o of a.findings.filter((f) => f.category === 'objectif')) if (containment(stems(o.title), framingStems) < 0.5) add('metier', 'objectif_non_traite', 'majeure', { type: 'exigence', id: o.id, label: `${o.code} ${o.title}` }, o.statement, 'Objectif du client non repris dans la compréhension ni dans la solution.', 'Relier un élément de la solution à cet objectif et préciser l’indicateur de résultat.', 'Le client évalue d’abord si son objectif a été compris.');
   const name = normalize(a.clientName), short = name.split(' ').filter((w) => w.length > 4).at(-1) ?? name;
   for (const d of written.filter((x) => ['synthese', 'contexte'].includes(x.section ?? ''))) if (!normalize(d.content).includes(short)) add('metier', 'client_absent', 'majeure', D(d), sentences(d.content)[0] ?? null, `Le texte ne cite jamais ${a.clientName}.`, `Nommer ${a.clientName} et décrire sa situation avec les chiffres du dossier.`, 'Un texte sans client identifié passe pour un texte générique.');
+  const cites = (s: string, values: Iterable<number>) => { const flat = normalize(s).replace(/(\d) (?=\d{3}\b)/g, '$1'); return [...values].some((x) => new RegExp(`\\b${String(x).replace('.', '[.,]')}\\b`).test(flat)); };
   const known = new Map<string, Set<number>>();
   for (const f of a.findings) for (const v of volumesIn(f.statement)) known.set(v.driver, (known.get(v.driver) ?? new Set()).add(v.value));
-  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const v of volumesIn(s)) { const k = known.get(v.driver); if (k && !k.has(v.value) && ['utilisateurs', 'applications', 'serveurs', 'sites', 'incidents_mois', 'environnements'].includes(v.driver) && [...k].some((x) => Math.abs(x - v.value) / x < 0.35)) add('metier', 'chiffre_errone', 'majeure', D(d), s, `« ${v.label} : ${num(v.value)} » ne correspond pas au dossier, qui indique ${listFr([...k].map((x) => num(x)))}.`, 'Corriger la valeur ou expliquer l’écart.', 'Un chiffre erroné sur le client lui-même décrédibilise l’analyse.'); }
+  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const v of volumesIn(s)) { const k = known.get(v.driver); if (k && !k.has(v.value) && !cites(s, k) && ['utilisateurs', 'applications', 'serveurs', 'sites', 'incidents_mois', 'environnements'].includes(v.driver) && [...k].some((x) => Math.abs(x - v.value) / x < 0.35)) add('metier', 'chiffre_errone', 'majeure', D(d), s, `« ${v.label} : ${num(v.value)} » ne correspond pas au dossier, qui indique ${listFr([...k].map((x) => num(x)))}.`, 'Corriger la valeur ou expliquer l’écart.', 'Un chiffre erroné sur le client lui-même décrédibilise l’analyse.'); }
+
+  // Autres quantités propres au client : « exploite 460 bornes » quand le dossier en compte 640.
+  const UNITS = /^(minutes?|heures?|jours?|mois|annees?|semaines?|euros?|pour|fois|points?|etapes?|lots?|iterations?|seances?|sessions?)$/, counts = new Map<string, Set<number>>();
+  for (const f of a.findings.filter((x) => ['contexte', 'objectif', 'fonctionnel', 'technique', 'volumetrie'].includes(x.category))) for (const m of normalize(f.statement).matchAll(/(?<![\d.,])(\d[\d ]*)\s+([a-z]{4,})/g)) if (!UNITS.test(m[2]!)) counts.set(m[2]!, (counts.get(m[2]!) ?? new Set()).add(+m[1]!.replace(/ /g, '')));
+  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const m of normalize(s).matchAll(/\b(?:exploite|gere|compte|regroupe|dispose de|comprend|emploie|loge|equipe|les|ses|leurs)\s+(\d[\d ]*)\s+([a-z]{4,})/g)) {
+    const k = counts.get(m[2]!), v = +m[1]!.replace(/ /g, '');
+    if (k?.size === 1 && !k.has(v) && !cites(s, k) && !out.some((x) => x.rule === 'chiffre_errone' && x.passage === s)) add('metier', 'chiffre_errone', 'majeure', D(d), s, `« ${num(v)} ${m[2]} » ne correspond pas au dossier, qui indique ${num([...k][0]!)}.`, 'Corriger la valeur ou expliquer l’écart.', 'Un chiffre erroné sur le client lui-même décrédibilise l’analyse.');
+  }
 
   // Rédaction ------------------------------------------------------------------------------
   const seen: { d: AuditDeliverable; s: string; st: string[] }[] = [], anchors = [short, ...systemsIn(dossier).map(normalize), ...technologiesIn(dossier).map(normalize)], reqStems = new Set(stems(required.map((f) => f.title).join(' ')));
@@ -134,11 +143,11 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
     for (const para of paragraphs) {
       const list = sentences(para);
       for (const [i, s] of list.entries()) {
-        const h = HOLLOW.find(([re]) => re.test(s));
+        const hits = HOLLOW.filter(([re]) => re.test(s)), h = hits[0];
         if (h && hollow < 6) {
           hollow++;
-          const cleaned = s.replace(new RegExp(h[0].source, 'gi'), '').replace(/\s+([,.])/g, '$1').replace(/^[\s,]+/, '').replace(/\s{2,}/g, ' ').trim(), keep = cleaned.length > 45 && cleaned !== s;
-          add('redaction', 'formule_creuse', 'mineure', D(d), s, `${h[1]} : « ${s.match(h[0])![0].trim().replace(/,$/, '')} ».`, `${keep ? `Réécrire : « ${cleaned[0]!.toUpperCase()}${cleaned.slice(1)} » ` : 'Supprimer la phrase, ou la remplacer par un fait. '}${h[2]}`, 'Ces mots n’apportent aucune information et signalent un texte standard.');
+          const cleaned = hits.reduce((t, [re]) => t.replace(new RegExp(re.source, 'gi'), ''), s).replace(/\s+([,.])/g, '$1').replace(/^[\s,]+/, '').replace(/\s{2,}/g, ' ').trim(), keep = hits.length === 1 && cleaned.length > 45 && cleaned !== s, quoted = hits.map(([re]) => `« ${s.match(re)![0].trim().replace(/,$/, '')} »`);
+          add('redaction', 'formule_creuse', hits.length > 1 ? 'majeure' : 'mineure', D(d), s, `${hits.length > 1 ? `${hits.length} formules creuses dans la même phrase` : h[1]} : ${listFr(quoted)}.`, `${keep ? `Réécrire : « ${cleaned[0]!.toUpperCase()}${cleaned.slice(1)} » ` : 'Supprimer la phrase, ou la remplacer par un fait. '}${h[2]}`, 'Ces mots n’apportent aucune information et signalent un texte standard.');
         } else if (PROMISE.test(s) && !PROOF.test(s.replace(/100 ?%/, '')) && !PROOF.test(list[i + 1] ?? '')) add('redaction', 'promesse_sans_preuve', 'majeure', D(d), s, `Promesse sans mécanisme ni mesure : « ${s.match(PROMISE)![0]} ».`, 'Indiquer comment l’engagement est tenu et comment il est mesuré, ou retirer la promesse.', 'Une promesse absolue non étayée devient un engagement contractuel.');
         const st = stems(s);
         if (st.length > 7) { const twin = seen.find((x) => x.d.id !== d.id && jaccard(x.st, st) > 0.8); if (twin) add('redaction', 'repetition', 'mineure', D(d), s, `Phrase déjà présente dans « ${twin.d.title} ».`, 'La conserver à un seul endroit et renvoyer vers elle.', 'Les répétitions diluent les arguments et consomment des pages.'); else seen.push({ d, s, st }); }
@@ -152,13 +161,13 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
   return out.sort((x, y) => order[x.severity] - order[y.severity] || AUDIT_AXES[y.axis].weight - AUDIT_AXES[x.axis].weight);
 }
 
-/** Chaque anomalie ouverte réduit le score de son axe : 30 % pour une bloquante, 10 % pour une majeure, 3 % pour une mineure. */
+/** Chaque anomalie ouverte réduit le score de son axe : 40 % pour une bloquante, 13 % pour une majeure, 3,5 % pour une mineure. */
 export function scoreAudit(open: { axis: AuditAxis; severity: Severity }[]): { score: number; axes: Record<AuditAxis, number> } {
   const axes = {} as Record<AuditAxis, number>;
   let score = 0;
   for (const k of Object.keys(AUDIT_AXES) as AuditAxis[]) {
     const f = open.filter((x) => x.axis === k), count = (s: Severity) => f.filter((x) => x.severity === s).length;
-    axes[k] = Math.round(100 * 0.7 ** count('bloquante') * 0.9 ** count('majeure') * 0.97 ** count('mineure'));
+    axes[k] = Math.round(100 * 0.6 ** count('bloquante') * 0.87 ** count('majeure') * 0.965 ** count('mineure'));
     score += (axes[k] * AUDIT_AXES[k].weight) / 100;
   }
   return { score: Math.round(score), axes };

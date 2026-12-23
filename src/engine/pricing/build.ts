@@ -6,7 +6,7 @@
 import { FACTORS, type Confidence, type FactorKey, type LineNature, type Seniority, type WorkFamily } from '@shared/domain.ts';
 import { diffDays } from '@shared/dates.ts';
 import { lcFirst, listFr, num, plural, round } from '@shared/format.ts';
-import { certificationsIn, systemsIn, technologiesIn } from '../analysis/rules.ts';
+import { certificationsIn, systemsIn, technologiesIn, traineesOf } from '../analysis/rules.ts';
 import type { PlanFinding } from '../planning/packages.ts';
 import { normalize, truncate } from '../text.ts';
 
@@ -30,7 +30,7 @@ const vol = (f: PlanFinding[], driver: string) => { const x = f.find((y) => y.ca
 const isReq = (f: PlanFinding) => !['contexte', 'objectif', 'critere', 'ambiguite', 'contradiction', 'manquant', 'risque', 'volumetrie', 'budget', 'eliminatoire'].includes(f.category);
 export function complexityOf(f: PlanFinding): 'simple' | 'moyenne' | 'complexe' {
   const t = normalize(f.statement), clauses = (t.match(/,| et | puis /g) ?? []).length;
-  if (/(sans|hors) connexion|synchron|temps reel|parametrable|moteur|optimis|glisser|signature|regles de gestion|workflow|multi-/.test(t) || clauses >= 5) return 'complexe';
+  if (/(sans|hors) connexion|synchron|temps reel|parametrable|moteur|optimis|glisser|signature|regles de gestion|workflow|multi-|payer en ligne|paiement|prelevement|relancer? automatique|suivre [^.]* jusqu/.test(t) || clauses >= 5) return 'complexe';
   if (/\b(export|consulter|afficher|joindre|telecharger|imprimer|rechercher)\b/.test(t) && clauses < 4) return 'simple';
   return 'moyenne';
 }
@@ -62,11 +62,13 @@ export function buildFixedPrice(input: PricingInput): DraftEstimate {
       add(offline ? 'synchro_hors_ligne' : `${prefix}_complexe`, { phase: 'Réalisation', lot: L, title: f.title, description: truncate(f.statement, 260), findingIds: [f.id], dependsOn: [`Spécifications détaillées : ${name}`], confidence: offline ? 'basse' : 'moyenne', risks: offline ? ['Conflits de synchronisation entre plusieurs saisies sur le même équipement'] : [] }, 1, 'Fonction classée complexe.');
     }
     const simple = rest.filter((f) => complexityOf(f) === 'simple'), medium = rest.filter((f) => !simple.includes(f));
-    if (medium.length) add(`${prefix}_moyenne`, { phase: 'Réalisation', lot: L, title: `${title} : ${listFr(medium.slice(0, 3).map((f) => truncate(lcFirst(f.title), 46)))}`, description: `Développement et tests unitaires de : ${medium.map((f) => lcFirst(f.title)).join(' ; ')}.`, findingIds: medium.map((f) => f.id), dependsOn: [`Spécifications détaillées : ${name}`] }, medium.length, `${plural(medium.length, 'fonction')} de complexité moyenne.`);
-    if (simple.length) add(`${prefix}_simple`, { phase: 'Réalisation', lot: L, title: `${title} : ${listFr(simple.slice(0, 3).map((f) => truncate(lcFirst(f.title), 46)))}`, description: `Développement et tests unitaires de : ${simple.map((f) => lcFirst(f.title)).join(' ; ')}.`, findingIds: simple.map((f) => f.id), dependsOn: [`Spécifications détaillées : ${name}`], confidence: 'haute' }, simple.length, `${plural(simple.length, 'fonction')} simple(s).`);
+    if (medium.length) add(`${prefix}_moyenne`, { phase: 'Réalisation', lot: L, title: medium.length === 1 ? medium[0]!.title : `${title} : ${listFr(medium.slice(0, 3).map((f) => truncate(lcFirst(f.title), 46)))}`, description: `Développement et tests unitaires de : ${medium.map((f) => lcFirst(f.title)).join(' ; ')}.`, findingIds: medium.map((f) => f.id), dependsOn: [`Spécifications détaillées : ${name}`] }, medium.length, `${plural(medium.length, 'fonction')} de complexité moyenne.`);
+    if (simple.length) add(`${prefix}_simple`, { phase: 'Réalisation', lot: L, title: simple.length === 1 ? simple[0]!.title : `${title} : ${listFr(simple.slice(0, 3).map((f) => truncate(lcFirst(f.title), 46)))}`, description: `Développement et tests unitaires de : ${simple.map((f) => lcFirst(f.title)).join(' ; ')}.`, findingIds: simple.map((f) => f.id), dependsOn: [`Spécifications détaillées : ${name}`], confidence: 'haute' }, simple.length, `${plural(simple.length, 'fonction')} simple(s).`);
   };
   app('application mobile', mobile, 'mobile');
   app(/portail/.test(text) ? 'portail web' : 'application', web, 'fonction');
+  const access = req.filter((f) => /rgaa|accessibilite/.test(normalize(f.statement)) && f.obligation === 'obligatoire');
+  if (access.length && lines.length) add('accessibilite', { phase: 'Réalisation', lot: lines.at(-1)!.lot, title: `Accessibilité${/\baa\b/.test(text) ? ' au niveau AA du RGAA' : ' numérique'}`, description: 'Règles de conception, contrôle à chaque itération, audit de conformité et corrections avant l’ouverture.', findingIds: access.map((f) => f.id), deliverables: ['Déclaration d’accessibilité'] }, 1, 'Une application à rendre conforme.');
 
   const dash = data.filter((f) => f.topics[0] === 'data'), ia = req.filter((f) => f.topics.includes('ia') && f.obligation === 'obligatoire'), reports = vol(all, 'rapports'), takeover = req.filter((f) => /reprise de|reprise des donnees|remplacer l'infocentre/.test(normalize(f.statement)) && f.category !== 'sla' && !/reprise d'activite/.test(normalize(f.statement)));
   if (dash.length || ia.length || takeover.length) {
@@ -87,19 +89,19 @@ export function buildFixedPrice(input: PricingInput): DraftEstimate {
     add('environnement', { phase: 'Réalisation', lot: L, title: `Construction des environnements${env ? ` (${env.value})` : ''} en infrastructure as code`, description: 'Réseau, plateforme, stockage, supervision et chaînes de déploiement, décrits et rejoués par code.', findingIds: env ? [env.id] : [], dependsOn: ['Architecture de la solution'] }, env?.value ?? null, env ? `${env.title}, relevé dans le dossier.` : '', 'Nombre d’environnements absent du dossier');
     if (/\brto\b|\brpo\b|reprise d'activite/.test(text)) add('reprise_activite', { phase: 'Réalisation', lot: L, title: 'Reprise d’activité : réplication, bascule et exercice', description: 'Mise en place de la réplication, automatisation de la bascule, exercice de reprise chronométré avant mise en service.', findingIds: req.filter((f) => f.topics.includes('continuite')).map((f) => f.id), deliverables: ['Procès-verbal d’exercice de reprise'] }, 1, 'Un plan de reprise demandé.');
   }
-  const sec = req.filter((f) => f.category === 'securite' || f.category === 'reglementaire');
+  const sec = req.filter((f) => (f.category === 'securite' || f.category === 'reglementaire') && !access.includes(f));
   if (sec.length) {
     const L = lot('sécurité et conformité'), sso = sec.filter((f) => /authentification|annuaire|sso|multifacteur/.test(normalize(f.statement))), dpia = sec.filter((f) => /rgpd|analyse d'impact|donnees personnelles/.test(normalize(f.statement))), pen = sec.filter((f) => /intrusion|pentest/.test(normalize(f.statement))), rest = sec.filter((f) => ![...sso, ...dpia, ...pen].includes(f));
-    if (sso.length) add('identite', { phase: 'Réalisation', lot: L, title: `Raccordement à l’annuaire${/entra/.test(text) ? ' Entra ID' : ''} et authentification multifacteur`, description: truncate(sso.map((f) => f.statement).join(' '), 260), findingIds: sso.map((f) => f.id) }, 1, 'Un annuaire à raccorder.');
+    if (sso.length) add('identite', { phase: 'Réalisation', lot: L, title: /annuaire|entra|active directory|\bsso\b/.test(text) ? `Raccordement à l’annuaire${/entra/.test(text) ? ' Entra ID' : ''} et authentification multifacteur` : 'Authentification des utilisateurs', description: truncate(sso.map((f) => f.statement).join(' '), 260), findingIds: sso.map((f) => f.id) }, 1, 'Un dispositif d’authentification à mettre en place.');
     if (rest.length) add('mesure_securite', { phase: 'Réalisation', lot: L, title: `Mesures de sécurité : ${listFr(rest.slice(0, 2).map((f) => truncate(lcFirst(f.title), 60)))}`, description: `Mise en œuvre et preuve de conformité pour : ${rest.map((f) => lcFirst(f.title)).join(' ; ')}.`, findingIds: rest.map((f) => f.id) }, rest.length, `${plural(rest.length, 'mesure')} demandée(s).`);
     if (dpia.length) add('analyse_impact', { phase: 'Conception', lot: L, title: 'Analyse d’impact sur la protection des données', description: 'Description des traitements, évaluation des risques pour les personnes, mesures et avis du délégué à la protection des données du client.', findingIds: dpia.map((f) => f.id), deliverables: ['Analyse d’impact'] }, 1, 'Un traitement à analyser.');
     if (pen.length) add('test_intrusion', { phase: 'Intégration et recette', lot: L, title: 'Préparation du test d’intrusion et correction des vulnérabilités', description: 'Cadrage avec l’organisme indépendant, assistance pendant les tests, corrections et contre-visite.', findingIds: pen.map((f) => f.id), assumptions: ['La prestation de l’organisme indépendant est un achat distinct, non compris dans cette ligne.'] }, 1, 'Un test exigé avant la mise en production.');
   }
-  const users = vol(all, 'utilisateurs'), sites = vol(all, 'sites'), change = req.filter((f) => f.topics.includes('changement') || f.topics.includes('deploiement'));
+  const users = traineesOf(all), sites = vol(all, 'sites'), change = req.filter((f) => f.topics.includes('changement') || f.topics.includes('deploiement'));
   if (change.length) {
     const L = lot('déploiement et accompagnement');
     if (sites || /site|agence/.test(text)) add('deploiement_site', { phase: 'Déploiement', lot: L, title: `Déploiement par site${/pilote/.test(text) ? ', du pilote à la généralisation' : ''}`, description: 'Préparation du site, bascule, présence auprès des équipes et bilan avant le site suivant.', findingIds: change.map((f) => f.id), risks: ['Disponibilité des équipes pendant l’exploitation'] }, sites?.value ?? null, sites ? `${sites.title}, relevé dans le dossier.` : '', 'Nombre de sites absent du dossier');
-    if (change.some((f) => f.topics.includes('changement'))) add('formation', { phase: 'Déploiement', lot: L, title: `Formation de ${users ? num(users.value) : 'l’ensemble des'} utilisateurs`, description: 'Conception des supports, animation des sessions par groupes de douze et évaluation à chaud.', findingIds: change.filter((f) => f.topics.includes('changement')).map((f) => f.id), deliverables: ['Supports de formation'], assumptions: ['Douze participants par session, une demi-journée par session.'] }, users ? Math.ceil(users.value / 12) : null, users ? `${num(users.value)} utilisateurs, soit ${Math.ceil(users.value / 12)} sessions.` : '', 'Nombre d’utilisateurs à former absent du dossier');
+    if (change.some((f) => f.topics.includes('changement'))) add('formation', { phase: 'Déploiement', lot: L, title: `Formation ${users ? `de ${users.label}` : 'des utilisateurs'}`, description: 'Conception des supports, animation des sessions par groupes de douze et évaluation à chaud.', findingIds: change.filter((f) => f.topics.includes('changement')).map((f) => f.id), deliverables: ['Supports de formation'], assumptions: ['Douze participants par session, une demi-journée par session.'] }, users ? Math.ceil(users.value / 12) : null, users ? `${users.label.replace(/^./, (c) => c.toUpperCase())}, soit ${plural(Math.ceil(users.value / 12), 'session')}.` : '', 'Nombre de personnes à former absent du dossier');
   }
   // Lignes proportionnelles : la base est la charge des lignes citées, le taux vient des abaques.
   const build = lines.filter((l) => l.phase === 'Réalisation'), sum = (ls: DraftLine[], k: 'low' | 'likely' | 'high') => ls.reduce((t, l) => t + l[k], 0);
@@ -116,6 +118,9 @@ export function buildFixedPrice(input: PricingInput): DraftEstimate {
     const s = input.services.find((x) => x.driver === 'incidents_mois'), i = vol(all, 'incidents_mois');
     if (s) lines.push({ phase: 'Service', lot: 'Service après mise en production', family: 'service', title: 'Support et traitement des incidents après mise en production', description: s.description, nature: 'recurrent', profileKey: s.profileKey, seniority: s.seniority, headcount: 1, driver: 'par incident et par mois', quantity: i?.value ?? null, low: round(s.low * (i?.value ?? 0), 2), likely: round(s.likely * (i?.value ?? 0), 2), high: round(s.high * (i?.value ?? 0), 2), assumptions: [`Service ${s.code} du catalogue : ${num(s.likely)} j par incident.`], risks: ['Pénalités de service'], deliverables: [], dependsOn: [], findingIds: req.filter((f) => f.category === 'sla').map((f) => f.id), confidence: 'basse', missing: i ? null : 'Volume d’incidents attendu absent du dossier' });
   }
+  // Contrôle de couverture : une exigence obligatoire qui n'alimente aucune ligne est signalée, jamais passée sous silence.
+  const priced = new Set(lines.flatMap((l) => l.findingIds)), forgotten = req.filter((f) => f.obligation === 'obligatoire' && ['fonctionnel', 'technique', 'securite', 'reglementaire', 'architecture'].includes(f.category) && !priced.has(f.id));
+  for (const f of forgotten.slice(0, 8)) warnings.push(`Exigence sans ligne de prix, à rattacher ou à chiffrer : ${lcFirst(f.title)}.`);
   const options: Assumption[] = wished.length ? [{ text: `Fonctions souhaitées, non comprises dans le prix et à proposer en option : ${listFr(wished.map((f) => lcFirst(f.title)))}.`, origin: 'regles', status: 'a_valider' }] : [];
   return { lines, factors: rateFactors(all, lines), params: [], assumptions: [...options, ...assumptionsFrom(all)], horizonMonths: 12, warnings };
 }
@@ -190,6 +195,8 @@ export function rateFactors(all: PlanFinding[], lines: DraftLine[]): FactorRatin
   return out;
 }
 /** Effet cumulé des facteurs retenus sur une famille de travaux, plafonné. */
+/** Une charge certaine (basse, probable et haute égales) n'est pas majorée : c'est un volume fixé, pas une estimation. */
+export const isFixed = (l: { lowDays: number; baseDays: number; highDays: number }): boolean => l.lowDays === l.baseDays && l.baseDays === l.highDays;
 export function factorEffect(family: string, factors: FactorRating[], scale: Record<number, number> = FACTOR_SCALE, cap = FACTOR_CAP): { pct: number; detail: { key: FactorKey; pct: number }[]; capped: boolean } {
   const detail = factors.filter((f) => f.applied && f.justification.trim().length > 9 && FACTORS[f.key].families.includes(family)).map((f) => ({ key: f.key, pct: scale[f.level] ?? 0 })).filter((d) => d.pct !== 0);
   const raw = detail.reduce((n, d) => n + d.pct, 0);
@@ -204,7 +211,9 @@ export interface Totals {
 /** Récapitulatif. Une ligne récurrente porte une charge mensuelle, multipliée par la durée. Le coût n'est donné que s'il est connu pour toutes les lignes. */
 export function totalize(lines: PricedLine[], months: number, adjustment?: { days: number; amount: number } | null): Totals {
   const mult = (l: PricedLine) => (l.nature === 'recurrent' ? months : 1), sell = (l: PricedLine) => l.days * (l.dailyRate ?? 0) * mult(l), sum = (f: (l: PricedLine) => number, ls = lines) => ls.reduce((n, l) => n + f(l), 0);
-  const incomplete = lines.filter((l) => l.missing || (l.days > 0 && l.dailyRate === null)).length, costed = lines.every((l) => l.days === 0 || l.dailyCost !== null), adj = adjustment?.amount ?? 0, total = sum(sell) + adj, cost = costed ? sum((l) => l.days * (l.dailyCost ?? 0) * mult(l)) : null;
+  const incomplete = lines.filter((l) => l.missing || (l.days > 0 && l.dailyRate === null)).length, costed = lines.every((l) => l.days === 0 || l.dailyCost !== null), adj = adjustment?.amount ?? 0, total = sum(sell) + adj, base = costed ? sum((l) => l.days * (l.dailyCost ?? 0) * mult(l)) : null, worked = sum((l) => l.days * mult(l));
+  // Une provision pour aléas correspond à des jours qui seront probablement travaillés : elle porte un coût, sans quoi la marge serait surestimée.
+  const cost = base === null ? null : base + (worked ? ((adjustment?.days ?? 0) * base) / worked : 0);
   const group = (key: (l: PricedLine) => string) => [...Map.groupBy(lines, key)].map(([label, ls]) => ({ label, days: round(sum((l) => l.days * mult(l), ls), 1), sell: Math.round(sum(sell, ls)) })).filter((g) => g.days > 0);
   const days = sum((l) => l.days * mult(l));
   return {

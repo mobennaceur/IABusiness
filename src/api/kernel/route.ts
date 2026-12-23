@@ -33,6 +33,8 @@ export interface Ctx<B = unknown, Q = unknown> {
   request: Request;
   params: Record<string, string>;
   body: B;
+  /** Champs réellement transmis : un PATCH n'applique pas les valeurs par défaut du schéma. */
+  sent: Set<string>;
   query: Q;
   affair: AffairRow;
   relation: Relation;
@@ -53,6 +55,8 @@ export interface Route {
   query?: z.ZodType;
   /** Corps multipart lu par le gestionnaire. */
   upload?: boolean;
+  /** Appel long à un service externe : le gestionnaire s'exécute hors transaction pour ne pas immobiliser la base. */
+  external?: boolean;
   returns?: string;
   handler(c: Ctx<any, any>): unknown | Promise<unknown>;
 }
@@ -74,6 +78,9 @@ function parse<T>(schema: z.ZodType<T> | undefined, value: unknown, what: string
   throw invalid(`${what} : ${first.champ ? `« ${first.champ} », ` : ''}${first.message}`, fieldErrors(r.error));
 }
 
+/** Ne garde que les champs transmis. */
+export const patchOf = (c: Ctx<any, any>): Record<string, any> => Object.fromEntries(Object.entries(c.body as object).filter(([k]) => c.sent.has(k)));
+
 export function mount(host: Host, routes: Route[]): Hono {
   const app = new Hono();
   for (const r of routes) {
@@ -88,10 +95,10 @@ export function mount(host: Host, routes: Route[]): Hono {
       const run = async (db: Db) => {
         const user = auth?.user as Principal;
         const ctx = {
-          host, db, user, requestId, request, params: c.req.param() as Record<string, string>, body, query, sessionId: auth?.sessionId ?? null,
+          host, db, user, requestId, request, params: c.req.param() as Record<string, string>, body, query, sent: new Set(raw && typeof raw === 'object' ? Object.keys(raw) : []), sessionId: auth?.sessionId ?? null,
           can: (p: Permission) => user?.permissions.has(p) ?? false,
-          need(p: Permission, message?: string) { if (!this.can(p)) throw forbidden(message); },
         } as unknown as Ctx;
+        ctx.need = (p, message) => { if (!ctx.can(p)) throw forbidden(message); };
         if (typeof r.access === 'object') {
           if ('affaire' in r.access) {
             const { affair, relation } = await loadAffair(db, user, ctx.params.affairId!);
@@ -105,7 +112,7 @@ export function mount(host: Host, routes: Route[]): Hono {
         }
         return r.handler(ctx);
       };
-      const out = r.method === 'GET' ? await run(host.db) : await host.db.tx(run);
+      const out = r.method === 'GET' || r.external ? await run(host.db) : await host.db.tx(run);
       if (r.method !== 'GET') host.kick();
       if (out instanceof Response) return out;
       if (out === undefined || out === null) return c.body(null, 204);

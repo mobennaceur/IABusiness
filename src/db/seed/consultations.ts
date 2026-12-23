@@ -198,3 +198,90 @@ export function concordance(d: { questions: Day; due: Day }): DemoDoc[] {
     ],
   }];
 }
+
+export function meridia(d: { questions: Day; due: Day; start: Day; live: Day }): DemoDoc[] {
+  return [{
+    fileName: 'HM_Extranet_locataires_CCTP.docx', name: 'Cahier des charges, extranet locataires', kind: 'cahier_charges', blocks: [
+      { t: 'title', text: 'Refonte de l’extranet locataires' }, { t: 'subtitle', text: 'Habitat Meridia. Consultation HM-EXT-27' },
+      h1('Contexte'),
+      p('Habitat Meridia gère 18 400 logements répartis dans 7 agences et loge 41 000 personnes. Son extranet date de 2014. 22 % des locataires l’utilisent et le centre de relation reçoit 5 200 appels par mois, dont la moitié porte sur une facture ou une panne déjà signalée.'),
+      p('Le projet vise à porter à 55 % la part des locataires connectés dans l’année qui suit l’ouverture et à réduire de 30 % le nombre d’appels.'),
+      ...H1('Exigences fonctionnelles'),
+      p('Le portail doit permettre au locataire de consulter ses avis d’échéance et de payer en ligne par carte ou prélèvement.'),
+      p('Le locataire doit pouvoir déclarer une panne, joindre des photos et suivre l’intervention jusqu’à sa clôture.'),
+      p('Le portail doit permettre le dépôt de l’attestation d’assurance et relancer automatiquement les locataires dont l’attestation expire.'),
+      p('Le portail devra permettre l’export des quittances au format PDF.'),
+      p('Les agences doivent disposer d’un espace d’administration pour publier une information par résidence.'),
+      p('Une version en langue simplifiée des principaux écrans serait appréciée.'),
+      h1('Exigences techniques'),
+      p('La solution doit échanger avec le CRM Salesforce pour les demandes et avec SAP S/4HANA pour les comptes locataires. Un environnement de test des deux systèmes est disponible.'),
+      p('La solution sera hébergée dans un cloud public dont les centres de données sont situés dans l’Union européenne. Trois environnements sont attendus : recette, préproduction et production.'),
+      p('Le portail doit respecter le référentiel général d’amélioration de l’accessibilité (RGAA) au niveau AA.'),
+      p('Le traitement des données personnelles des locataires doit respecter le RGPD. Une analyse d’impact est à réaliser par le prestataire.'),
+      p('L’authentification des locataires doit s’appuyer sur un mot de passe et un code à usage unique envoyé par SMS ou courriel.'),
+      ...H1('Service et déroulement'),
+      p('Le taux de disponibilité mensuel de la solution doit être d’au moins 99,5 %. Un incident bloquant doit être pris en charge en moins d’une heure et rétabli en moins de 8 heures.'),
+      p('Le prestataire assurera la garantie de la solution pendant 6 mois.'),
+      p(`Le projet démarre le ${L(d.start)}. L’ouverture du portail doit intervenir au plus tard le ${L(d.live)}.`),
+      p('La formation des 85 agents des agences fait partie de la prestation.'),
+      h2('Livrables attendus'), ...li('Dossier d’architecture technique.', 'Dossier de spécifications fonctionnelles.', 'Cahier de recette.', 'Supports de formation.'),
+      h1('Modalités de la consultation'),
+      p(`Les questions sont reçues jusqu’au ${L(d.questions)}. Les offres sont à remettre au plus tard le ${L(d.due)} à 12h00.`),
+      p('Les offres sont classées selon les critères suivants : valeur technique 55 %, prix 35 %, performance sociale et environnementale 10 %.'),
+    ],
+  }];
+}
+
+export function saone(d: { questions: Day; due: Day; start: Day; live: Day }): DemoDoc[] {
+  return [{
+    fileName: 'ESV_Supervision_bornes_CCTP.docx', name: 'Cahier des charges, supervision des bornes de recharge', kind: 'cahier_charges', blocks: [
+      { t: 'title', text: 'Supervision des bornes de recharge' }, { t: 'subtitle', text: 'Énergies de Saône-Vive. Consultation ESV-IRVE-06' },
+      h1('Contexte'),
+      p('Le syndicat Énergies de Saône-Vive regroupe 312 communes et exploite 640 bornes de recharge. Les pannes sont signalées par les usagers : une borne reste indisponible 41 heures en moyenne avant l’intervention.'),
+      p('Le projet vise à détecter une panne en moins de 10 minutes et à ramener la durée moyenne d’indisponibilité sous 12 heures.'),
+      ...H1('Exigences'),
+      p('La plateforme doit collecter l’état des 640 bornes toutes les 5 minutes, quel que soit le constructeur.'),
+      p('Les exploitants doivent être alertés en temps réel lorsqu’une borne tombe en panne.'),
+      p('Le portail doit présenter à chaque commune le taux de disponibilité et la consommation de ses bornes.'),
+      p('Le portail devra permettre l’export des données de consommation au format tableur.'),
+      p('Les données de disponibilité doivent être publiées en données ouvertes, sans donnée personnelle.'),
+      p('Le prestataire devra fournir des tableaux de bord sur la disponibilité, la consommation et les recettes.'),
+      p('La solution doit échanger avec l’outil ServiceNow du syndicat pour la création et le suivi des interventions.'),
+      p('Les échanges devront passer par la plateforme d’API du syndicat. Aucun accès direct aux bases de données ne sera accepté.'),
+      p('La solution sera hébergée dans un cloud public dont les centres de données sont situés dans l’Union européenne. L’hébergeur doit être certifié ISO 27001.'),
+      p('Trois environnements sont attendus : recette, préproduction et production.'),
+      p('Un test d’intrusion par un organisme indépendant est obligatoire avant la mise en production.'),
+      p('Le traitement des données personnelles des usagers doit respecter le RGPD.'),
+      ...H1('Service'),
+      p('Le taux de disponibilité mensuel de la solution doit être d’au moins 99,7 %. Un incident bloquant doit être rétabli en moins de 4 heures.'),
+      p('Les pénalités sont plafonnées à 10 % du montant annuel des prestations de service.'),
+      p('Le prestataire organise un comité de pilotage mensuel et désigne un interlocuteur unique.'),
+      p(`Le projet démarre le ${L(d.start)}. La mise en service doit intervenir au plus tard le ${L(d.live)}.`),
+      h1('Modalités de la consultation'),
+      p(`Les questions sont reçues jusqu’au ${L(d.questions)}. Les offres sont à remettre au plus tard le ${L(d.due)} à 17h00.`),
+      p('Le candidat doit fournir au moins deux références de supervision d’équipements connectés.'),
+      p('Les offres sont classées selon les critères suivants : valeur technique 60 %, prix 40 %.'),
+    ],
+  }];
+}
+
+export function portelune(d: { questions: Day; due: Day; start: Day }): DemoDoc[] {
+  return [{
+    fileName: 'PTL_Migration_SI_industriel.docx', name: 'Cahier des charges, migration du système industriel', kind: 'cahier_charges', blocks: [
+      { t: 'title', text: 'Migration du système d’information industriel' }, { t: 'subtitle', text: 'Ateliers Portelune. Consultation PTL-SI-11' },
+      h1('Contexte'),
+      p('Les Ateliers Portelune produisent des pièces de structure sur 3 sites et emploient 870 salariés. Le système de pilotage de la production fonctionne sur 46 serveurs installés en 2013, dont le support constructeur a pris fin.'),
+      ...H1('Exigences'),
+      p('Le prestataire doit migrer les 46 serveurs vers une plateforme de virtualisation Proxmox installée dans les locaux du client.'),
+      p('Aucun arrêt de production supérieur à 2 heures n’est accepté pendant la bascule.'),
+      p('Le plan de reprise d’activité doit garantir un délai de rétablissement (RTO) de 2 heures et une perte de données maximale (RPO) de 5 minutes.'),
+      p('Les bases de données Oracle doivent être montées en version avant la bascule.'),
+      p('Les flux entre l’atelier et la gestion de production doivent être cloisonnés.'),
+      p('La documentation d’exploitation est à reconstituer : l’existante est obsolète.'),
+      p('Le prestataire doit être certifié ISO 27001, sous peine de rejet de l’offre.'),
+      h1('Modalités'),
+      p(`Les questions sont reçues jusqu’au ${L(d.questions)}. Les offres sont à remettre au plus tard le ${L(d.due)} à 12h00. La prestation démarre le ${L(d.start)}.`),
+      p('Les offres sont classées selon les critères suivants : méthode de migration 50 %, prix 30 %, équipe 20 %.'),
+    ],
+  }];
+}

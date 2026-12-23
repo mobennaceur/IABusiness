@@ -50,7 +50,7 @@ export function slaValues(norm: string): FindingValue[] {
   if (rpo) add('rpo', 'sinistre', duration(norm.match(/(?:rpo\)?|perte de donnees)[^.]*?(\d+\s*(?:minutes?|heures?|h)\b)/)?.[1] ?? ''));
   if (!rto && !rpo) {
     if (/pris(e)? en (charge|compte)|\bgti\b/.test(norm) && !/a la charge/.test(norm)) add('prise_en_charge', scopeOf(norm), d);
-    else if (/retablissement|resolution|\bgtr\b/.test(norm)) add('retablissement', scopeOf(norm), d);
+    else if (/\bretabli(e|s|es|ssement)?\b|resolution|\bresolue?s?\b|\bgtr\b/.test(norm)) add('retablissement', scopeOf(norm), d);
   }
   return out;
 }
@@ -70,6 +70,17 @@ export function volumesIn(text: string): { driver: string; label: string; value:
     if (value > 0 && !out.some((o) => o.driver === hit[1])) out.push({ driver: hit[1], label: hit[2], value });
   }
   return out;
+}
+
+const PEOPLE = /(\d[\d ]*?)\s+(techniciens?|agents?|utilisateurs?|collaborateurs?|salaries?|employes?|personnes|conseillers?|operateurs?|gestionnaires?|enseignants?|soignants?|vendeurs?|chauffeurs?|conducteurs?|responsables?)\b/, PEOPLE_FR: Record<string, string> = { salaries: 'salariés', salarie: 'salarié', employes: 'employés', employe: 'employé', operateurs: 'opérateurs', operateur: 'opérateur' };
+/** Personnes à former : l'effectif cité par l'exigence d'accompagnement elle-même. La population servie par la solution n'est pas la population à former. */
+export function traineesOf(all: { id: string; statement: string; topics: string[]; obligation: string; value: FindingValue | null }[]): { value: number; label: string; id: string; statement: string } | null {
+  const change = all.filter((f) => f.topics.includes('changement') && f.obligation === 'obligatoire').map((f) => ({ f, n: normalize(f.statement) }));
+  for (const { f, n } of change) { const m = n.match(PEOPLE); if (m) { const value = toNumber(m[1]!); return { value, label: `${new Intl.NumberFormat('fr-FR').format(value)} ${PEOPLE_FR[m[2]!] ?? m[2]}`, id: f.id, statement: f.statement }; } }
+  const users = all.find((f) => f.value?.kind === 'volume' && f.value.driver === 'utilisateurs');
+  if (users?.value?.kind !== 'volume') return null;
+  const noun = normalize(users.statement).match(PEOPLE)?.[2]?.replace(/s$/, '');
+  return noun && change.some(({ n }) => n.includes(noun)) ? { value: users.value.value, label: `${new Intl.NumberFormat('fr-FR').format(users.value.value)} ${PEOPLE_FR[`${noun}s`] ?? `${noun}s`}`, id: users.id, statement: users.statement } : null;
 }
 
 const LEAD = /^(?:l['’]|le |la |les |un |une |des |ce |cette |ces |chaque |tout |toute |toutes |tous )/i;
@@ -110,13 +121,18 @@ export function headline(text: string): string {
   return capitalize(truncate((first.length > 18 ? first : s).replace(/[.;,:\s]+$/, ''), 96));
 }
 
+/** Une interdiction engage autant qu'une demande : « aucun accès direct ne sera accepté ». */
+const PROHIBITED = /\b(aucune?|nul|nulle)\b[^.]*\b(accepte|autorise|tolere|admis|permis)|\b(interdite?s?|proscrite?s?|exclue?s?)\b|\bne (peut|peuvent|pourra|pourront|pouvant) (pas|en aucun cas|quitter|etre)/;
 function classify(norm: string, hint: Category | null): Category {
+  if (/\breferences?\b[^.]*(de |d')/.test(norm) && /fournir|presenter|presentation|joindre/.test(norm)) return 'organisation';
   let best: Category = hint && hint !== 'contexte' && hint !== 'critere' && hint !== 'objectif' ? hint : 'fonctionnel', top = 0;
   for (const [cat, terms] of Object.entries(CATEGORY_TERMS) as [Category, [string, number][]][]) {
     let score = hint === cat ? 2.5 : 0;
     for (const [t, w] of terms) if (has(norm, [t]).length) score += w;
     if (score > top) { top = score; best = cat; }
   }
+  // Afficher un taux de disponibilité est une fonction ; s'y engager est un niveau de service.
+  if (best === 'sla' && !/\d/.test(norm) && /\b(portail|application|tableaux? de bord|ecran|presenter|afficher)\b/.test(norm)) return 'fonctionnel';
   return best;
 }
 
@@ -146,7 +162,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
       if (norm.length < 12) continue;
       const inList = p.kind === 'liste' && lead.section === p.section && lead.mandatory;
       const eliminatory = ELIMINATORY.test(norm), desired = DESIRED.test(norm) && !/\b(doit|doivent|devra|devront)\b/.test(norm) || /competences? appreciees?/.test(norm);
-      const mandatory = !desired && (MANDATORY.test(norm) || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
+      const mandatory = !desired && (MANDATORY.test(norm) || PROHIBITED.test(norm) || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
       if (p.kind !== 'liste') lead = { section: p.section, mandatory: /:$/.test(s) && (mandatory || /suivant/.test(norm)) };
 
       // Dates porteuses d'un rôle
@@ -177,7 +193,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
         const priority: Priority = desired ? 'P4' : category === 'sla' || category === 'reglementaire' ? 'P2' : 'P3';
         const value = slas[0] ?? plage;
         const title = p.kind === 'tableau' && slas.length ? truncate(s.split(' | ').map((c) => c.replace(/^(Indicateur|Priorité|Engagement) : /, '')).slice(0, 3).join(', '), 100) : headline(s);
-        add(p, s, { category, obligation: desired ? 'souhaite' : 'obligatoire', priority, title, statement: s, value, confidence: MANDATORY.test(norm) || desired ? 'haute' : 'moyenne' });
+        add(p, s, { category, obligation: desired ? 'souhaite' : 'obligatoire', priority, title, statement: s, value, confidence: MANDATORY.test(norm) || PROHIBITED.test(norm) || desired ? 'haute' : 'moyenne' });
         continue;
       }
       if (/(vise a|objectif (est|du)|ambition|afin de reduire|a pour but)/.test(norm) || (hint === 'objectif' && p.kind === 'liste')) add(p, s, { category: 'objectif', title: headline(s.replace(/^Le projet vise à\s+/i, '')), statement: s });
@@ -220,6 +236,8 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
     const d = list[0]!;
     push({ ...base(d.p, d.s), category: 'planning', nature: 'fait', obligation: 'obligatoire', title: `${ROLE[role]} : ${formatDay(d.day, 'long')}${d.time ? ` à ${d.time.replace(':', ' h ')}` : ''}`, statement: d.s, priority: role === 'remise' ? 'P1' : 'P2', topics: [], value: { kind: 'date', role: role as any, day: d.day, time: d.time }, confidence: 'haute' });
     if (role === 'remise') { hints.dueDay = d.day; hints.dueTime = d.time; } else if (role === 'questions') hints.questionsDay = d.day; else if (role === 'soutenance') hints.defenseDay = d.day;
+    // La phrase a déjà pu être relevée comme exigence de planning : la date qualifiée la remplace.
+    for (let i = findings.length - 2; i >= 0; i--) if (findings[i]!.category === 'planning' && findings[i]!.statement === d.s && findings[i]!.value?.kind !== 'date') findings.splice(i, 1);
     const other = list.find((x) => x.day !== d.day && x.p.versionId !== d.p.versionId);
     if (other) push({ ...base(other.p, other.s), category: 'contradiction', nature: 'a_confirmer', title: `${ROLE[role]} : deux dates différentes`, statement: `${d.p.document} indique le ${formatDay(d.day)} ; ${other.p.document} indique le ${formatDay(other.day)}.`, priority: 'P1', topics: [], confidence: 'haute', question: `Deux dates sont indiquées pour « ${ROLE[role]!.toLowerCase()} » : ${formatDay(d.day)} et ${formatDay(other.day)}. Laquelle fait foi ?` });
   }
