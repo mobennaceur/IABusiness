@@ -59,6 +59,7 @@ Unicité : (key).
 | `locked_until` | timestamptz |  |  |
 | `last_login_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
+| `must_change_password` | boolean | oui |  |
 
 Unicité : (email).
 
@@ -319,6 +320,7 @@ Unicité : (document_id, version).
 | `reviewed_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
 | `updated_at` | timestamptz | oui |  |
+| `superseded` | jsonb |  |  |
 
 Unicité : (affair_id, code).
 
@@ -633,6 +635,7 @@ Unicité : (code).
 | `updated_at` | timestamptz | oui |  |
 | `submitted_at` | timestamptz |  |  |
 | `approved_at` | timestamptz |  |  |
+| `dropped` | jsonb | oui |  |
 
 Unicité : (estimate_id, version).
 
@@ -671,6 +674,7 @@ Unicité : (estimate_id, version).
 | `missing` | text |  |  |
 | `origin` | text | oui |  |
 | `locked` | boolean | oui |  |
+| `source_key` | text |  |  |
 
 ## approval_policies
 

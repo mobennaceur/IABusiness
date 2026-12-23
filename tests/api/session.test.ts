@@ -25,7 +25,8 @@ it('répond de la même façon à un compte inconnu et à un mauvais mot de pass
 });
 it('verrouille le compte après cinq échecs, même avec le bon mot de passe ensuite', async () => {
   for (let i = 0; i < 5; i++) expect((await login(mail('Leclerc'), `faux-${i}`)).status).toBe(401);
-  expect((await login(mail('Leclerc'), GOOD)).status).toBe(429);
+  // La réponse ne dit pas que le compte est verrouillé : elle ne distingue pas non plus une adresse inconnue.
+  expect((await login(mail('Leclerc'), GOOD)).status).toBe(401);
   expect((await b.db.one<any>(`select count(*)::int as n from audit_log where action = 'verrouiller'`))!.n).toBe(1);
   await b.db.q(`update users set locked_until = now() - interval '1 second' where last_name = 'Leclerc'`);
   expect((await login(mail('Leclerc'), GOOD)).status).toBe(200);

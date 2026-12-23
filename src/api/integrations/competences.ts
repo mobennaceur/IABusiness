@@ -17,7 +17,7 @@ export interface Connection { baseUrl: string; authHeader: string; secret: strin
 async function call(c: Connection, path: string): Promise<unknown> {
   const url = `${c.baseUrl.replace(/\/$/, '')}${path}`;
   let r: Response;
-  try { r = await fetch(url, { headers: { accept: 'application/json', ...(c.secret ? { [c.authHeader]: c.authHeader.toLowerCase() === 'authorization' ? `Bearer ${c.secret}` : c.secret } : {}) }, signal: AbortSignal.timeout(15_000) }); } catch (e: any) { throw new AppError(502, 'integration', e?.name === 'TimeoutError' ? 'La plateforme ne répond pas (délai de 15 secondes dépassé).' : 'La plateforme est injoignable : adresse erronée, réseau fermé ou origine non autorisée.'); }
+  try { r = await fetch(url, { headers: { accept: 'application/json', ...(c.secret ? { [c.authHeader]: c.authHeader.toLowerCase() === 'authorization' ? `Bearer ${c.secret}` : c.secret } : {}) }, redirect: 'error', signal: AbortSignal.timeout(15_000) }); } catch (e: any) { throw new AppError(502, 'integration', e?.name === 'TimeoutError' ? 'La plateforme ne répond pas (délai de 15 secondes dépassé).' : 'La plateforme est injoignable : adresse erronée ou redirigée, réseau fermé ou origine non autorisée.'); }
   if (!r.ok) throw new AppError(502, 'integration', r.status === 401 || r.status === 403 ? 'La plateforme refuse l’authentification.' : `La plateforme répond par une erreur ${r.status}.`);
   return r.json().catch(() => { throw new AppError(502, 'integration', 'La réponse de la plateforme n’est pas un JSON lisible.'); });
 }

@@ -4,24 +4,24 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { formatDateTime } from '@shared/dates.ts';
 import { STAGES, type Stage } from '@shared/domain.ts';
 import { api, wipeLocal } from '../lib/api.ts';
-import { useAct, useApi, useDebounced, useSession } from '../lib/hooks.tsx';
+import { settingsOnly, useAct, useApi, useDebounced, useSession } from '../lib/hooks.tsx';
 import { Button, cx, Field, IconButton, initials, Input, Modal, useAsk } from '../ui/index.tsx';
 import { Mark } from './Mark.tsx';
 
 interface Item { to: string; label: string; icon: LucideIcon; show: boolean; count?: number }
 function useNav(): Item[] {
-  const { me, can } = useSession();
+  const { me, can } = useSession(), work = !settingsOnly(me);
   return [
-    { to: '/', label: 'Vue d’ensemble', icon: LayoutDashboard, show: true },
-    { to: '/mes-affaires', label: 'Mes affaires', icon: Briefcase, show: true },
+    { to: '/', label: 'Vue d’ensemble', icon: LayoutDashboard, show: work },
+    { to: '/mes-affaires', label: 'Mes affaires', icon: Briefcase, show: work },
     { to: '/portefeuille', label: 'Portefeuille des offres', icon: FolderKanban, show: can('affaire.voir.toutes') || can('affaire.voir.division') || can('affaire.voir.activite') || can('affaire.creer') },
-    { to: '/contributions', label: 'Workflow et contributions', icon: Network, show: true, count: me.counters.tasks },
+    { to: '/contributions', label: 'Workflow et contributions', icon: Network, show: work, count: me.counters.tasks },
     { to: '/staffing', label: 'Staffing', icon: UsersRound, show: can('staffing.voir') },
     { to: '/chiffrages', label: 'Chiffrage', icon: Calculator, show: can('chiffrage.voir') },
     { to: '/validations', label: 'Validation', icon: CheckCheck, show: can('chiffrage.valider') || can('deck.valider') || can('chiffrage.modifier') || can('staffing.gerer') || me.counters.approvals > 0, count: me.counters.approvals },
     { to: '/connaissance', label: 'Base de connaissance', icon: BookOpen, show: can('connaissance.voir') },
     { to: '/clients', label: 'Clients', icon: Building2, show: can('client.voir') },
-    { to: '/reporting', label: 'Reporting', icon: BarChart3, show: can('pilotage.activite') || can('pilotage.division') || can('pilotage.global') || can('pilotage.personnel') },
+    { to: '/reporting', label: 'Reporting', icon: BarChart3, show: work && (can('pilotage.activite') || can('pilotage.division') || can('pilotage.global') || can('pilotage.personnel')) },
     { to: '/administration', label: 'Administration', icon: Settings2, show: me.permissions.some((p) => p.startsWith('admin.')) || can('modele.gerer') },
   ].filter((i) => i.show);
 }

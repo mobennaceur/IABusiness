@@ -31,8 +31,10 @@ export function useAct<A = void, R = any>(run: (a: A) => Promise<R>, o: { done?:
 export const useDownload = () => { const toast = useToast(); return async (p: string) => { try { const n = await api.download(p); toast({ tone: 'succes', text: `« ${n} » téléchargé` }); } catch (e: any) { toast({ tone: 'erreur', text: e.message }); } }; };
 
 /* ---------- Session ---------- */
-export interface Me { id: string; email: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; division: string | null; activity: string | null; roles: { key: string; name: string }[]; permissions: Permission[]; leads: string[]; divisions: string[]; counters: { unread: number; approvals: number; tasks: number }; host: { mode: 'navigateur' | 'serveur'; demo: boolean; version: string } }
+export interface Me { id: string; email: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; division: string | null; activity: string | null; roles: { key: string; name: string }[]; permissions: Permission[]; leads: string[]; divisions: string[]; mustChangePassword: boolean; counters: { unread: number; approvals: number; tasks: number }; host: { mode: 'navigateur' | 'serveur'; demo: boolean; version: string } }
 export interface Refs { people: { id: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; activityId: string | null; roles: string[] }[]; divisions: { id: string; code: string; name: string; directorId: string | null }[]; activities: { id: string; key: string; name: string; divisionId: string | null; leadId: string | null; color: number }[]; firm: { name: string; tagline: string } }
+/** Compte qui règle la plateforme sans suivre d'affaire : son accueil est l'administration. */
+export const settingsOnly = (me: Me): boolean => me.permissions.some((p) => p.startsWith('admin.')) && !me.permissions.some((p) => /^(?:affaire|document|analyse|tache|staffing|chiffrage|audit|deck)\.|^pilotage\.(?!personnel)/.test(p));
 interface Session { me: Me; refs: Refs; can(p: Permission): boolean; leave(): void }
 const SessionContext = createContext<Session | null>(null);
 export const useSession = () => useContext(SessionContext)!;

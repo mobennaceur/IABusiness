@@ -20,7 +20,9 @@ npm run publier         # construit dist-pages/ et le pousse sur la branche gh-p
 
 À faire une seule fois, dans GitHub : *Settings* > *Pages* > *Deploy from a branch* > `gh-pages`, dossier `/ (root)`. Les chemins sont relatifs : le site fonctionne sous n'importe quel sous-dossier.
 
-La première ouverture construit le jeu de démonstration, une dizaine de secondes. Navigateurs récents seulement (Chrome, Edge, Firefox, Safari) ; la navigation privée efface les données à la fermeture.
+Une nouvelle mise en ligne garde les données de chaque navigateur et met la base à niveau à l'ouverture suivante. Un onglet resté ouvert pendant l'opération se recharge seul dès qu'il a besoin d'un fichier remplacé.
+
+La première ouverture construit le jeu de démonstration, une dizaine de secondes. Un navigateur récent est nécessaire. Les parcours sont vérifiés dans Chrome ; Edge partage son moteur. Firefox et Safari disposent des fonctions requises, mais n'ont pas été essayés. La navigation privée efface les données à la fermeture.
 
 ## Serveur
 
@@ -55,7 +57,7 @@ Retirer ensuite `BIDOPS_ADMIN_PASSWORD` de l'environnement.
 | `BIDOPS_ADMIN_EMAIL`, `BIDOPS_ADMIN_PASSWORD` | Premier administrateur | `admin@localhost`, mot de passe tiré au hasard |
 | `BIDOPS_HTTPS` | `1` : cookie de session réservé au HTTPS et en-tête HSTS. À activer en production, derrière un certificat | désactivé |
 | `BIDOPS_PROXY` | `1` : l'adresse du client est lue dans l'en-tête du mandataire. À n'activer que derrière un mandataire de confiance | désactivé |
-| `ANTHROPIC_API_KEY` | Clé de l'API Claude. Absente, le moteur de règles fait tout | aucune |
+| `ANTHROPIC_API_KEY` | Clé de l'API Claude. Absente, le moteur de règles prend le relais ; le premier jet et la reformulation d'un texte ne sont plus proposés | aucune |
 | `BIDOPS_DEMO` | `1` : charge le jeu de démonstration et la connexion sans mot de passe. Jamais en production | désactivé |
 | `PORT`, `HOST` | Écoute | `8080`, `0.0.0.0` |
 | `TZ` | Fuseau des échéances | `Europe/Paris` |
@@ -97,12 +99,12 @@ docker compose up -d
 
 ### Sauvegarde
 
-Sauvegarder la base (`pg_dump` ou l'outil de l'hébergeur) et le dossier `BIDOPS_FILES` au même moment. La sauvegarde intégrée à l'interface ne concerne que la version autonome.
+Sauvegarder la base et le dossier `BIDOPS_FILES` au même moment. Les commandes, la restauration et l'essai à faire régulièrement sont décrits dans le [guide administrateur](guide-administrateur.md#sauvegarde-et-restauration-du-serveur). La sauvegarde intégrée à l'interface ne concerne que la version autonome.
 
 ### Mise à jour
 
 1. Sauvegarder.
 2. Récupérer la version, puis `npm ci` et `npm run build`.
-3. Redémarrer. Les migrations s'appliquent avant l'ouverture du service.
+3. Redémarrer. Les migrations s'appliquent avant l'ouverture du service. Elles conservent les réglages du cabinet et peuvent ajouter des entrées au catalogue de services livré.
 
 Un travail interrompu par l'arrêt reprend au démarrage.

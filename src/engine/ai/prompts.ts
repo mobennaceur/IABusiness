@@ -85,7 +85,7 @@ Forme
 export const pricingSchema = z.object({
   lignes: z.array(z.object({
     phase: z.string().max(60), lot: z.string().max(80), famille: z.enum(keys(WORK_FAMILIES) as [WorkFamily, ...WorkFamily[]]), titre: z.string().max(140), description: z.string().max(600), nature: z.enum(['ponctuel', 'recurrent', 'transition']), profil: z.string(), seniorite: z.enum(keys(SENIORITIES) as [Seniority, ...Seniority[]]), effectif: z.number().min(0.5).max(20),
-    jours_bas: z.number().min(0), jours_probable: z.number().min(0), jours_haut: z.number().min(0), abaque: z.string().nullable(), hypotheses: z.array(z.string().max(260)).min(1).max(5), risques: z.array(z.string().max(200)).max(4), livrables: z.array(z.string().max(100)).max(4), depend_de: z.array(z.string()).max(5), constats: z.array(z.string()), confiance: confidence, manque: z.string().max(200).nullable(),
+    jours_bas: z.number().min(0), jours_probable: z.number().min(0), jours_haut: z.number().min(0), abaque: z.string().nullable(), service: z.string().nullable(), hypotheses: z.array(z.string().max(260)).min(1).max(5), risques: z.array(z.string().max(200)).max(4), livrables: z.array(z.string().max(100)).max(4), depend_de: z.array(z.string()).max(5), constats: z.array(z.string()), confiance: confidence, manque: z.string().max(200).nullable(),
   })).min(1).max(70),
   facteurs: z.array(z.object({ facteur: z.enum(keys(FACTORS) as [FactorKey, ...FactorKey[]]), niveau: z.number().int().min(1).max(5), justification: z.string().max(400), constats: z.array(z.string()) })).max(12),
   hypotheses: z.array(z.string().max(300)).max(20),
@@ -99,7 +99,8 @@ Lignes
 - « profil » reprend une clé de la liste. Tu ne donnes aucun tarif : les TJM viennent de la grille du cabinet.
 - Trois charges : basse, probable, haute, avant facteurs de complexité. Si un abaque fourni convient, cite sa clé et respecte son ordre de grandeur ; sinon explique le raisonnement dans la première hypothèse.
 - Si une quantité nécessaire manque au dossier, mets les charges à 0 et décris le manque dans « manque ». Tu ne supposes pas un volume.
-- En MCO, distingue transition, récurrent (jours par mois) et ponctuel.
+- En MCO, distingue transition, récurrent (jours par mois) et ponctuel. Une ligne qui reprend un service du catalogue cite son code dans « service » ; sinon « service » vaut null.
+- Les enseignements d'affaires passées, s'il y en a, se traduisent en hypothèses ou en charges expliquées.
 
 Facteurs
 - Niveau 1 à 5, 2 étant neutre. Un niveau différent de 2 exige une justification tirée du dossier.`;

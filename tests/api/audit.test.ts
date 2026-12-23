@@ -48,7 +48,10 @@ it('transforme une recommandation acceptée en tâche rattachée au même respon
 });
 it('ne se clôt pas tant qu’une recommandation attend une décision ou qu’une anomalie bloquante reste ouverte', async () => {
   expect((await refusal(c.post(`/affaires/${id}/audits/${auditId}/cloture`))).status).toBe(409);
-  for (const f of (await c.get<any>(`/affaires/${id}/audits`)).findings.filter((x: any) => x.status === 'ouverte')) await c.post(`/affaires/${id}/audits/${auditId}/recommandations/${f.id}`, { status: 'traitee', note: 'Corrigé par son auteur.' });
+  const boss = await b.as('Marchetti'), url = (f: any) => `/affaires/${id}/audits/${auditId}/recommandations/${f.id}`, open = (await c.get<any>(`/affaires/${id}/audits`)).findings.filter((x: any) => x.status === 'ouverte'), hard = open.find((x: any) => x.severity === 'bloquante' && x.origin === 'regles');
+  // Se dire « traitée » ne suffit pas : le contrôle est rejoué, et l'anomalie est toujours là.
+  if (hard) { expect((await refusal(c.post(url(hard), { status: 'traitee', note: 'Corrigé par son auteur.' }))).message).toMatch(/relève encore/); expect(await c.post<any>(url(hard), { status: 'refusee', note: 'Position assumée par l’équipe.', ask: true })).toMatchObject({ asked: true }); expect((await b.db.one<any>(`select count(*)::int as n from notifications where title like 'Refus d’une anomalie bloquante demandé%'`))!.n).toBeGreaterThan(0); }
+  for (const f of open) await (f.severity === 'bloquante' ? boss : c).post(url(f), { status: 'traitee', note: 'Corrigé par son auteur.' });
   const r = await refusal(c.post(`/affaires/${id}/audits/${auditId}/cloture`)); expect(r.message).toMatch(/bloquante/);
   expect((await refusal(to(c, id, 'chiffrage'))).status).toBe(409);
 });

@@ -4,7 +4,7 @@ import type { RawClient, RawDriver, Row } from './db.ts';
 const iso = (v: string) => new Date(v).toISOString();
 const DATE = 1082, TIMESTAMPTZ = 1184, INT8 = 20, NUMERIC = 1700;
 
-export async function openPglite(dataDir?: string, options: Omit<PGliteOptions, 'dataDir'> = {}): Promise<RawDriver & { raw: import('@electric-sql/pglite').PGlite }> {
+export async function openPglite(dataDir?: string, options: Omit<PGliteOptions, 'dataDir'> = {}): Promise<RawDriver & { raw: import('@electric-sql/pglite').PGlite; /** Attend que tout soit écrit sur le support. */ flush(): Promise<void> }> {
   const { PGlite } = await import('@electric-sql/pglite');
   const pg = await PGlite.create({
     ...options, dataDir, relaxedDurability: true,
@@ -14,7 +14,10 @@ export async function openPglite(dataDir?: string, options: Omit<PGliteOptions, 
     query: (sql, params) => c.query(sql, params) as Promise<{ rows: Row[] }>,
     exec: (sql) => c.exec(sql),
   });
-  return { ...wrap(pg), raw: pg, transaction: (fn) => pg.transaction((t) => fn(wrap(t as any))) as any, close: () => pg.close() };
+  // La base écrit en différé pour rester rapide. Deux écritures simultanées n'apporteraient rien : celle qui attend sert à toutes les demandes arrivées entre-temps.
+  let writing: Promise<void> = Promise.resolve(), next: Promise<void> | null = null;
+  const flush = (): Promise<void> => (next ??= writing.catch(() => {}).then(() => { next = null; return (writing = pg.fs?.syncToFs(false) ?? Promise.resolve()); }));
+  return { ...wrap(pg), raw: pg, flush, transaction: (fn) => pg.transaction((t) => fn(wrap(t as any))) as any, close: () => pg.close() };
 }
 
 export async function openPostgres(url: string): Promise<RawDriver> {

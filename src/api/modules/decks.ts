@@ -1,12 +1,13 @@
 /** Proposition : modèles PowerPoint, composition à partir des contributions validées, retouche diapositive par diapositive, contrôle, validation et export. */
 import { z } from 'zod';
 import { SECTIONS, SERVICE_TYPES, type Section, type ServiceType } from '@shared/domain.ts';
-import { dayOf } from '@shared/dates.ts';
-import { plural } from '@shared/format.ts';
+import { dayOf, formatDay, today } from '@shared/dates.ts';
+import { euros, num, plural } from '@shared/format.ts';
+import { amountsIn, toNumber } from '@engine/analysis/values.ts';
 import { DECK_SYSTEM, deckSchema, slideSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
 import { compose, type PlacedSlide } from '@engine/deck/layout.ts';
 import { slideContent, SLIDE_KINDS, type LayoutRole, type Scene, type SlideContent, type SlideDraft } from '@engine/deck/model.ts';
-import { buildOutline, summarize, type Contribution } from '@engine/deck/outline.ts';
+import { buildOutline, fullText, type Contribution } from '@engine/deck/outline.ts';
 import { writeDeck, type DeckImage } from '@engine/deck/pptx.ts';
 import { analyzeTemplate, templateImage, working, type TemplateAnalysis } from '@engine/deck/template.ts';
 import { normalize } from '@engine/text.ts';
@@ -16,13 +17,14 @@ import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
+import { redact, seesOf } from '../kernel/redact.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { MODES } from './analysis.ts';
 import { effects, startApproval } from './approvals.ts';
 import { firm, loadFindings, PERSON } from './common.ts';
 import { storeVersion } from './documents.ts';
-import { completeGate } from './lifecycle.ts';
+import { completeGate, unaudited } from './lifecycle.ts';
 import { riskOf } from './pricing.ts';
 
 /** Intitulés vus par le client : « Prix » plutôt que « Chiffrage », terme de travail. */
@@ -73,23 +75,55 @@ function placeLogo(scene: Scene, a: TemplateAnalysis, img: DeckImage): void {
 /* ---------- Contrôle avant validation ---------- */
 export interface DeckIssue { level: 'bloquant' | 'attention'; slideId: string | null; title: string; message: string }
 const figures = (s: string): string[] => normalize(s).match(/\d[\d ]*(?:[.,]\d+)?/g)?.map((x) => x.replace(/ /g, '').replace(',', '.')).filter((x) => x.length > 1 || +x > 5) ?? [];
-export function inspectDeck(slides: any[], scenes: Scene[], o: { clientName: string; approvedId: string | null; approvedTotal: number | null; deckEstimateId: string | null; priced: boolean; sources: Map<string, string> }): DeckIssue[] {
+interface Reference { clientName: string; approvedId: string | null; deckEstimateId: string | null; priced: boolean; sources: Map<string, string>; /** Codes internes de l'affaire : exigences et tâches. */ codes: Set<string>; /** Diapositives de prix telles que le chiffrage approuvé les donne. */ price: SlideDraft[]; /** Montants que le chiffrage approuvé autorise à citer. */ amounts: Set<number>; /** Remise comprise dans le chiffrage approuvé, en %. */ discount?: number; /** Profils présentés ou chiffrés qui ne peuvent plus l'être. */ people: string[]; /** Contributions validées après l'audit clos : personne n'a contrôlé leur texte. */ unaudited?: string[] }
+/** Ce qui engage sur une diapositive de prix : lignes, précisions, montants, total et son intitulé. « Total TTC » sur un prix hors taxes change l'offre autant qu'un chiffre. */
+const money = (c: any): string => JSON.stringify([...(c.lines ?? []).map((l: any) => [normalize(l.label), normalize(l.detail ?? ''), Math.round(l.amount)]), [normalize(c.totalLabel ?? ''), Math.round(c.total)]]);
+const CASH = /€|\b(?:euros?|ht|ttc|hors taxes?|tjm|prix|montants?|couts?|tarifs?|redevances?)\b/;
+const amount = (x: unknown): number | null => { const m = normalize(String(x ?? '')).replace(/€|\beuros?\b|\bht\b|\bttc\b|hors taxes?/g, ' ').trim().match(/^(\d[\d ]*(?:[.,]\d+)?) ?(k|m)?$/); return m ? Math.round(toNumber(m[1]!.trim()) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : 1)) : null; };
+/** Montants annoncés sans le signe € à côté du nombre : l'unité est dans l'en-tête de la colonne, dans le libellé du chiffre clé, ou s'écrit « HT ». */
+export function announced(content: any, text: string): { value: number; line: string }[] {
+  const out: { value: number; line: string }[] = [], put = (x: unknown, line: string, k = 1) => { const v = amount(x); if (v !== null && v * k >= 50) out.push({ value: v * k, line }); };
+  if (content.kind === 'tableau') for (const r of content.rows as unknown[][]) r.forEach((cell, k) => { const head = normalize(String(content.columns[k] ?? '')), row = normalize(String(r[0] ?? '')); if (CASH.test(head) || (k > 0 && CASH.test(row))) put(cell, `${content.columns[k]} : ${cell}`, /k ?€/.test(head) ? 1000 : 1); });
+  if (content.kind === 'chiffres') for (const i of content.items as any[]) if (CASH.test(normalize(i.label))) put(i.value, `${i.value} ${i.label}`);
+  for (const line of text.split('\n')) for (const m of normalize(line).matchAll(/(\d[\d ]*(?:[.,]\d+)?) ?(k|m)? ?(?:€|euros?)? ?(?:ht|ttc|hors taxes?)\b/g)) put(`${m[1]}${m[2] ?? ''}`, line);
+  return out;
+}
+/** « Remise de 20 % », « 5 % de remise » : une remise commerciale, pas la remise des offres. */
+const discountIn = (norm: string): number | null => { const m = norm.match(/\b(?:remises?|rabais|ristournes?|reductions? (?:commerciale|tarifaire|de prix))(?: (?:commerciale|exceptionnelle|tarifaire|accordee|consentie|globale))* (?:de |: ?)?(\d+(?:[.,]\d+)?) ?%/) ?? norm.match(/(\d+(?:[.,]\d+)?) ?% (?:de )?(?:remise|rabais|ristourne|reduction (?:commerciale|tarifaire))\b/); return m ? toNumber(m[1]!) : null; };
+export function inspectDeck(slides: any[], scenes: Scene[], o: Reference): DeckIssue[] {
   const out: DeckIssue[] = [], push = (level: DeckIssue['level'], s: any, message: string) => out.push({ level, slideId: s?.id ?? null, title: s?.title ?? 'Présentation', message }), all = [...o.sources.values()].join('\n');
-  const facts = new Set(figures(all));
+  const facts = new Set(figures(all)), told = new Set(amountsIn(normalize(all)));
   for (const s of slides) {
-    const text = `${s.title}\n${summarize(s.content)}`;
+    // Le contrôle lit tout ce que le client lira : détails, colonnes, cellules et notes compris.
+    const text = `${s.title}\n${fullText(s.content)}`, code = text.match(/\b(?:EX-?\d{2,3}|[A-Z]{1,3}-?\d{2,4}(?:\.\d+)?)\b/g)?.find((x) => o.codes.has(x) || /^EX-?\d/.test(x));
     if (/\[(à|a) compléter|\bTODO\b|lorem ipsum/i.test(text)) push('bloquant', s, 'Un passage reste à compléter.');
-    if (/\b(EX|T)-?\d{2,3}\b/.test(text)) push('bloquant', s, 'Un code interne figure dans le texte : remplacez-le par son intitulé.');
+    if (code) push('bloquant', s, `Un code interne figure dans le texte (${code}) : remplacez-le par son intitulé.`);
     if (s.title.length > 60) push('attention', s, `Titre de ${s.title.length} caractères : il gagnerait à être raccourci.`);
     if (/[?!.]$/.test(s.title.trim())) push('attention', s, 'Le titre se termine par une ponctuation de phrase.');
     if (/\b(titulaire|le marché est conclu)\b/i.test(text)) push('attention', s, 'Une formulation présente le marché comme déjà attribué.');
     if (s.origin === 'claude' && s.content.kind !== 'prix') { const unknown = [...new Set(figures(text))].filter((x) => !facts.has(x)); if (unknown.length) push('attention', s, `Chiffre absent des contributions validées : ${unknown.slice(0, 4).join(', ')}.`); }
     if (scenes.some((x) => x.slideId === s.id && x.dense)) push('attention', s, 'Contenu dense : scindez la diapositive ou allégez-la.');
+    // Un montant écrit ailleurs que dans le chiffrage approuvé engage le cabinet autant que le prix lui-même.
+    // Sur une diapositive de prix, seules les notes sont libres : les montants eux-mêmes sont comparés plus bas.
+    const free = s.content.kind === 'prix' ? [s.title, ...((s.content.notes ?? []) as string[]).filter((x) => !o.price.some((w) => ((w.content as any).notes ?? []).includes(x)))].join('\n') : text, own = (x: number) => o.amounts.has(x) || (s.section !== 'chiffrage' && told.has(x));
+    const said = [...free.split('\n').flatMap((line) => amountsIn(normalize(line)).map((value) => ({ value, line, unit: true }))), ...announced(s.content.kind === 'prix' ? {} : s.content, free).map((x) => ({ ...x, unit: false }))].filter((x) => !own(x.value));
+    const worst = said.find((x) => s.section === 'chiffrage' || !x.unit || /\b(total|prix|forfait|tjm|redevance|co[uû]t|montant)/i.test(`${x.line} ${s.title}`)) ?? said[0];
+    if (worst) push((s.section === 'chiffrage' || !worst.unit || /\b(total|prix|forfait|tjm|redevance|co[uû]t|montant)/i.test(`${worst.line} ${s.title}`)) && o.priced ? 'bloquant' : 'attention', s, `Montant absent du chiffrage approuvé : ${euros(worst.value)}.`);
+    const off = discountIn(normalize(free));
+    if (off !== null && Math.abs(off - (o.discount ?? 0)) > 0.05) push(o.priced ? 'bloquant' : 'attention', s, `Une remise de ${num(off)} % est annoncée, alors que le chiffrage approuvé ${o.discount ? `en comporte une de ${num(o.discount)} %` : 'n’en comporte pas'}.`);
   }
-  if (!normalize(slides.map((s) => `${s.title} ${summarize(s.content)}`).join(' ')).includes(normalize(o.clientName))) push('bloquant', null, 'Le nom du client n’apparaît nulle part.');
+  if (!normalize(slides.map((s) => `${s.title} ${fullText(s.content)}`).join(' ')).includes(normalize(o.clientName))) push('bloquant', null, 'Le nom du client n’apparaît nulle part.');
   if (o.priced && !slides.some((s) => s.section === 'chiffrage')) push('bloquant', null, 'La proposition ne comporte pas de prix.');
-  for (const s of slides) if (s.content.kind === 'prix') { const sum = s.content.lines.reduce((n: number, l: any) => n + l.amount, 0); if (Math.abs(sum - s.content.total) > 1) push('bloquant', s, `Le détail du prix ne correspond pas au total : écart de ${Math.round(sum - s.content.total)} €.`); else if (o.approvedTotal !== null && o.deckEstimateId === o.approvedId && Math.abs(s.content.total - o.approvedTotal) > 1) push('bloquant', s, 'Le total affiché n’est pas celui du chiffrage approuvé : reprenez le prix.'); } else if (s.section === 'chiffrage' && s.origin === 'humain') push('attention', s, 'Conditions financières modifiées à la main : à rapprocher du chiffrage approuvé.');
   if (o.priced && o.deckEstimateId !== o.approvedId) push('bloquant', null, 'Le prix affiché ne vient pas du dernier chiffrage approuvé.');
+  else for (const want of o.price) {
+    // Chaque diapositive de prix est comparée à celle que donne le chiffrage approuvé : montants, total et TJM.
+    const have = slides.filter((s) => s.section === 'chiffrage' && s.content.kind === want.kind), good = have.find((s) => (want.content.kind === 'prix' ? money(s.content) === money(want.content) : JSON.stringify((s.content as any).rows) === JSON.stringify((want.content as any).rows)));
+    if (good) continue;
+    if (have.length) push('bloquant', have[0], want.kind === 'prix' ? 'Les montants affichés ne sont pas ceux du chiffrage approuvé : reprenez le prix.' : 'Les TJM affichés ne sont pas ceux du chiffrage approuvé : reprenez le prix.');
+    else push('bloquant', null, `La diapositive « ${want.title} » a été retirée : reprenez le prix du chiffrage approuvé.`);
+  }
+  for (const p of o.people) push('bloquant', null, p);
+  for (const t of o.unaudited ?? []) push('attention', null, `« ${t} » a été validée après l’audit qualité : relancez-le avant la remise.`);
   return out.sort((a, b) => +(b.level === 'bloquant') - +(a.level === 'bloquant'));
 }
 
@@ -103,13 +137,19 @@ export function clientPrice(t: { sell: number; adjustment: number; transition: n
   if (t.monthly) { if (transition) transition += rest; else if (oneOff) oneOff += rest; else monthly += rest / months; } else oneOff += rest;
   return { total: t.sell, lots, transition, monthly, oneOff };
 }
-async function outlineInput(db: Db, affairId: string): Promise<{ input: Parameters<typeof buildOutline>[0]; pending: number; estimateId: string | null; affair: any }> {
+async function outlineInput(db: Db, affairId: string): Promise<{ input: Parameters<typeof buildOutline>[0]; pending: number; estimateId: string | null; affair: any; amounts: Set<number>; discount: number | undefined; people: string[] }> {
   const a = await affairName(db, affairId), findings = await loadFindings(db, affairId, 'utiles');
   const contributions = await db.q<Contribution>(`select d.id, d.title, d.section, v.content, t.code as task_code from deliverables d join tasks t on t.id = d.task_id join deliverable_versions v on v.deliverable_id = d.id and v.version = d.validated_version where d.affair_id = $1 and d.section is not null and t.status <> 'annulee' order by t.position, d.position`, [affairId]);
   const pending = (await db.one<any>(`select count(*)::int as n from deliverables d join tasks t on t.id = d.task_id where d.affair_id = $1 and d.section is not null and d.validated_version is null and t.status <> 'annulee' and t.gate is null and coalesce(t.family, '') not in ('Chiffrage', 'Proposition')`, [affairId]))!.n;
   const e = a.consultationType === 'RFI' ? null : await db.one<any>(`select v.id, v.version, v.totals, v.horizon_months, v.assumptions, e.label from estimate_versions v join estimates e on e.id = v.estimate_id where v.affair_id = $1 and v.status = 'approuve' order by v.approved_at desc limit 1`, [affairId]);
-  const staff = await db.q<any>(`select m.title as mission, k.first_name || ' ' || k.last_name as name, k.title, k.years, x.strengths, x.proposed_rate as rate from candidacies x join missions m on m.id = x.mission_id join consultants k on k.id = x.consultant_id where x.affair_id = $1 and x.status = 'valide' order by m.position, x.score desc`, [affairId]);
-  return { affair: a, pending, estimateId: e?.id ?? null, input: { affairName: a.name, clientName: a.clientName, reference: a.consultationRef, serviceType: a.serviceType as ServiceType, dueDay: a.dueAt ? dayOf(a.dueAt) : null, firmName: (await firm(db)).name, findings, contributions, staff, estimate: e ? { id: e.id, label: e.label, version: e.version, ...clientPrice(e.totals, e.horizonMonths), months: e.horizonMonths, assumptions: (e.assumptions as any[]).filter((x) => x.origin === 'humain' || x.status === 'validee').map((x) => x.text) } : null } };
+  const staff = await db.q<any>(`select m.title as mission, k.first_name || ' ' || k.last_name as name, k.title, k.years, x.id, x.strengths, x.proposed_rate as rate, k.availability = 'confirmee' as confirmed, k.available_from, m.start_on from candidacies x join missions m on m.id = x.mission_id join consultants k on k.id = x.consultant_id where x.affair_id = $1 and x.status = 'valide' order by m.position, x.score desc`, [affairId]);
+  // Un écart de TJM éclaire le choix interne d'un profil. Il n'a rien à faire dans ce que le client lit.
+  for (const x of staff) x.strengths = (x.strengths as string[]).filter((t) => !/\bTJM\b|€|plafond/i.test(t));
+  const lines = e ? await db.q<any>(`select lot, title, nature, family, days, daily_rate, source_key from estimate_lines where version_id = $1 order by position`, [e.id]) : [], price = e ? clientPrice(e.totals, e.horizonMonths) : null, k = e && e.totals.sell - e.totals.adjustment ? e.totals.sell / (e.totals.sell - e.totals.adjustment) : 1;
+  // Une ligne de mission nomme la personne chiffrée : si son accord n'existe plus, elle ne peut pas être présentée à ce prix.
+  const agreed = new Set(staff.map((x) => x.id)), missions = lines.filter((l) => l.family === 'mission'), people = [...missions.filter((l) => l.sourceKey?.startsWith('cand:') && !agreed.has(l.sourceKey.slice(5))).map((l) => `${l.title.split(' : ').at(-1)} est chiffré mais n’est plus validé : reprenez le chiffrage.`), ...staff.filter((x) => !x.confirmed).map((x) => `La disponibilité de ${x.name} n’est plus confirmée : vérifiez-la avant de la présenter.`)];
+  const recurring = new Set([...Map.groupBy(lines, (l) => l.lot as string)].filter(([, ls]) => ls.every((l) => l.nature === 'recurrent')).map(([lot]) => lot)), amounts = new Set<number>(price ? [price.total, price.transition, price.oneOff, price.monthly, price.monthly * e!.horizonMonths, ...price.lots.flatMap((l) => [l.sell, Math.round(l.sell / e!.horizonMonths)]), ...lines.flatMap((l) => [l.dailyRate ?? 0, l.days * (l.dailyRate ?? 0), l.days * (l.dailyRate ?? 0) * k])].map((x) => Math.round(x)) : []);
+  return { affair: a, pending, amounts, people, discount: e && e.totals.adjustment < 0 ? Math.round((-e.totals.adjustment / (e.totals.sell - e.totals.adjustment)) * 1000) / 10 : undefined, estimateId: e?.id ?? null, input: { affairName: a.name, clientName: a.clientName, reference: a.consultationRef, serviceType: a.serviceType as ServiceType, dueDay: a.dueAt ? dayOf(a.dueAt) : null, firmName: (await firm(db)).name, findings, contributions, staff, estimate: e ? { id: e.id, label: e.label, version: e.version, ...price!, lots: price!.lots.map((l) => ({ ...l, recurring: recurring.has(l.label) })), rates: missions.map((l) => ({ mission: l.lot, name: l.title.includes(' : ') ? l.title.split(' : ').at(-1) : l.title, rate: l.dailyRate })), months: e.horizonMonths, assumptions: (e.assumptions as any[]).filter((x) => x.origin === 'humain' || x.status === 'validee').map((x) => x.text) } : null } };
 }
 /** Intercalaires du modèle, devant les parties d'au moins deux diapositives d'un dossier long. */
 function withDividers(slides: SlideDraft[], mode: 'auto' | 'oui' | 'non'): SlideDraft[] {
@@ -160,26 +200,30 @@ export async function renderDeck(host: Host, db: Db, d: any): Promise<{ slides: 
   if (logo && cover) placeLogo(cover, analysis, logo);
   return { slides, scenes, analysis, template, logo };
 }
-export async function exportDeck(host: Host, db: Db, d: any): Promise<{ bytes: Uint8Array; name: string }> {
-  const r = await renderDeck(host, db, d), a = await affairName(db, d.affairId), f = await firm(db);
-  return { bytes: await writeDeck({ template: await templateBytes(host, db, r.template), analysis: r.analysis, scenes: r.scenes, images: r.logo ? { client: r.logo } : {}, meta: { title: d.title, author: f.name, footer: `${a.clientName}${a.consultationRef ? `, consultation ${a.consultationRef}` : ''}` } }), name: `${a.reference} Proposition V${d.version}.pptx` };
+/** Tant que la proposition n'est pas validée, le fichier le dit : sur la couverture, au pied de chaque page et dans son nom. */
+export async function exportDeck(host: Host, db: Db, d: any, draft = d.status !== 'valide'): Promise<{ bytes: Uint8Array; name: string }> {
+  const r = await renderDeck(host, db, d), a = await affairName(db, d.affairId), f = await firm(db), cover = r.scenes.find((s) => s.role === 'couverture');
+  if (draft && cover) cover.elements.push({ t: 'shape', shape: 'roundRect', x: 32, y: 14, w: 236, h: 24, fill: { c: 'paper' }, name: 'Cartouche de la mention de projet' }, { t: 'text', x: 42, y: 17, w: 220, h: 20, name: 'Mention de projet', anchor: 't', paras: [{ size: 11, runs: [{ text: `Projet du ${formatDay(today())}, non validé`, bold: true, color: { c: 'strong' } }] }] });
+  return { bytes: await writeDeck({ template: await templateBytes(host, db, r.template), analysis: r.analysis, scenes: r.scenes, images: r.logo ? { client: r.logo } : {}, meta: { title: d.title, author: f.name, footer: `${draft ? `Projet du ${formatDay(today())}, non validé. ` : ''}${a.clientName}${a.consultationRef ? `, consultation ${a.consultationRef}` : ''}` } }), name: `${a.reference} Proposition V${d.version}${draft ? ' projet' : ''}.pptx` };
 }
 async function issuesOf(c: Ctx<any, any>, d: any, slides: any[], scenes: Scene[]): Promise<DeckIssue[]> {
-  const { input, estimateId } = await outlineInput(c.db, c.affair.id), a = await affairName(c.db, c.affair.id);
-  return inspectDeck(slides, scenes, { clientName: a.clientName, approvedId: estimateId, approvedTotal: input.estimate?.total ?? null, deckEstimateId: d.estimateVersionId, priced: a.consultationType !== 'RFI', sources: new Map(input.contributions.map((x) => [x.id, x.content] as [string, string]).concat([['faits', input.findings.map((f) => f.statement).join('\n')]])) });
+  const { input, estimateId, amounts, people, discount } = await outlineInput(c.db, c.affair.id), a = await affairName(c.db, c.affair.id), codes = new Set((await c.db.q<any>(`select code from findings where affair_id = $1 union select code from tasks where affair_id = $1`, [c.affair.id])).map((x) => x.code as string)), audit = await c.db.one<any>(`select closed_at from quality_audits where affair_id = $1 and status = 'clos' order by number desc limit 1`, [c.affair.id]);
+  return inspectDeck(slides, scenes, { unaudited: audit ? (await unaudited(c.db, c.affair.id, audit.closedAt)).map((t) => t.title as string) : [], clientName: a.clientName, approvedId: estimateId, deckEstimateId: d.estimateVersionId, priced: a.consultationType !== 'RFI', codes, amounts, discount, people, price: buildOutline(input).filter((s) => s.section === 'chiffrage'), sources: new Map(input.contributions.map((x) => [x.id, x.content] as [string, string]).concat([['faits', input.findings.map((f) => f.statement).join('\n')]])) });
 }
 async function revise(db: Db, s: any, patch: Record<string, unknown>, by: { id: string; firstName: string; lastName: string }): Promise<void> {
   const history = [...(s.history as any[]), { revision: s.revision, title: s.title, content: s.content, section: s.section, origin: s.origin, at: s.updatedAt, by: s.editor ? `${s.editor.firstName} ${s.editor.lastName}` : null }].slice(-12);
   await db.update('slides', s.id, { ...patch, revision: s.revision + 1, history, updatedBy: by.id, updatedAt: new Date().toISOString() });
 }
 const slideOf = async (c: Ctx<any, any>, deckId: string) => { const s = await c.db.one<any>(`select s.*, ${PERSON('u', 'editor')} from slides s left join users u on u.id = s.updated_by where s.id = $1 and s.deck_id = $2`, [c.params.slideId, deckId]); if (!s) throw notFound('Diapositive'); return s; };
+/** Diapositive tirée du chiffrage approuvé : prix ou TJM. Seuls son titre et ses notes se retouchent. */
+const fromEstimate = (s: any): boolean => s.kind === 'prix' || (s.section === 'chiffrage' && (s.sources as any[]).some((x) => x.type === 'chiffrage'));
 const sectionKey = z.enum(Object.keys(SECTIONS) as [Section, ...Section[]]);
 const lite = (t: any, full = false) => { const a = t.analysis as TemplateAnalysis; return { id: t.id, name: t.name, description: t.description, serviceType: t.serviceType, clientId: t.clientId, clientName: t.clientName ?? null, isDefault: t.isDefault, active: t.active, createdAt: t.createdAt, builtin: !t.documentId, width: a.width, height: a.height, fonts: a.fonts, colors: a.colors, palette: a.palette, roles: a.roles, warnings: a.warnings, layouts: full ? a.layouts : a.layouts.map((l) => ({ path: l.path, name: l.name, title: l.zones.some((z) => /title/i.test(z.type)) })) }; };
 
 export const deckRoutes: Route[] = [
   route({ method: 'GET', path: '/modeles', tag: 'Proposition', summary: 'Lister les modèles PowerPoint', access: { profil: ['deck.voir', 'modele.gerer'] }, handler: async (c) => (await c.db.q<any>(`select t.*, k.name as client_name from deck_templates t left join clients k on k.id = t.client_id where t.active or $1::boolean order by t.is_default desc, t.name`, [c.can('modele.gerer')])).map((t) => lite(t)) }),
   route({
-    method: 'POST', path: '/modeles', tag: 'Proposition', summary: 'Importer un modèle PowerPoint', access: { profil: 'modele.gerer' }, upload: true,
+    method: 'POST', path: '/modeles', tag: 'Proposition', summary: 'Importer un modèle PowerPoint', access: { profil: 'modele.gerer' }, upload: { fichier: 'Modèle PowerPoint (.pptx).', nom: 'Nom du modèle.', type: 'Type d’offre auquel il est réservé.', client: 'Client auquel il est réservé.' },
     async handler(c) {
       const form = await c.request.formData(), f = form.get('fichier'), name = String(form.get('nom') ?? '').trim(), serviceType = String(form.get('type') ?? '') || null, clientId = String(form.get('client') ?? '') || null;
       if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
@@ -204,7 +248,7 @@ export const deckRoutes: Route[] = [
       if (b.isDefault) await c.db.q(`update deck_templates set is_default = false where id <> $1`, [t.id]);
       if (b.active === false && t.isDefault) throw conflict('Choisissez d’abord un autre modèle par défaut.');
       await c.db.update('deck_templates', t.id, { ...b, ...(roles ? { analysis: withRoles(t.analysis, roles) } : {}) });
-      await journal(c.db, c.user, { action: 'modifier', objectType: 'modele', objectId: t.id, summary: `Modèle modifié : ${t.name}`, details: { champs: Object.keys(c.body as object) } }, c.requestId);
+      await journal(c.db, c.user, { action: 'modifier', objectType: 'modele', objectId: t.id, summary: `Modèle modifié : ${t.name}`, details: { avant: Object.fromEntries(Object.keys(b).map((k) => [k, t[k] ?? null])), apres: b, ...(roles ? { dispositions: roles } : {}) } }, c.requestId);
     },
   }),
   route({
@@ -218,7 +262,7 @@ export const deckRoutes: Route[] = [
     async handler(c) {
       if (['qualification', 'analyse', 'contribution', 'staffing', 'audit'].includes(c.affair.stage)) throw conflict('La proposition se compose après l’audit, à partir des contributions validées.');
       if (await c.db.one(`select 1 from jobs where affair_id = $1 and type = 'proposition' and status in ('en_attente', 'en_cours')`, [c.affair.id])) throw conflict('Une composition est déjà en cours.');
-      if (await c.db.one(`select 1 from decks where affair_id = $1 and status = 'soumis'`, [c.affair.id])) throw conflict('Une version est en cours de validation.');
+      if (await c.db.one(`select 1 from decks where affair_id = $1 and status = 'soumis'`, [c.affair.id])) throw conflict('Une version est en cours de validation : attendez la décision, ou retirez la demande.');
       await pickTemplate(c.db, c.affair as any, c.body.templateId);
       return { jobId: await enqueue(c.db, 'proposition', c.body, { affairId: c.affair.id, userId: c.user.id }) };
     },
@@ -229,7 +273,7 @@ export const deckRoutes: Route[] = [
   }),
   route({
     method: 'GET', path: '/affaires/:affairId/propositions/:deckId', tag: 'Proposition', summary: 'Lire une proposition et son aperçu', access: { affaire: 'deck.voir' },
-    async handler(c) { const d = await deckOf(c), r = await renderDeck(c.host, c.db, d), v = d.estimateVersionId ? await c.db.one<any>(`select version, status from estimate_versions where id = $1`, [d.estimateVersionId]) : null; return { ...d, templateName: r.template.name, estimate: v, slides: r.slides, scenes: r.scenes, issues: await issuesOf(c, d, r.slides, r.scenes), logo: r.logo ? `data:image/${r.logo.ext};base64,${toBase64(r.logo.bytes)}` : null, canEdit: d.status === 'brouillon' && c.can('deck.modifier') }; },
+    async handler(c) { const d = await deckOf(c), r = await renderDeck(c.host, c.db, d), v = d.estimateVersionId ? await c.db.one<any>(`select version, status from estimate_versions where id = $1`, [d.estimateVersionId]) : null; /* Lire la proposition n'ouvre pas le prix : les diapositives de chiffrage demandent leur propre permission. */ const open = c.can('chiffrage.voir'), shown = r.slides.flatMap((s: any, i: number) => (open || (s.kind !== 'prix' && s.section !== 'chiffrage') ? [i] : [])); return { ...d, templateName: r.template.name, estimate: v, slides: shown.map((i) => r.slides[i]), scenes: shown.map((i) => r.scenes[i]), hidden: r.slides.length - shown.length, issues: redact(await issuesOf(c, d, r.slides, r.scenes), seesOf(c.can)), logo: r.logo ? `data:image/${r.logo.ext};base64,${toBase64(r.logo.bytes)}` : null, canEdit: d.status === 'brouillon' && c.can('deck.modifier') }; },
   }),
   route({ method: 'PATCH', path: '/affaires/:affairId/propositions/:deckId', tag: 'Proposition', summary: 'Renommer ou changer de modèle', access: { affaire: 'deck.modifier' }, body: z.object({ title: z.string().trim().min(3).max(140), templateId: z.string() }).partial(), async handler(c) { const d = await editable(c), b = patchOf(c); if (b.templateId) await pickTemplate(c.db, c.affair as any, b.templateId); await c.db.update('decks', d.id, b); await journal(c.db, c.user, { action: 'modifier', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Proposition V${d.version} : ${b.templateId ? 'modèle changé' : 'titre modifié'}` }, c.requestId); } }),
   route({
@@ -258,7 +302,7 @@ export const deckRoutes: Route[] = [
   route({ method: 'POST', path: '/affaires/:affairId/propositions/:deckId/diapositives', tag: 'Proposition', summary: 'Ajouter une diapositive', access: { affaire: 'deck.modifier' }, body: z.object({ after: z.number().int().min(-1), section: sectionKey.nullable(), title: z.string().trim().min(2).max(70), content: slideContent }), async handler(c) { if (c.body.content.kind === 'prix') throw forbidden('Le prix se reprend du chiffrage approuvé, il ne se saisit pas ici.'); const d = await editable(c), id = newId('dia'), position = c.body.after + 1; await c.db.q(`update slides set position = position + 1 where deck_id = $1 and position >= $2`, [d.id, position]); await c.db.insert('slides', { id, deckId: d.id, position, kind: c.body.content.kind, section: c.body.section, title: c.body.title, content: c.body.content, origin: 'humain', updatedBy: c.user.id }); await journal(c.db, c.user, { action: 'ajouter', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ajoutée : ${c.body.title}` }, c.requestId); return { id }; } }),
   route({
     method: 'PATCH', path: '/affaires/:affairId/propositions/:deckId/diapositives/:slideId', tag: 'Proposition', summary: 'Modifier une diapositive', access: { affaire: 'deck.modifier' }, body: z.object({ title: z.string().trim().min(2).max(90), section: sectionKey.nullable(), content: slideContent, notes: z.string().trim().max(3000).nullable() }).partial(),
-    async handler(c) { const d = await editable(c), s = await slideOf(c, d.id), b = patchOf(c); if (s.kind !== 'prix' && (b.content as any)?.kind === 'prix') throw forbidden('Le prix se reprend du chiffrage approuvé, il ne se saisit pas ici.'); if (s.kind === 'prix' && b.content) { const before = (s.content as any).total, after = (b.content as any).total, sum = (b.content as any).lines?.reduce((n: number, l: any) => n + l.amount, 0); if (after !== before || Math.abs(sum - after) > 1) throw forbidden('Les montants viennent du chiffrage approuvé. Modifiez le chiffrage, puis actualisez le prix.'); } await revise(c.db, s, { ...b, ...(b.content ? { kind: (b.content as SlideContent).kind } : {}), origin: 'humain' }, c.user); await journal(c.db, c.user, { action: 'modifier', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} modifiée : ${b.title ?? s.title}` }, c.requestId); },
+    async handler(c) { const d = await editable(c), s = await slideOf(c, d.id), b = patchOf(c); if (s.kind !== 'prix' && (b.content as any)?.kind === 'prix') throw forbidden('Le prix se reprend du chiffrage approuvé, il ne se saisit pas ici.'); if (s.kind === 'prix' && b.content && ((b.content as any).kind !== 'prix' || money(b.content) !== money(s.content))) throw forbidden('Les lignes, les montants et le total viennent du chiffrage approuvé. Modifiez le chiffrage, puis actualisez le prix.'); if (fromEstimate(s)) { if (s.kind !== 'prix' && b.content && JSON.stringify(b.content) !== JSON.stringify(s.content)) throw forbidden('Les TJM viennent du chiffrage approuvé. Modifiez le chiffrage, puis actualisez le prix.'); if (b.section !== undefined && b.section !== s.section) throw forbidden('Les conditions financières restent dans la partie Prix.'); } await revise(c.db, s, { ...b, ...(b.content ? { kind: (b.content as SlideContent).kind } : {}), origin: 'humain' }, c.user); await journal(c.db, c.user, { action: 'modifier', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} modifiée : ${b.title ?? s.title}` }, c.requestId); },
   }),
   route({
     external: true, method: 'POST', path: '/affaires/:affairId/propositions/:deckId/diapositives/:slideId/regeneration', tag: 'Proposition', summary: 'Régénérer une seule diapositive', access: { affaire: 'deck.modifier' }, body: z.object({ instructions: z.string().trim().max(1500).default(''), kind: z.enum(Object.keys(SLIDE_KINDS) as [SlideContent['kind'], ...SlideContent['kind'][]]).nullish() }),
@@ -269,7 +313,12 @@ export const deckRoutes: Route[] = [
       if ((await c.host.ai.status(c.db)).ready) {
         if (!src.length) throw conflict('Cette diapositive n’est rattachée à aucune contribution.');
         const a = await affairName(c.db, c.affair.id), { data, model } = await c.host.ai.run(c.db, { purpose: 'redaction', system: DECK_SYSTEM, schema: slideSchema, effort: 'low', maxTokens: 8000, affairId: c.affair.id, userId: c.user.id, context: src.map((x) => `<contribution id="${x.id}" titre="${attr(x.title)}">\n${inert(x.content)}\n</contribution>`).join('\n'), prompt: `Client : ${a.clientName}.\nRefais cette seule diapositive.\n<actuelle>${packed({ titre: s.title, contenu: s.content })}</actuelle>\nConsignes : ${c.body.instructions || 'aucune'}${c.body.kind ? `\nForme attendue : ${c.body.kind}` : ''}` });
-        await c.db.tx(async (t) => { await revise(t, s, { title: data.titre, content: data.contenu, kind: data.contenu.kind, origin: 'claude' }, c.user); await journal(t, c.user, { action: 'regenerer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} régénérée par Claude : ${data.titre}`, details: { modele: model, consignes: c.body.instructions } }, c.requestId); });
+        await c.db.tx(async (t) => {
+          // Pendant la réécriture, la proposition a pu être soumise ou la diapositive retouchée : ni l'une ni l'autre ne s'écrase.
+          const deck = await t.one<any>(`select status from decks where id = $1 for update`, [d.id]), live = await t.one<any>(`select revision from slides where id = $1`, [s.id]);
+          if (deck?.status !== 'brouillon') throw conflict('La proposition a été soumise pendant la réécriture : la diapositive n’a pas changé.');
+          if (live?.revision !== s.revision) throw conflict('La diapositive a été modifiée pendant la réécriture : votre version est gardée. Relancez la régénération si besoin.');
+          await revise(t, s, { title: data.titre, content: data.contenu, kind: data.contenu.kind, origin: 'claude' }, c.user); await journal(t, c.user, { action: 'regenerer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} régénérée par Claude : ${data.titre}`, details: { modele: model, consignes: c.body.instructions } }, c.requestId); });
         return { origin: 'claude' };
       }
       if (c.body.instructions) throw conflict('Les consignes libres demandent Claude, qui n’est pas disponible. Sans consigne, la diapositive est reprise de la contribution d’origine.');
@@ -279,15 +328,16 @@ export const deckRoutes: Route[] = [
       return { origin: 'regles' };
     },
   }),
-  route({ method: 'POST', path: '/affaires/:affairId/propositions/:deckId/diapositives/:slideId/restauration', tag: 'Proposition', summary: 'Revenir à une révision antérieure', access: { affaire: 'deck.modifier' }, body: z.object({ revision: z.number().int().min(1) }), async handler(c) { const d = await editable(c), s = await slideOf(c, d.id), h = (s.history as any[]).find((x) => x.revision === c.body.revision); if (!h) throw notFound('Révision'); const now = s.content as any, content = s.kind === 'prix' && h.content.kind === 'prix' ? { ...h.content, lines: now.lines, total: now.total, totalLabel: now.totalLabel } : h.content; await revise(c.db, s, { title: h.title, content, kind: h.content.kind, section: h.section, origin: h.origin }, c.user); await journal(c.db, c.user, { action: 'restaurer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} revenue à la révision ${c.body.revision}` }, c.requestId); } }),
-  route({ method: 'DELETE', path: '/affaires/:affairId/propositions/:deckId/diapositives/:slideId', tag: 'Proposition', summary: 'Retirer une diapositive', access: { affaire: 'deck.modifier' }, async handler(c) { const d = await editable(c), s = await slideOf(c, d.id); await c.db.remove('slides', s.id); await c.db.q(`update slides set position = position - 1 where deck_id = $1 and position > $2`, [d.id, s.position]); await journal(c.db, c.user, { action: 'retirer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive retirée : ${s.title}`, details: { contenu: s.content } }, c.requestId); } }),
+  route({ method: 'POST', path: '/affaires/:affairId/propositions/:deckId/diapositives/:slideId/restauration', tag: 'Proposition', summary: 'Revenir à une révision antérieure', access: { affaire: 'deck.modifier' }, body: z.object({ revision: z.number().int().min(1) }), async handler(c) { const d = await editable(c), s = await slideOf(c, d.id), h = (s.history as any[]).find((x) => x.revision === c.body.revision); if (!h) throw notFound('Révision'); const now = s.content as any, content = s.kind === 'prix' && h.content.kind === 'prix' ? { ...h.content, lines: now.lines, total: now.total, totalLabel: now.totalLabel } : fromEstimate(s) ? now : h.content; await revise(c.db, s, { title: h.title, content, kind: h.content.kind, section: h.section, origin: h.origin }, c.user); await journal(c.db, c.user, { action: 'restaurer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive ${s.position + 1} revenue à la révision ${c.body.revision}` }, c.requestId); } }),
+  route({ method: 'DELETE', path: '/affaires/:affairId/propositions/:deckId/diapositives/:slideId', tag: 'Proposition', summary: 'Retirer une diapositive', access: { affaire: 'deck.modifier' }, async handler(c) { const d = await editable(c), s = await slideOf(c, d.id); if (fromEstimate(s)) throw forbidden('Les conditions financières viennent du chiffrage approuvé : elles ne se retirent pas de la proposition.'); await c.db.remove('slides', s.id); await c.db.q(`update slides set position = position - 1 where deck_id = $1 and position > $2`, [d.id, s.position]); await journal(c.db, c.user, { action: 'retirer', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositive retirée : ${s.title}`, details: { contenu: s.content } }, c.requestId); } }),
   route({ method: 'PUT', path: '/affaires/:affairId/propositions/:deckId/ordre', tag: 'Proposition', summary: 'Réordonner les diapositives', access: { affaire: 'deck.modifier' }, body: z.object({ ids: z.array(z.string()).min(1).max(200) }), async handler(c) { const d = await editable(c), have = (await c.db.q<any>(`select id from slides where deck_id = $1`, [d.id])).map((x) => x.id); if (have.length !== c.body.ids.length || have.some((x) => !c.body.ids.includes(x))) throw conflict('La liste des diapositives a changé. Rechargez la proposition.'); for (const [position, id] of c.body.ids.entries()) await c.db.update('slides', id, { position }); await journal(c.db, c.user, { action: 'reordonner', objectType: 'proposition', objectId: d.id, affairId: c.affair.id, summary: `Diapositives réordonnées, version ${d.version}` }, c.requestId); } }),
-  route({ method: 'GET', path: '/affaires/:affairId/propositions/:deckId/fichier', tag: 'Proposition', summary: 'Exporter la présentation PowerPoint', access: { affaire: 'deck.voir' }, async handler(c) { const r = await exportDeck(c.host, c.db, await deckOf(c)); return file(r.bytes, r.name, PPTX); } }),
+  route({ method: 'GET', path: '/affaires/:affairId/propositions/:deckId/fichier', tag: 'Proposition', summary: 'Exporter la présentation PowerPoint', access: { affaire: 'deck.voir' }, async handler(c) { const d = await deckOf(c); if (!c.can('chiffrage.voir') && (await c.db.one(`select 1 from slides where deck_id = $1 and (kind = 'prix' or section = 'chiffrage')`, [d.id]))) throw forbidden('Le fichier contient le prix : il demande le droit de voir les chiffrages.'); const r = await exportDeck(c.host, c.db, d); return file(r.bytes, r.name, PPTX); } }),
   route({
     method: 'POST', path: '/affaires/:affairId/propositions/:deckId/soumission', tag: 'Proposition', summary: 'Soumettre la proposition à validation', access: { affaire: 'deck.modifier' },
     async handler(c) {
       const d = await editable(c), r = await renderDeck(c.host, c.db, d), stop = (await issuesOf(c, d, r.slides, r.scenes)).filter((x) => x.level === 'bloquant');
-      if (c.affair.stage !== 'proposition') throw conflict('La proposition se soumet à l’étape Proposition, une fois le chiffrage approuvé.');
+      if (!['proposition', 'resultat'].includes(c.affair.stage)) throw conflict('La proposition se soumet à l’étape Proposition, une fois le chiffrage approuvé.');
+      if (await c.db.one(`select 1 from jobs where affair_id = $1 and type = 'proposition' and status in ('en_attente', 'en_cours')`, [c.affair.id])) throw conflict('Une composition est en cours : attendez sa fin avant de soumettre.');
       if (stop.length) throw conflict(`À corriger avant soumission : ${stop.slice(0, 3).map((x) => `${x.title}, ${x.message.toLowerCase().replace(/\.$/, '')}`).join(' ; ')}.`);
       const v = d.estimateVersionId ? await c.db.one<any>(`select totals, factors from estimate_versions where id = $1`, [d.estimateVersionId]) : null;
       await c.db.update('decks', d.id, { status: 'soumis' });
@@ -301,11 +351,13 @@ const toBase64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.
 effects.proposition = async (c, a, outcome) => {
   const { db, host, user } = c, d = (await db.one<any>(`select * from decks where id = $1`, [a.objectId]))!;
   if (outcome !== 'approuve') { await db.update('decks', d.id, { status: 'brouillon' }); return; }
-  await db.q(`update decks set status = 'remplace' where affair_id = $1 and id <> $2 and status <> 'remplace'`, [d.affairId, d.id]);
+  // La version remise au client garde son état : une offre négociée ensuite vient à côté, elle ne la remplace pas.
+  const sent = (await db.one<any>(`select submitted_at from affairs where id = $1`, [d.affairId]))?.submittedAt;
+  await db.q(`update decks set status = 'remplace' where affair_id = $1 and id <> $2 and status <> 'remplace' and not (status = 'valide' and $3::boolean)`, [d.affairId, d.id, !!sent]);
   await db.update('decks', d.id, { status: 'valide', validatedBy: user.id, validatedAt: new Date().toISOString() });
   await completeGate(db, d.affairId, 'proposition', user.id);
   await db.q(`update tasks set status = 'validee', progress = 100, completed_at = now(), validated_at = now(), validated_by = $2, updated_at = now() where affair_id = $1 and family = 'Proposition' and kind = 'tache' and status not in ('validee', 'annulee')`, [d.affairId, user.id]);
-  const r = await exportDeck(host, db, d), old = await db.one<any>(`select id, current_version from documents where affair_id = $1 and kind = 'proposition' and deleted_at is null order by created_at limit 1`, [d.affairId]), documentId = old?.id ?? newId('doc'), version = (old?.currentVersion ?? 0) + 1;
+  const r = await exportDeck(host, db, d, false), old = await db.one<any>(`select id, current_version from documents where affair_id = $1 and kind = 'proposition' and deleted_at is null order by created_at limit 1`, [d.affairId]), documentId = old?.id ?? newId('doc'), version = (old?.currentVersion ?? 0) + 1;
   if (old) await db.update('documents', old.id, { currentVersion: version }); else await db.insert('documents', { id: documentId, scope: 'affaire', affairId: d.affairId, kind: 'proposition', name: 'Proposition validée', currentVersion: version, createdBy: user.id });
   await storeVersion({ db, host, userId: user.id }, { documentId, version, fileName: r.name, bytes: r.bytes });
 };

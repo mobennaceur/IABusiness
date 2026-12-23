@@ -2,36 +2,59 @@
  * Travaux nécessaires pour construire la réponse. Un lot n'existe que si des constats du dossier l'appellent :
  * sans exigence qui le justifie, il n'est pas créé. Les intitulés reprennent les objets et les valeurs du dossier.
  */
-import type { Category, ConsultationType, Obligation, Phase, Priority, Section, ServiceType } from '@shared/domain.ts';
+import type { Category, ConsultationType, Nature, Obligation, Phase, Priority, Section, ServiceType } from '@shared/domain.ts';
 import { formatDay } from '@shared/dates.ts';
 import { lcFirst, listFr, num, phrase, round, withArticle } from '@shared/format.ts';
-import { normalize, truncate } from '../text.ts';
+import { normalize, stems, truncate } from '../text.ts';
 import type { Topic } from '../analysis/lexicon.ts';
-import { certificationsIn, systemsIn, technologiesIn, traineesOf, UNIT_LABEL } from '../analysis/rules.ts';
+import { certificationsIn, flowsIn, isExchange, isTakeover, systemsIn, technologiesIn, traineesOf, UNIT_LABEL } from '../analysis/rules.ts';
 import type { FindingValue } from '../analysis/types.ts';
+import { slaValues, weaker, type SlaValue } from '../analysis/values.ts';
 
-export interface PlanFinding { id: string; code: string; category: Category; obligation: Obligation; priority: Priority; title: string; statement: string; topics: Topic[]; value: FindingValue | null; weight: number | null }
+export interface PlanFinding { id: string; code: string; category: Category; nature?: Nature; obligation: Obligation; priority: Priority; title: string; statement: string; topics: Topic[]; value: FindingValue | null; weight: number | null; /** Suite donnée en revue. */ status?: string }
 export interface DraftTask {
   key: string; kind: 'tache' | 'jalon'; gate?: string; phase: Phase; family: string; activity: string | null; title: string; description: string; rationale: string;
   findingIds: string[]; deliverables: { title: string; section: Section | null }[]; acceptance: string[]; after: string[]; effort: number | null; priority: Priority;
 }
-export interface PlanInput { findings: PlanFinding[]; serviceType: ServiceType; consultationType: ConsultationType; clientName: string }
+/** Enseignement d'une affaire passée, retenu pour celle-ci par l'équipe. */
+export interface Lesson { id: string; title: string; content: string; category?: string | null }
+export interface PlanInput { findings: PlanFinding[]; serviceType: ServiceType; consultationType: ConsultationType; clientName: string; lessons?: Lesson[] }
 
 /** Constats rédigés par l'analyse elle-même : ils signalent un manque ou un risque, et ne valent jamais demande du client. */
 const NOTES = new Set<string>(['ambiguite', 'contradiction', 'manquant', 'risque']);
-export const saidByClient = <T extends { category: string }>(f: T[]): T[] => f.filter((x) => !NOTES.has(x.category));
-export const clientText = (f: { category: string; statement: string }[]): string => normalize(saidByClient(f).map((x) => x.statement).join(' \n '));
+/** Une supposition, un conseil ou un point à vérifier n'est pas une demande du client, quelle que soit la catégorie où il est rangé. Une déduction ne le devient que si une personne l'a acceptée. */
+export const isGuess = (x: { category: string; nature?: string | null; status?: string | null }): boolean => !NOTES.has(x.category) && (['hypothese', 'recommandation', 'a_confirmer'].includes(x.nature ?? 'fait') || (x.nature === 'deduction' && !['accepte', 'corrige'].includes(x.status ?? '')));
+/** Ce que le client demande ou décrit : ni les notes de l'analyse, ni les suppositions, ni ce qu'il écarte. */
+export const saidByClient = <T extends { category: string; nature?: string | null; status?: string | null }>(f: T[]): T[] => f.filter((x) => !NOTES.has(x.category) && x.category !== 'exclusion' && !isGuess(x));
+export const clientText = (f: { category: string; nature?: string | null; status?: string | null; statement: string }[]): string => normalize(saidByClient(f).map((x) => x.statement).join(' \n '));
+const FRAME = new Set<string>(['contexte', 'objectif', 'critere', 'volumetrie', 'budget', 'contractuel', 'exclusion']);
+/** Une exigence appelle un travail ou un engagement. */
+export const isRequirement = (x: { category: string; nature?: string | null }): boolean => !NOTES.has(x.category) && !FRAME.has(x.category) && !isGuess(x);
+/** Volume retenu pour un inducteur : le plus exigeant tant que deux documents se contredisent. Écarter l'un des deux constats suffit à trancher. */
+export function volumeOf(all: PlanFinding[], driver: string): { value: number; min?: number; id: string; title: string; statement: string; others: number[]; /** Valeur déduite puis acceptée en revue, et non écrite par le client. */ deduced: boolean } | null {
+  const list = all.flatMap((x) => (x.category === 'volumetrie' && !isGuess(x) && x.value?.kind === 'volume' && x.value.driver === driver ? [{ f: x, v: x.value }] : [])).sort((a, b) => b.v.value - a.v.value), top = list[0];
+  return top ? { value: top.v.value, min: top.v.min, id: top.f.id, title: top.f.title, statement: top.f.statement, others: list.slice(1).map((x) => x.v.value).filter((x) => x !== top.v.value), deduced: top.f.nature === 'deduction' } : null;
+}
+/** Engagement demandé, le plus strict quand plusieurs valeurs coexistent. */
+export function slaOf(all: PlanFinding[], metric: string, scope?: string): SlaValue | null {
+  const list = saidByClient(all).filter((f) => f.category !== 'contexte').flatMap((f) => slaValues(normalize(f.statement))).filter((v) => v.metric === metric && (!scope || v.scope === scope));
+  return list.reduce<SlaValue | null>((top, v) => (!top || weaker(metric, v, top) === 'oui' ? v : top), null);
+}
 
 class Dossier {
   readonly text: string;
-  constructor(readonly all: PlanFinding[], readonly input: PlanInput) { this.text = clientText(all); }
+  /** Constats exploitables. Les exclusions et les suppositions sont tenues à part : elles n'appellent aucun travail de réponse. */
+  readonly all: PlanFinding[];
+  readonly guesses: PlanFinding[];
+  readonly excluded: PlanFinding[];
+  constructor(findings: PlanFinding[], readonly input: PlanInput) { this.text = clientText(findings); this.guesses = findings.filter(isGuess); this.excluded = findings.filter((f) => f.category === 'exclusion'); this.all = findings.filter((f) => !isGuess(f) && f.category !== 'exclusion'); }
   topic(...t: Topic[]) { return this.req().filter((f) => f.topics.some((x) => t.includes(x))); }
   lead(...t: Topic[]) { return this.req().filter((f) => f.topics.slice(0, 2).some((x) => t.includes(x))); }
-  req() { return this.all.filter((f) => !['contexte', 'objectif', 'critere', 'ambiguite', 'contradiction', 'manquant', 'risque', 'volumetrie', 'budget'].includes(f.category)); }
+  req() { return this.all.filter(isRequirement); }
   cat(...c: Category[]) { return this.all.filter((f) => c.includes(f.category)); }
   match(re: RegExp) { return this.all.filter((f) => re.test(normalize(f.statement))); }
-  volume(d: string) { const f = this.all.find((x) => x.value?.kind === 'volume' && x.value.driver === d); return f?.value?.kind === 'volume' ? f.value.value : null; }
-  sla(metric: string, scope?: string) { const f = this.all.find((x) => x.category !== 'contradiction' && x.value?.kind === 'sla' && x.value.metric === metric && (!scope || x.value.scope === scope)); return f?.value?.kind === 'sla' ? `${String(f.value.value).replace('.', ',')}${UNIT_LABEL[f.value.unit]}` : null; }
+  volume(d: string) { return volumeOf(this.all, d)?.value ?? null; }
+  sla(metric: string, scope?: string) { const v = slaOf(this.all, metric, scope); return v ? `${String(v.value).replace('.', ',')}${UNIT_LABEL[v.unit]}` : null; }
   coverage() { const f = this.all.find((x) => x.value?.kind === 'plage'); return f?.value?.kind === 'plage' ? f.value.label : null; }
   date(role: string) { const f = this.all.find((x) => x.value?.kind === 'date' && x.value.role === role); return f?.value?.kind === 'date' ? f.value.day : null; }
   systems() { return systemsIn(this.text); }
@@ -57,11 +80,11 @@ const BUILD: ServiceType[] = ['forfait', 'hybride'], RUN: ServiceType[] = ['mco'
 
 export const PACKAGES: Package[] = [
   {
-    key: 'clarification', phase: 'cadrage', family: 'Questions au client', activity: null, covers: (d) => d.cat('contradiction', 'ambiguite', 'manquant'),
+    key: 'clarification', phase: 'cadrage', family: 'Questions au client', activity: null, covers: (d) => [...d.cat('contradiction', 'ambiguite', 'manquant'), ...d.guesses.filter((f) => f.nature !== 'recommandation')],
     title: (_d, f) => { const c = f.filter((x) => x.category === 'contradiction').length; return c ? `Lever ${c > 1 ? `les ${c} contradictions` : 'la contradiction'} du dossier et poser les questions au client` : f.length > 1 ? `Poser au client les ${f.length} questions ouvertes par le dossier` : 'Poser au client la question ouverte par le dossier'; },
     work: (d, f) => `${f.length > 1 ? `Trier les ${f.length} points relevés` : 'Reprendre le point relevé'}, rédiger les questions à transmettre${d.date('questions') ? ` avant le ${formatDay(d.date('questions'), 'long')}` : ''} et fixer l’hypothèse de travail à retenir si le client ne répond pas.`,
     outputs: [['Questions au client et hypothèses retenues', 'hypotheses']],
-    accept: (d, f) => [...f.filter((x) => x.category === 'contradiction').slice(0, 3).map((x) => `Position arrêtée sur : ${x.title}`), 'Chaque question porte l’hypothèse appliquée en l’absence de réponse', d.date('questions') ? `Questions transmises avant le ${formatDay(d.date('questions'))}` : false], base: 0.5,
+    accept: (d, f) => [...f.filter((x) => x.category === 'contradiction').slice(0, 3).map((x) => `Position arrêtée sur : ${x.title}`), d.excluded.length > 0 && `Limites posées par le client reprises dans les hypothèses : ${listFr(d.excluded.slice(0, 4).map((x) => lcFirst(x.title.replace(/^[^:]+ : /, ''))))}`, 'Chaque question porte l’hypothèse appliquée en l’absence de réponse', d.date('questions') ? `Questions transmises avant le ${formatDay(d.date('questions'))}` : false], base: 0.5,
   },
   {
     key: 'comprehension', phase: 'cadrage', family: 'Compréhension du besoin', activity: 'amoa', for: ['forfait', 'hybride', 'mco'], covers: (d) => d.cat('objectif', 'contexte'),
@@ -78,7 +101,7 @@ export const PACKAGES: Package[] = [
     accept: (d) => [/(sans|hors) connexion/.test(d.text) && 'La règle de synchronisation et de résolution des conflits est décrite', 'Le choix natif ou multiplateforme est justifié par le parc de terminaux', 'Le comportement en cas de perte ou de vol du terminal est traité'], after: ['comprehension'], base: 1.5,
   },
   {
-    key: 'applicatif', phase: 'conception', family: 'Applications', activity: 'developpement', for: BUILD, covers: (d) => [...d.cat('fonctionnel').filter((f) => !f.topics.slice(0, 1).some((t) => ['mobile', 'data', 'ia'].includes(t)) && !/sans connexion/.test(normalize(f.statement))), ...d.cat('reglementaire').filter(isAccess)],
+    key: 'applicatif', phase: 'conception', family: 'Applications', activity: 'developpement', for: BUILD, covers: (d) => [...d.cat('fonctionnel').filter((f) => !f.topics.slice(0, 1).some((t) => ['mobile', 'data', 'ia', 'changement'].includes(t)) && !/sans connexion/.test(normalize(f.statement)) && !isTakeover(normalize(f.statement)) && !isExchange(f.statement)), ...d.cat('reglementaire').filter(isAccess)],
     title: (d) => (/portail/.test(d.text) ? 'Définir les fonctions et la conception du portail web' : 'Définir la réponse fonctionnelle et la conception applicative'),
     work: (_d, f) => `Construire la réponse fonctionnelle aux ${f.length} exigences concernées, dont : ${listFr(f.slice(0, 3).map((x) => phrase(x.title)))}. Distinguer ce qui est standard, paramétré ou développé.`,
     outputs: [['Réponse fonctionnelle', 'solution']], accept: (_d, f) => [`Les ${f.length} exigences ont une réponse explicite : couverte, couverte avec réserve ou non couverte`, 'Les écarts sont accompagnés d’une solution de contournement', f.some(isAccess) && 'La méthode de contrôle de l’accessibilité (RGAA) est décrite, avec le niveau visé'], after: ['comprehension'], base: 1.5,
@@ -96,13 +119,13 @@ export const PACKAGES: Package[] = [
     outputs: [['Démarche de modélisation et critères de performance', 'data']], accept: () => ['L’indicateur de performance et son seuil d’acceptation sont définis', 'Les données nécessaires et leur profondeur sont vérifiées', 'Le repli en cas de performance insuffisante est décrit'], after: ['comprehension', 'data'], base: 1,
   },
   {
-    key: 'integration', phase: 'conception', family: 'Architecture applicative', activity: 'architecture', for: BUILD, covers: (d) => d.lead('integration').filter((f) => f.category !== 'fonctionnel'),
-    title: (d) => { const s = d.systems().filter((x) => !/Entra|Directory|FranceConnect/.test(x)); return s.length ? `Définir l’intégration avec ${listFr(s.slice(0, 3))}` : 'Définir l’intégration au système d’information'; },
+    key: 'integration', phase: 'conception', family: 'Architecture applicative', activity: 'architecture', for: BUILD, covers: (d) => [...d.lead('integration').filter((f) => f.category !== 'fonctionnel'), ...d.cat('fonctionnel').filter((f) => f.obligation === 'obligatoire' && isExchange(f.statement))].filter((f, i, l) => l.indexOf(f) === i),
+    title: (d) => { const s = d.systems().filter((x) => !/Entra|Directory|FranceConnect/.test(x)); const n = [...s, ...d.cat('fonctionnel', 'technique').filter((f) => isExchange(f.statement)).flatMap((f) => flowsIn(f.statement)).filter((x) => !s.some((y) => x.includes(y))).map((x) => `${/^API/.test(x) ? 'l’' : /^passerelle/.test(x) ? 'la ' : 'le '}${x}`)]; return n.length ? `Définir l’intégration avec ${listFr([...new Set(n)].slice(0, 3))}` : 'Définir l’intégration au système d’information'; },
     work: (d) => `Décrire les flux par système : sens, fréquence, volume, mode d’échange et reprise sur erreur.${/plateforme d'api|aucun acces direct/.test(d.text) ? ' Tous les échanges passent par la plateforme d’API du client, sans accès direct aux bases.' : ''}`,
     outputs: [['Matrice des flux et principes d’intégration', 'architecture']], accept: (d) => ['Chaque système cité a un flux décrit et un responsable côté client', /aucun acces direct/.test(d.text) && 'Aucun accès direct à une base de données', 'Le comportement en cas d’indisponibilité d’un système tiers est décrit'], after: ['comprehension'], base: 1.5,
   },
   {
-    key: 'reprise', phase: 'conception', family: 'Reprise de données', activity: 'data', for: BUILD, covers: (d) => d.match(/reprise de|reprise des donnees|migration des donnees|remplacer l'infocentre/).filter((f) => f.obligation === 'obligatoire' && f.category !== 'sla' && !/reprise d'activite/.test(normalize(f.statement))),
+    key: 'reprise', phase: 'conception', family: 'Reprise de données', activity: 'data', for: BUILD, covers: (d) => d.req().filter((f) => f.obligation === 'obligatoire' && f.category !== 'sla' && isTakeover(normalize(f.statement))),
     title: (d) => { const n = d.volume('enregistrements'); return n ? `Établir la stratégie de reprise de ${num(n)} enregistrements` : 'Établir la stratégie de reprise de l’historique'; },
     work: () => 'Définir les étapes de reprise : extraction, contrôle de qualité, transformation, chargements à blanc, bascule. Identifier ce qui relève du client.',
     outputs: [['Stratégie de reprise de données', 'data']], accept: () => ['Le nombre de répétitions à blanc est indiqué', 'Les règles de rejet et de correction sont définies', 'Les contrôles de complétude avant et après bascule sont décrits'], after: ['integration', 'data'], base: 1,
@@ -220,6 +243,12 @@ export const PACKAGES: Package[] = [
     outputs: [['Contrôle de recevabilité', null]], accept: (_d, f) => f.filter((x) => x.category === 'eliminatoire').slice(0, 5).map((x) => truncate(x.title, 90)), base: 0.5,
   },
   {
+    key: 'contrat', phase: 'production', family: 'Cadre contractuel', activity: null, covers: (d) => { const f = d.cat('contractuel'); return f.some((x) => x.value?.kind !== 'duree') ? f : []; },
+    title: (_d, f) => `Examiner les clauses du contrat : ${listFr(f.filter((x) => x.value?.kind !== 'duree').slice(0, 2).map((x) => truncate(lcFirst(x.title), 48)))}`,
+    work: (_d, f) => `Lire chaque clause avec la personne compétente du cabinet et dire si elle est acceptée ou réservée : ${listFr(f.slice(0, 5).map((x) => phrase(x.title)))}. L’effet sur le prix ou sur la trésorerie est à porter dans le chiffrage.`,
+    outputs: [['Position sur les clauses du contrat', 'hypotheses']], accept: () => ['Chaque clause relevée est acceptée ou fait l’objet d’une réserve rédigée', 'Une clause qui change le prix est signalée au responsable du chiffrage'], after: ['clarification'], base: 0.5,
+  },
+  {
     key: 'regie-profil', phase: 'cadrage', family: 'Qualification du besoin', activity: null, for: ['regie'], covers: (d) => d.cat('competence', 'budget', 'contexte'), title: (d) => `Qualifier le besoin ${withArticle(d.input.clientName, 'de')} et les critères de choix`, work: () => 'Échanger avec le demandeur sur le contexte, les priorités entre compétences, les conditions de travail et le processus de sélection.',
     outputs: [['Fiche de mission validée', 'contexte']], accept: () => ['Les compétences indispensables et souhaitées sont hiérarchisées', 'Le plafond tarifaire et la date de démarrage sont confirmés'], base: 0.5,
   },
@@ -251,6 +280,12 @@ export function buildPlan(input: PlanInput): DraftTask[] {
       findingIds: f.map((x) => x.id), deliverables: (typeof p.outputs === 'function' ? p.outputs(d) : p.outputs).map(([title, section]) => ({ title, section })),
       acceptance: p.accept(d, f).filter((x): x is string => !!x), after: p.after ?? [], effort: Math.round(effort * 2) / 2, priority: top === 0 && f.some((x) => x.category !== 'contexte') ? 'P1' : top <= 1 ? 'P2' : 'P3',
     });
+  }
+  // Les enseignements retenus par l'équipe deviennent des critères sur la contribution qu'ils concernent.
+  for (const l of input.lessons ?? []) {
+    const words = new Set(stems(`${l.title} ${l.content}`)), best = tasks.map((t) => ({ t, n: stems(`${t.title} ${t.family} ${t.description}`).filter((w) => w.length > 3 && words.has(w)).length })).sort((a, b) => b.n - a.n)[0];
+    const home = best && best.n > 1 ? best.t : tasks.find((t) => t.key === 'clarification') ?? tasks[0];
+    if (home) home.acceptance.push(`Enseignement du REX pris en compte : ${truncate(l.title, 110)}`);
   }
   // Toute exigence obligatoire laissée sans lot rejoint le plus proche, pour ne rien perdre.
   const covered = new Set(tasks.flatMap((t) => t.findingIds));

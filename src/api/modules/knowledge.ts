@@ -15,7 +15,7 @@ import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route
 import { affairName } from './affairs.ts';
 import { loadFindings, PERSON } from './common.ts';
 import { completeGate } from './lifecycle.ts';
-import { lines, missingAnswers, REX_FIELDS, isEmptyAnswer } from './rex-form.ts';
+import { lessonsOf, missingAnswers, REX_FIELDS } from './rex-form.ts';
 
 /** Le vocabulaire du métier rapproche des termes que les mots seuls séparent. */
 const THESAURUS = [['kubernetes', 'openshift', 'conteneur', 'k8s'], ['hors connexion', 'sans connexion', 'hors ligne', 'offline'], ['infogerance', 'mco', 'exploitation', 'maintien en condition'], ['reprise', 'migration', 'bascule'], ['sla', 'niveau de service', 'engagement', 'penalite'], ['formation', 'changement', 'accompagnement'], ['interface', 'integration', 'api', 'flux', 'echange'], ['pra', 'reprise d\'activite', 'rto', 'continuite'], ['predictif', 'machine learning', 'modele', 'prediction'], ['prise en charge', 'transition', 'sortant', 'transfert'], ['astreinte', 'couverture', '24'], ['chiffrage', 'estimation', 'charge', 'abaque'], ['hds', 'donnees de sante', 'sante'], ['terrain', 'mobile', 'technicien']];
@@ -55,6 +55,8 @@ export async function searchKnowledge(db: Db, q: string, o: { limit?: number; ki
     return { ...k, score: round(fit ? near * 0.45 + fit.score * 0.55 : near, 3), fit };
   }).sort((a, b) => b.score - a.score).slice(0, o.limit ?? 20);
 }
+/** Enseignements retenus par l'équipe : ils alimentent le plan de travail, le chiffrage et l'audit de l'affaire. */
+export const retainedLessons = (db: Db, affairId: string): Promise<{ id: string; title: string; content: string; category: string | null }[]> => db.q(`select k.id, k.title, k.body as content, k.kind as category from knowledge_uses u join knowledge k on k.id = u.knowledge_id where u.affair_id = $1 and u.decision = 'retenue' order by u.score desc limit 12`, [affairId]);
 /** Propose à une affaire les enseignements qui la concernent. Une décision déjà prise n'est pas remise en question. */
 export async function suggestKnowledge(host: Host, affairId: string): Promise<number> {
   const db = host.db, ctx = await contextOf(db, affairId);
@@ -66,7 +68,7 @@ export async function suggestKnowledge(host: Host, affairId: string): Promise<nu
     try {
       const { data } = await host.ai.run(db, { purpose: 'connaissance', system: KNOWLEDGE_SYSTEM, schema: knowledgeSchema, affairId, effort: 'low', maxTokens: 8000, prompt: `<dossier>${packed({ ...ctx, text: truncate(ctx.text, 5000) })}</dossier>\n<enseignements>${packed(found.map((k) => ({ id: k.id, titre: k.title, texte: k.body, origine: k.sourceLabel, contexte: k.context })))}</enseignements>` });
       const by = new Map(data.avis.map((x) => [x.id, x]));
-      found = found.filter((k) => by.get(k.id)?.applicable !== false).map((k) => { const x = by.get(k.id); return x ? { ...k, fit: { ...k.fit, reasons: [x.pourquoi], limits: x.limite ? [x.limite] : k.fit.limits } } : k; });
+      found = found.filter((k) => by.get(k.id)?.applicable !== false).map((k) => { const x = by.get(k.id); return x ? { ...k, fit: { ...k.fit, reasons: [x.pourquoi], limits: x.limite ? [x.limite] : k.fit.limits, by: 'claude' } } : k; });
     } catch (e: any) { console.warn('[connaissance]', e?.message); }
   }
   await db.q(`delete from knowledge_uses where affair_id = $1 and decision = 'suggeree'`, [affairId]);
@@ -78,13 +80,14 @@ export async function suggestKnowledge(host: Host, affairId: string): Promise<nu
 async function publishRex(c: Ctx, answers: Record<string, unknown>): Promise<number> {
   const a = await affairName(c.db, c.affair.id), { text: _t, ...context } = await contextOf(c.db, c.affair.id), rows: any[] = [];
   await c.db.q(`delete from knowledge where affair_id = $1 and tags @> array['rex'] and not exists (select 1 from knowledge_uses u where u.knowledge_id = knowledge.id and u.decision = 'retenue')`, [c.affair.id]);
-  for (const f of REX_FIELDS) if (f.knowledge) for (const l of f.kind === 'liste' ? lines(answers[f.key]) : [String(answers[f.key] ?? '').trim()].filter((x) => x.length > 20)) {
-    if (isEmptyAnswer(l)) continue;
-    const [head] = l.split(/(?<=[.:])\s+/), title = truncate(head!.replace(/[.:]$/, ''), 110), body = l;
-    rows.push({ id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...(context.technologies ?? []).slice(0, 5)], context, affairId: c.affair.id, sourceLabel: `REX ${a.reference}, ${a.clientName}`, divisionId: a.divisionId, confidentiality: c.affair.confidentiality, searchText: normalize(`${title} ${body} ${(context.technologies ?? []).join(' ')} ${context.sector ?? ''}`), createdBy: c.user.id });
+  // Un enseignement déjà retenu dans une autre affaire reste en place : il ne se publie pas une seconde fois.
+  const kept = new Set((await c.db.q<any>(`select body from knowledge where affair_id = $1 and tags @> array['rex']`, [c.affair.id])).map((k) => normalize(k.body)));
+  for (const { kind, title, body } of lessonsOf(answers, c.affair.outcome ?? null)) {
+    if (kept.has(normalize(body))) continue;
+    rows.push({ id: newId('cns'), kind, title, body, tags: ['rex', ...(context.technologies ?? []).slice(0, 5)], context, affairId: c.affair.id, sourceLabel: `REX ${a.reference}, ${a.clientName}`, divisionId: a.divisionId, confidentiality: c.affair.confidentiality, searchText: normalize(`${title} ${body} ${(context.technologies ?? []).join(' ')} ${context.sector ?? ''}`), createdBy: c.user.id });
   }
   await c.db.insert('knowledge', rows);
-  return rows.length;
+  return rows.length + kept.size;
 }
 
 const kinds = Object.keys(KNOWLEDGE_KINDS) as [KnowledgeKind, ...KnowledgeKind[]];
@@ -112,7 +115,7 @@ export const knowledgeRoutes: Route[] = [
       if (c.body.decision === 'ecartee' && !c.body.reason) throw invalid('Indiquez pourquoi cet enseignement ne s’applique pas.');
       const n = await c.db.update('knowledge_uses', { id: c.params.useId, affairId: c.affair.id }, { decision: c.body.decision, reason: c.body.reason ?? null, decidedBy: c.user.id, decidedAt: new Date().toISOString() });
       if (!n) throw notFound('Suggestion');
-      await journal(c.db, c.user, { action: 'connaissance', objectType: 'connaissance', objectId: c.params.useId, affairId: c.affair.id, summary: `Enseignement ${c.body.decision === 'retenue' ? 'retenu' : c.body.decision === 'ecartee' ? 'écarté' : 'remis en suggestion'}`, details: c.body }, c.requestId);
+      await journal(c.db, c.user, { action: 'connaissance', objectType: 'connaissance', objectId: c.params.useId, affairId: c.affair.id, summary: `Enseignement ${c.body.decision === 'retenue' ? 'retenu' : c.body.decision === 'ecartee' ? 'écarté' : 'remis en suggestion'} : ${truncate((await c.db.one<any>(`select k.title from knowledge_uses u join knowledge k on k.id = u.knowledge_id where u.id = $1`, [c.params.useId]))?.title ?? '', 120)}`, details: c.body }, c.requestId);
     },
   }),
   route({

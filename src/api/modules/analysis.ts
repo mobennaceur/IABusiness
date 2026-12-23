@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { CATEGORIES, NATURES, OBLIGATIONS, PRIORITIES, REVIEW_STATUSES, type Category } from '@shared/domain.ts';
-import { formatDay, today } from '@shared/dates.ts';
+import { formatDay, formatTime, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { ANALYSIS_SYSTEM, analysisSchema, inert, attr } from '@engine/ai/prompts.ts';
-import { analyzeByRules, headline, slaValues, topicsOf, volumesIn } from '@engine/analysis/rules.ts';
+import { analyzeByRules, headline, numbersOf, topicsOf } from '@engine/analysis/rules.ts';
+import { budgetIn, contractLength, coverage, measureOf, slaValues, volumesIn } from '@engine/analysis/values.ts';
 import type { AnalysisResult, DraftFinding, FindingValue, SourcePassage } from '@engine/analysis/types.ts';
 import { writeDocx, type Block } from '@engine/documents/docx-writer.ts';
-import { containment, jaccard, normalize, quoteFound, stems } from '@engine/text.ts';
+import { containment, jaccard, normalize, quoteFound, stems, truncate } from '@engine/text.ts';
 import { writeWorkbook, type Cell } from '@engine/xlsx.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
@@ -15,8 +16,8 @@ import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { file, patchOf, route, type Host, type Route } from '../kernel/route.ts';
-import { affairName } from './affairs.ts';
-import { fieldNames, firm, PERSON } from './common.ts';
+import { affairName, dateGaps } from './affairs.ts';
+import { closedFindings, openBrief, fieldNames, firm, PERSON } from './common.ts';
 import { sourcePassages } from './documents.ts';
 import { suggestKnowledge } from './knowledge.ts';
 
@@ -25,8 +26,11 @@ export const MODES = ['auto', 'claude', 'regles'] as const;
 
 /** Valeur exploitable d'un énoncé : engagement, volume ou date. Le calcul reste déterministe, même quand Claude a rédigé le constat. */
 function valueOf(category: string, statement: string): FindingValue | null {
+  const norm = normalize(statement);
   if (category === 'volumetrie') { const v = volumesIn(statement)[0]; return v ? { kind: 'volume', ...v } : null; }
-  return category === 'sla' || category === 'architecture' ? (slaValues(normalize(statement))[0] ?? null) : null;
+  if (category === 'budget') { const b = budgetIn(norm); return b ? { kind: 'montant', value: b.value, ...(b.min ? { min: b.min } : {}), ...(b.yearly ? { yearly: true } : {}) } : null; }
+  if (category === 'contractuel' || category === 'planning') { const l = contractLength(statement); return l ? { kind: 'duree', ...l } : null; }
+  return category === 'sla' || category === 'architecture' ? (slaValues(norm)[0] ?? (category === 'sla' ? coverage(norm) : null)) : null;
 }
 
 async function analyzeWithClaude(host: Host, affairId: string, userId: string | null, passages: SourcePassage[], ctx: Awaited<ReturnType<typeof affairName>>, rules: AnalysisResult): Promise<{ result: AnalysisResult; model: string; stats: Record<string, number> }> {
@@ -46,7 +50,36 @@ async function analyzeWithClaude(host: Host, affairId: string, userId: string | 
   return { model, stats: { claude: findings.length, extraitsRefuses: refused, ajoutsRegles: missed.length }, result: { findings: [...findings, ...missed], hints: rules.hints, brief: data.synthese.map((s) => ({ title: s.titre, items: s.lignes.map((l) => ({ text: l.texte, refs: l.constats.filter((i) => i >= 0 && i < findings.length) })) })) } };
 }
 
-/** Exécute l'analyse et enregistre les constats. Ce qu'une personne a déjà revu est conservé tel quel. */
+const worth = (v: FindingValue | null): string => JSON.stringify(v ? Object.entries(v).filter(([k]) => k !== 'label').sort(([x], [y]) => x.localeCompare(y)) : null);
+/** Rapproche la nouvelle lecture du dossier de ce qui a déjà été revu. Les meilleurs rapprochements sont attribués d'abord ; `same` dit si le client a gardé sa demande telle quelle. */
+function pairAll(kept: any[], findings: DraftFinding[]): Map<number, { k: any; same: boolean }> {
+  const count = (list: (FindingValue | null)[]) => { const n = new Map<string, number>(); for (const v of list) { const m = measureOf(v); if (m) n.set(m, (n.get(m) ?? 0) + 1); } return n; };
+  const before = count(kept.map((k) => k.value)), now = count(findings.map((f) => f.value)), out = new Map<number, { k: any; same: boolean }>(), used = new Set<string>(), found: { i: number; k: any; same: boolean; score: number }[] = [];
+  // Deux phrases qui ne diffèrent que par leurs nombres disent la même chose : les nombres se comparent à part.
+  const words = (t: string) => new Set(stems(t).filter((w) => !/^\d/.test(w)));
+  const old = kept.map((k) => ({ k, m: measureOf(k.value), quote: k.sourceExcerpt ? normalize(k.sourceExcerpt) : null, texts: [k.statement, ...(k.original ? [k.original.statement] : [])].map((t: string) => ({ st: words(t), n: numbersOf(normalize(t)) })) }));
+  findings.forEach((f, i) => {
+    const m = measureOf(f.value), st = words(f.statement), n = numbersOf(normalize(f.statement)), quote = f.excerpt ? normalize(f.excerpt) : null;
+    for (const o of old) {
+      // « 26 applications, dont 5 critiques » : une phrase, deux mesures, deux constats.
+      if ((o.k.category !== f.category && o.k.original?.category !== f.category) || (m && o.m && m !== o.m)) continue;
+      // Un constat corrigé se retrouve par son énoncé d'origine : la correction, elle, ne figure pas dans le dossier.
+      const best = o.texts.map((t) => ({ ...t, s: jaccard(t.st, st) })).sort((x, y) => y.s - x.s)[0]!, quoted = !!quote && quote === o.quote, s = quoted ? 1 : best.s, measured = !!m && m === o.m, alone = measured && before.get(m!) === 1 && now.get(m!) === 1;
+      // Un volume se juge sur lui seul : « 210 serveurs et 6 bases » ne change pas les 6 bases.
+      const kept = o.k.status === 'corrige' || worth(o.k.value) === worth(f.value), same = quoted || (measured && f.value!.kind === 'volume' && o.k.status !== 'corrige' ? kept : best.n === n && (!f.value || !o.k.value || kept));
+      // Ce qu'une personne a saisi elle-même n'est jamais réécrit : une valeur différente devient un second constat.
+      if ((s <= 0.75 && !(measured && s > 0.35) && !alone) || (o.k.origin === 'humain' && !same)) continue;
+      found.push({ i, k: o.k, same, score: (same ? 2 : 0) + (measured ? 1 : 0) + s });
+    }
+  });
+  for (const x of found.sort((p, q) => q.score - p.score)) if (!out.has(x.i) && !used.has(x.k.id)) { out.set(x.i, { k: x.k, same: x.same }); used.add(x.k.id); }
+  // Un tableau devenu phrase : quand il ne reste, de part et d'autre, qu'un constat pour la même mesure, c'est la même demande écrite autrement.
+  const left = Map.groupBy(old.filter((o) => o.m && !used.has(o.k.id) && o.k.origin !== 'humain' && o.k.status !== 'corrige'), (o) => `${o.k.category} ${o.m}`), fresh = Map.groupBy(findings.map((f, i) => ({ i, f, m: measureOf(f.value) })).filter((x) => x.m && !out.has(x.i)), (x) => `${x.f.category} ${x.m}`);
+  for (const [m, list] of fresh) { const twins = left.get(m); if (list.length === 1 && twins?.length === 1) out.set(list[0]!.i, { k: twins[0]!.k, same: false }); }
+  return out;
+}
+
+/** Exécute l'analyse et enregistre les constats. Ce qu'une personne a déjà revu est conservé, sauf si le client a changé la valeur : le constat repasse alors à revoir, avec sa lecture précédente. */
 export async function runAnalysis(host: Host, runId: string, report: (p: number, s: string) => Promise<void> = async () => {}): Promise<void> {
   const db = host.db, run = await db.one<any>(`select * from analysis_runs where id = $1`, [runId]);
   if (!run) throw new FatalJobError('Analyse supprimée.');
@@ -70,26 +103,38 @@ export async function runAnalysis(host: Host, runId: string, report: (p: number,
   }
   await step(80, 'Enregistrement des constats');
   await db.tx(async (t) => {
-    const kept = await t.q<any>(`select id, code, title, statement, category from findings where affair_id = $1 and (status <> 'propose' or origin = 'humain')`, [run.affairId]);
+    const kept = await t.q<any>(`select f.*, ${PERSON('u', 'reviewer')} from findings f left join users u on u.id = f.reviewed_by where affair_id = $1 and (status <> 'propose' or origin = 'humain')`, [run.affairId]), used = new Set<string>(), pairs = pairAll(kept, result.findings), moved: { code: string; avant: string; apres: string }[] = [], at = new Date().toISOString();
     await t.q(`delete from findings where affair_id = $1 and status = 'propose' and origin <> 'humain'`, [run.affairId]);
     let n = kept.reduce((m, k) => Math.max(m, +(k.code.match(/\d+/)?.[0] ?? 0)), 0);
     const by = new Map(passages.map((p) => [p.id, p])), ids: (string | null)[] = [], rows: any[] = [], codes: string[] = [];
-    for (const f of result.findings) {
-      const twin = kept.find((k) => k.category === f.category && jaccard(stems(k.statement), stems(f.statement)) > 0.75);
-      if (twin) { ids.push(twin.id); codes.push(twin.code); continue; }
-      const p = f.passageId ? by.get(f.passageId) : null, id = newId('cst'), code = `C${String(++n).padStart(3, '0')}`;
+    for (const [i, f] of result.findings.entries()) {
+      const p = f.passageId ? by.get(f.passageId) : null, pair = pairs.get(i), source = p && f.excerpt ? { sourceVersionId: p.versionId, sourcePassageId: p.id, sourceDocument: p.document, sourcePage: p.page, sourceSection: p.section, sourceExcerpt: f.excerpt, sourceVerified: quoteFound(f.excerpt, p.text) } : {};
+      if (pair) {
+        const { k, same } = pair;
+        used.add(k.id); ids.push(k.id); codes.push(k.code);
+        if (same) { if (k.origin !== 'humain' && Object.keys(source).length) await t.update('findings', k.id, { ...source, ...(k.original ? {} : { statement: f.statement }) }); continue; }
+        // Le client a changé son texte : la nouvelle lecture prend la place, l'ancienne reste à côté, et quelqu'un doit la revoir.
+        moved.push({ code: k.code, avant: k.title, apres: f.title });
+        await t.update('findings', k.id, { title: f.title, statement: f.statement, value: f.value, topics: f.topics, obligation: f.obligation, category: f.category, weight: f.weight, ...source, status: 'propose', original: null, reviewedBy: null, reviewedAt: null, updatedAt: at, superseded: { at, title: k.title, statement: k.statement, value: k.value, status: k.status, reviewer: k.reviewer, document: k.sourceDocument } });
+        continue;
+      }
+      const id = newId('cst'), code = `C${String(++n).padStart(3, '0')}`;
       ids.push(id); codes.push(code);
       rows.push({ id, affairId: run.affairId, runId, code, category: f.category, nature: f.nature, obligation: f.obligation, title: f.title, statement: f.statement, priority: f.priority, weight: f.weight, topics: f.topics, value: f.value, confidence: f.confidence, origin: rulesFindings.has(f) ? 'regles' : 'claude', sourceVersionId: p?.versionId ?? null, sourcePassageId: p?.id ?? null, sourceDocument: p?.document ?? null, sourcePage: p?.page ?? null, sourceSection: p?.section ?? null, sourceExcerpt: f.excerpt, sourceVerified: !!p && !!f.excerpt && quoteFound(f.excerpt, p.text) });
     }
     await t.insert('findings', rows);
+    // Un constat revu dont l'extrait a disparu du dossier : la demande a peut-être été retirée. Rien n'est supprimé, la question est posée.
+    const gone = kept.filter((k) => !used.has(k.id) && k.origin !== 'humain' && k.sourceExcerpt && k.sourceVerified && !passages.some((p) => quoteFound(k.sourceExcerpt, p.text)));
+    for (const k of gone) await t.update('findings', k.id, { sourceVerified: false, ...(k.status === 'rejete' ? {} : { status: 'propose', reviewedBy: null, reviewedAt: null }), updatedAt: at, superseded: { at, gone: true, title: k.title, statement: k.statement, value: k.value, status: k.status, reviewer: k.reviewer, document: k.sourceDocument } });
     const existing = new Set((await t.q<any>(`select finding_id from client_questions where affair_id = $1`, [run.affairId])).map((x) => x.findingId));
     await t.q(`delete from client_questions where affair_id = $1 and status = 'a_poser' and origin <> 'humain' and finding_id is null`, [run.affairId]);
     await t.insert('client_questions', result.findings.map((f, i) => ({ f, id: ids[i]! })).filter((x) => x.f.question && !existing.has(x.id)).map((x) => ({ id: newId('qst'), affairId: run.affairId, findingId: x.id, text: x.f.question, origin: engine })));
     const version = ((await t.one<any>(`select max(version) as v from briefs where affair_id = $1`, [run.affairId]))?.v ?? 0) + 1;
     await t.insert('briefs', { id: newId('brf'), affairId: run.affairId, version, origin: engine, content: result.brief.map((s) => ({ title: s.title, items: s.items.map((i) => ({ text: i.text, refs: i.refs.map((r) => codes[r]).filter(Boolean) })) })), createdBy: run.createdBy });
-    await t.update('analysis_runs', runId, { status: 'terminee', progress: 100, step: 'Terminée', engine, model, finishedAt: new Date().toISOString(), stats: { ...stats, passages: passages.length, constats: rows.length, conserves: kept.length } });
-    await journal(t, SYSTEM, { action: 'analyser', objectType: 'analyse', objectId: runId, affairId: run.affairId, summary: `Analyse terminée : ${rows.length} constats (${engine === 'claude' ? model : 'moteur de règles'})`, details: stats });
-    await notify(t, [run.createdBy, a.ownerId], { kind: 'analyse', title: `Analyse terminée pour ${a.reference}`, body: `${rows.length} constats à revoir`, link: `/affaires/${run.affairId}/analyse`, affairId: run.affairId });
+    await t.update('analysis_runs', runId, { status: 'terminee', progress: 100, step: 'Terminée', engine, model, finishedAt: new Date().toISOString(), stats: { ...stats, passages: passages.length, constats: rows.length, conserves: kept.length - moved.length - gone.length, modifies: moved.length, disparus: gone.length } });
+    await journal(t, SYSTEM, { action: 'analyser', objectType: 'analyse', objectId: runId, affairId: run.affairId, summary: `Analyse terminée : ${rows.length} constats (${engine === 'claude' ? model : 'moteur de règles'})${moved.length ? `, ${plural(moved.length, 'constat modifié', 'constats modifiés')} par le client` : ''}${gone.length ? `, ${plural(gone.length, 'constat')} dont l’extrait a disparu` : ''}`, details: { ...stats, ...(moved.length ? { modifies: moved } : {}), ...(gone.length ? { disparus: gone.map((k) => k.code) } : {}) } });
+    const live = (await t.one<any>(`select id, state, submitted_at, due_at, questions_due_on, defense_on from affairs where id = $1`, [run.affairId]))!, gaps = await dateGaps(t, live);
+    await notify(t, [run.createdBy, a.ownerId], { kind: 'analyse', title: `Analyse terminée pour ${a.reference}`, body: `${gaps.length ? `Le dossier donne une autre date pour ${gaps.map((g) => `${g.label} : ${formatDay(g.day)}${g.time ? ` à ${formatTime(g.time)}` : ''}`).join(' ; ')}. ` : ''}${plural(rows.length, 'constat')} à revoir${moved.length ? `. ${plural(moved.length, 'valeur a changé', 'valeurs ont changé')} dans le dossier : ${moved.slice(0, 5).map((m) => m.code).join(', ')}` : ''}${gone.length ? `. ${plural(gone.length, 'extrait ne figure', 'extraits ne figurent')} plus dans le dossier` : ''}`, link: `/affaires/${run.affairId}/analyse`, affairId: run.affairId });
   });
   await suggestKnowledge(host, run.affairId);
 }
@@ -102,6 +147,8 @@ export const analysisJobs: Record<string, JobHandler> = {
 const findingInput = z.object({
   category: z.enum(cats), nature: z.enum(Object.keys(NATURES) as [string, ...string[]]), obligation: z.enum(Object.keys(OBLIGATIONS) as [string, ...string[]]), title: z.string().trim().min(3).max(160), statement: z.string().trim().min(3).max(2000), priority: z.enum(Object.keys(PRIORITIES) as [string, ...string[]]), weight: z.number().min(0).max(100).nullish(), reviewNote: z.string().trim().max(1000).nullish(),
 });
+/** Une supposition n'engage pas le client : seul un fait du dossier peut porter une obligation. */
+const binding = (nature: string, obligation: string) => { if (obligation === 'obligatoire' && !['fait', 'deduction'].includes(nature)) throw invalid('Une hypothèse, une recommandation ou un point à confirmer ne peut pas être obligatoire : seul ce que dit le dossier l’est.'); };
 const findingOf = async (db: Db, affairId: string, id: string) => { const f = await db.one<any>(`select * from findings where id = $1 and affair_id = $2`, [id, affairId]); if (!f) throw notFound('Constat'); return f; };
 
 export const analysisRoutes: Route[] = [
@@ -122,12 +169,15 @@ export const analysisRoutes: Route[] = [
     method: 'GET', path: '/affaires/:affairId/constats', tag: 'Analyse', summary: 'Lister les constats et leurs sources', access: { affaire: 'lecture' },
     async handler(c) {
       const rows = await c.db.q<any>(`select f.*, ${PERSON('u', 'reviewer')}, coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'code', t.code, 'title', t.title, 'status', t.status) order by t.code) from task_findings x join tasks t on t.id = x.task_id where x.finding_id = f.id and t.status <> 'annulee'), '[]') as tasks from findings f left join users u on u.id = f.reviewed_by where f.affair_id = $1 order by f.code`, [c.affair.id]);
-      return c.reach === 'contribution' ? rows.filter((r) => r.status !== 'rejete' && r.category !== 'budget') : rows;
+      if (c.reach !== 'contribution') return rows;
+      const { hidden, stripped } = await closedFindings(c.db, c.affair.id, c.user.id);
+      return rows.filter((r) => r.status !== 'rejete' && !hidden.has(r.id)).map((r) => (stripped.has(r.id) ? { ...r, sourceReserved: true, sourceVersionId: null, sourcePassageId: null, sourceDocument: null, sourcePage: null, sourceSection: null, sourceExcerpt: null, superseded: r.superseded && { ...r.superseded, document: null } } : r));
     },
   }),
   route({
     method: 'POST', path: '/affaires/:affairId/constats', tag: 'Analyse', summary: 'Ajouter un constat', access: { affaire: 'analyse.revoir' }, body: findingInput,
     async handler(c) {
+      binding(c.body.nature, c.body.obligation);
       const n = await c.db.one<any>(`select coalesce(max(substring(code from '\\d+')::int), 0) + 1 as n from findings where affair_id = $1`, [c.affair.id]), id = newId('cst'), code = `C${String(n!.n).padStart(3, '0')}`;
       await c.db.insert('findings', { ...c.body, id, code, affairId: c.affair.id, topics: topicsOf(normalize(`${c.body.title} ${c.body.statement}`)), value: valueOf(c.body.category, c.body.statement), origin: 'humain', status: 'accepte', confidence: 'haute', reviewedBy: c.user.id, reviewedAt: new Date().toISOString() });
       await journal(c.db, c.user, { action: 'creer', objectType: 'constat', objectId: id, affairId: c.affair.id, summary: `Constat ${code} ajouté : ${c.body.title}` }, c.requestId);
@@ -138,6 +188,9 @@ export const analysisRoutes: Route[] = [
     method: 'PATCH', path: '/affaires/:affairId/constats/:findingId', tag: 'Analyse', summary: 'Corriger un constat', access: { affaire: 'analyse.revoir' }, body: findingInput.partial(),
     async handler(c) {
       const f = await findingOf(c.db, c.affair.id, c.params.findingId!), b = patchOf(c), changed = Object.keys(b).filter((k) => k !== 'reviewNote' && b[k] !== f[k]);
+      // Changer un fait en hypothèse lui retire son caractère obligatoire, sans qu'il faille y penser.
+      if (b.nature && b.obligation === undefined && f.obligation === 'obligatoire' && !['fait', 'deduction'].includes(b.nature)) { b.obligation = 'information'; changed.push('obligation'); }
+      binding(b.nature ?? f.nature, b.obligation ?? f.obligation);
       const text = b.statement ?? f.statement, category = b.category ?? f.category;
       await c.db.update('findings', f.id, { ...b, ...(b.statement || b.category ? { value: f.value?.kind === 'date' ? f.value : (valueOf(category, text) ?? f.value), topics: topicsOf(normalize(`${b.title ?? f.title} ${text}`)) } : {}), ...(changed.length ? { status: 'corrige', original: f.original ?? { title: f.title, statement: f.statement, category: f.category, nature: f.nature, obligation: f.obligation, priority: f.priority } } : {}), reviewedBy: c.user.id, reviewedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       if (changed.length) await journal(c.db, c.user, { action: 'corriger', objectType: 'constat', objectId: f.id, affairId: c.affair.id, summary: `Constat ${f.code} corrigé : ${fieldNames(changed)}`, details: { avant: Object.fromEntries(changed.map((k) => [k, f[k]])), apres: b } }, c.requestId);
@@ -151,12 +204,12 @@ export const analysisRoutes: Route[] = [
       return { updated: rows.length };
     },
   }),
-  route({ method: 'GET', path: '/affaires/:affairId/synthese', tag: 'Analyse', summary: 'Lire la synthèse exécutive', access: { affaire: 'lecture' }, handler: async (c) => (await c.db.one(`select b.*, ${PERSON('u', 'author')} from briefs b left join users u on u.id = b.created_by where b.affair_id = $1 order by b.version desc limit 1`, [c.affair.id])) ?? { content: [], version: 0 } }),
+  route({ method: 'GET', path: '/affaires/:affairId/synthese', tag: 'Analyse', summary: 'Lire la synthèse exécutive', access: { affaire: 'lecture' }, async handler(c) { const b = (await c.db.one<any>(`select b.*, ${PERSON('u', 'author')} from briefs b left join users u on u.id = b.created_by where b.affair_id = $1 order by b.version desc limit 1`, [c.affair.id])) ?? { content: [], version: 0 }; return c.reach === 'contribution' ? { ...b, content: openBrief(b.content, (await closedFindings(c.db, c.affair.id, c.user.id)).hidden) } : b; } }),
   route({
     method: 'PUT', path: '/affaires/:affairId/synthese', tag: 'Analyse', summary: 'Réécrire la synthèse exécutive', access: { affaire: 'analyse.revoir' }, body: z.object({ content: z.array(z.object({ title: z.string().trim().min(1).max(100), items: z.array(z.object({ text: z.string().trim().min(1).max(1200), refs: z.array(z.string()).max(20) })).max(20) })).max(14) }),
     async handler(c) { const v = ((await c.db.one<any>(`select max(version) as v from briefs where affair_id = $1`, [c.affair.id]))?.v ?? 0) + 1; await c.db.insert('briefs', { id: newId('brf'), affairId: c.affair.id, version: v, origin: 'humain', content: c.body.content, createdBy: c.user.id }); await journal(c.db, c.user, { action: 'modifier', objectType: 'synthese', affairId: c.affair.id, summary: `Synthèse réécrite, version ${v}` }, c.requestId); return { version: v }; },
   }),
-  route({ method: 'GET', path: '/affaires/:affairId/questions', tag: 'Analyse', summary: 'Lister les questions au client', access: { affaire: 'lecture' }, handler: (c) => c.db.q(`select q.*, f.code as finding_code, f.title as finding_title, f.priority from client_questions q left join findings f on f.id = q.finding_id where q.affair_id = $1 and (f.id is null or f.status <> 'rejete') order by coalesce(f.priority, 'P3'), q.created_at`, [c.affair.id]) }),
+  route({ method: 'GET', path: '/affaires/:affairId/questions', tag: 'Analyse', summary: 'Lister les questions au client', access: { affaire: 'lecture' }, async handler(c) { const rows = await c.db.q<any>(`select q.*, f.code as finding_code, f.title as finding_title, f.priority from client_questions q left join findings f on f.id = q.finding_id where q.affair_id = $1 and (f.id is null or f.status <> 'rejete') order by coalesce(f.priority, 'P3'), q.created_at`, [c.affair.id]); if (c.reach !== 'contribution') return rows; const { hidden } = await closedFindings(c.db, c.affair.id, c.user.id); return rows.filter((r) => !r.findingId || !hidden.has(r.findingId)); } }),
   route({ method: 'POST', path: '/affaires/:affairId/questions', tag: 'Analyse', summary: 'Ajouter une question', access: { affaire: 'analyse.revoir' }, body: z.object({ text: z.string().trim().min(8).max(1000), findingId: z.string().nullish() }), async handler(c) { if (c.body.findingId) await findingOf(c.db, c.affair.id, c.body.findingId); const id = newId('qst'); await c.db.insert('client_questions', { id, affairId: c.affair.id, text: c.body.text, findingId: c.body.findingId ?? null, createdBy: c.user.id }); return { id }; } }),
   route({
     method: 'PATCH', path: '/affaires/:affairId/questions/:questionId', tag: 'Analyse', summary: 'Suivre une question', access: { affaire: 'analyse.revoir' }, body: z.object({ text: z.string().trim().min(8).max(1000), status: z.enum(['a_poser', 'posee', 'repondue', 'abandonnee']), answer: z.string().trim().max(3000).nullable() }).partial(),
@@ -166,7 +219,7 @@ export const analysisRoutes: Route[] = [
       if (b.answer && !b.status) b.status = 'repondue';
       if (b.status === 'repondue' && !(b.answer ?? q.answer)) throw invalid('Indiquez la réponse du client.');
       await c.db.update('client_questions', q.id, { ...b, ...(b.status === 'posee' ? { askedOn: today() } : {}), ...(b.status === 'repondue' ? { answeredOn: today() } : {}) });
-      if (b.status) await journal(c.db, c.user, { action: 'question', objectType: 'question', objectId: q.id, affairId: c.affair.id, summary: `Question ${({ a_poser: 'à poser', posee: 'posée', repondue: 'répondue', abandonnee: 'abandonnée' } as any)[b.status]}`, details: b }, c.requestId);
+      if (b.status) await journal(c.db, c.user, { action: 'question', objectType: 'question', objectId: q.id, affairId: c.affair.id, summary: `Question ${({ a_poser: 'à poser', posee: 'posée', repondue: 'répondue', abandonnee: 'abandonnée' } as any)[b.status]} : ${truncate(b.text ?? q.text, 120)}`, details: b }, c.requestId);
     },
   }),
   route({

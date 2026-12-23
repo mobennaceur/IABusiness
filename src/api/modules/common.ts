@@ -18,8 +18,19 @@ export const PERSON = (alias: string, as: string) => `case when ${alias}.id is n
 
 export async function loadFindings(db: Db, affairId: string, scope: 'retenus' | 'utiles' | 'tous' = 'utiles'): Promise<(PlanFinding & { status: string })[]> {
   const cond = scope === 'retenus' ? `and status in ('accepte', 'corrige')` : scope === 'utiles' ? `and status <> 'rejete'` : '';
-  return db.q(`select id, code, category, obligation, priority, title, statement, topics, value, weight, status from findings where affair_id = $1 ${cond} order by code`, [affairId]);
+  return db.q(`select id, code, category, nature, obligation, priority, title, statement, topics, value, weight, status from findings where affair_id = $1 ${cond} order by code`, [affairId]);
 }
+/**
+ * Ce qu'un contributeur ne lit pas de l'analyse : le budget du client, et ce qui vient d'un document à diffusion restreinte.
+ * Une exigence qui fonde sa propre tâche lui reste ouverte, sans l'extrait ni sa place dans le document. Les codes servent à la synthèse, qui cite les constats par leur code.
+ */
+export async function closedFindings(db: Db, affairId: string, userId: string): Promise<{ hidden: Set<string>; stripped: Set<string> }> {
+  const rows = await db.q<{ id: string; code: string; own: boolean }>(`select f.id, f.code, f.category <> 'budget' and exists (select 1 from task_findings x join tasks t on t.id = x.task_id where x.finding_id = f.id and (t.assignee_id = $2 or exists (select 1 from task_contributors k where k.task_id = t.id and k.user_id = $2))) as own from findings f
+    where f.affair_id = $1 and (f.category = 'budget' or exists (select 1 from documents d where d.affair_id = f.affair_id and d.confidentiality = 'restreinte' and (position(d.name in f.statement) > 0 or exists (select 1 from document_versions v where v.document_id = d.id and v.id = f.source_version_id))))`, [affairId, userId]);
+  return { hidden: new Set(rows.filter((r) => !r.own).flatMap((r) => [r.id, r.code])), stripped: new Set(rows.filter((r) => r.own).map((r) => r.id)) };
+}
+export type BriefContent = { title: string; items: { text: string; refs?: string[] }[] }[];
+export const openBrief = (content: BriefContent, hidden: Set<string>): BriefContent => content.map((s) => ({ ...s, items: s.items.filter((i) => !(i.refs ?? []).some((r) => hidden.has(r))) })).filter((s) => s.items.length);
 export type TaskRow = LiveTask & { affairId: string; code: string; title: string; phase: string; family: string | null; activityId: string | null; assigneeId: string | null; priority: string; validatedAt: string | null };
 export async function loadPlan(db: Db, affairIds: string[]): Promise<Map<string, { tasks: TaskRow[]; edges: Edge[] }>> {
   const out = new Map(affairIds.map((id) => [id, { tasks: [] as TaskRow[], edges: [] as Edge[] }]));
@@ -42,9 +53,9 @@ export interface Health { level: HealthLevel; summary: string; daysLeft: number 
 const PAST: Stage[] = ['remise', 'resultat', 'rex', 'cloture'];
 /** Santé d'une affaire : lue dans ses tâches et ses dates, jamais saisie à la main. */
 export function healthOf(a: AffairRow, plan: { tasks: TaskRow[]; edges: Edge[] }, t: Thresholds, pending: { label: string; openedAt: string | null; id: string }[] = [], people: Map<string, string> = new Map()): Health & { projection: Projection } {
-  const now = today(), due = a.dueAt ? dayOf(a.dueAt) : null, work = plan.tasks.filter((x) => x.status !== 'annulee' && !x.parentId), done = work.filter((x) => x.status === 'validee').length, weight = (x: TaskRow) => (x.kind === 'jalon' ? 0.5 : Math.max(0.5, x.effortDays ?? 1)), total = work.reduce((n, x) => n + weight(x), 0);
+  const now = today(), due = a.dueAt ? dayOf(a.dueAt) : null, work = plan.tasks.filter((x) => x.status !== 'annulee' && !x.parentId), real = work.filter((x) => x.kind !== 'jalon'), done = real.filter((x) => x.status === 'validee').length, weight = (x: TaskRow) => (x.kind === 'jalon' ? 0.5 : Math.max(0.5, x.effortDays ?? 1)), total = work.reduce((n, x) => n + weight(x), 0);
   const progress = total ? Math.round(work.reduce((n, x) => n + weight(x) * (x.status === 'validee' ? 100 : x.status === 'a_valider' ? 90 : x.progress), 0) / total) : 0, p = project(plan.tasks, plan.edges, now, due), alerts: Alert[] = [];
-  const base = { daysLeft: due ? diffDays(now, due) : null, workdaysLeft: due ? businessDaysBetween(now, due) : null, progress, done, total: work.length, projection: p };
+  const base = { daysLeft: due ? diffDays(now, due) : null, workdaysLeft: due ? businessDaysBetween(now, due) : null, progress, done, total: real.length, projection: p };
   if (a.submittedAt || PAST.includes(a.stage as Stage) || a.state === 'abandonnee') return { ...base, level: 'terminee', summary: a.state === 'abandonnee' ? 'Réponse abandonnée' : a.submittedAt ? `Offre remise le ${formatDay(dayOf(a.submittedAt))}` : STAGES[a.stage as Stage].label, margin: null, finish: null, alerts };
   const who = (x: TaskRow) => (x.assigneeId && people.get(x.assigneeId)) || 'personne';
   if (due && due < now) alerts.push({ kind: 'echeance', level: 'risque', title: `Date de remise dépassée depuis le ${formatDay(due)}`, detail: 'L’offre n’est pas enregistrée comme remise.', tab: 'synthese' });

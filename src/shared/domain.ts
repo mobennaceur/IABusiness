@@ -65,13 +65,15 @@ export const NATURES: Record<Nature, { label: string; help: string }> = {
 export type Category =
   | 'contexte' | 'objectif' | 'fonctionnel' | 'technique' | 'architecture' | 'securite' | 'reglementaire' | 'sla'
   | 'planning' | 'organisation' | 'competence' | 'livrable' | 'critere' | 'eliminatoire' | 'volumetrie' | 'budget'
-  | 'ambiguite' | 'contradiction' | 'manquant' | 'risque';
+  | 'exclusion' | 'contractuel' | 'ambiguite' | 'contradiction' | 'manquant' | 'risque';
 export const CATEGORIES: Record<Category, { label: string; group: 'cadre' | 'exigence' | 'reponse' | 'vigilance' }> = {
   contexte: { label: 'Contexte', group: 'cadre' },
   objectif: { label: 'Objectif', group: 'cadre' },
   volumetrie: { label: 'Volumétrie', group: 'cadre' },
   budget: { label: 'Budget', group: 'cadre' },
   planning: { label: 'Planning', group: 'cadre' },
+  contractuel: { label: 'Cadre contractuel', group: 'cadre' },
+  exclusion: { label: 'Hors périmètre', group: 'cadre' },
   fonctionnel: { label: 'Exigence fonctionnelle', group: 'exigence' },
   technique: { label: 'Exigence technique', group: 'exigence' },
   architecture: { label: 'Contrainte d’architecture', group: 'exigence' },
@@ -229,10 +231,10 @@ export const MATCH_CRITERIA: Record<MatchCriterion, { label: string; weight: num
 
 /* ---------- Connaissance ---------- */
 
-export type KnowledgeKind = 'bonne_pratique' | 'erreur' | 'risque' | 'hypothese' | 'estimation' | 'methode' | 'reference' | 'facteur_succes';
+export type KnowledgeKind = 'bonne_pratique' | 'erreur' | 'risque' | 'hypothese' | 'estimation' | 'methode' | 'coordination' | 'reference' | 'facteur_succes';
 export const KNOWLEDGE_KINDS: Record<KnowledgeKind, string> = {
   bonne_pratique: 'Bonne pratique', erreur: 'Erreur à éviter', risque: 'Risque rencontré', hypothese: 'Hypothèse réutilisable',
-  estimation: 'Repère de charge', methode: 'Méthode', reference: 'Référence', facteur_succes: 'Facteur de succès',
+  estimation: 'Repère de charge', methode: 'Méthode', coordination: 'Coordination', reference: 'Référence', facteur_succes: 'Facteur de succès',
 };
 
 /* ---------- Documents ---------- */

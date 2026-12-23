@@ -15,6 +15,7 @@ import { route, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { MODES } from './analysis.ts';
 import { loadFindings, loadPlan, PERSON } from './common.ts';
+import { retainedLessons } from './knowledge.ts';
 import { completeGate } from './lifecycle.ts';
 
 export async function auditInput(db: Db, affairId: string): Promise<AuditInput> {
@@ -22,8 +23,8 @@ export async function auditInput(db: Db, affairId: string): Promise<AuditInput> 
   const tasks = await db.q<any>(`select t.id, t.code, t.title, t.kind, t.gate, t.status, t.assignee_id, u.first_name || ' ' || u.last_name as assignee_name, t.acceptance, t.start_on, t.due_on, t.effort_days, t.progress, coalesce((select array_agg(finding_id) from task_findings x where x.task_id = t.id), '{}') as finding_ids from tasks t left join users u on u.id = t.assignee_id where t.affair_id = $1 and t.parent_id is null and coalesce(t.gate, '') not in ('audit', 'validation', 'proposition', 'remise') and coalesce(t.family, '') not in ('Chiffrage', 'Proposition')`, [affairId]);
   const deliverables = await db.q<any>(`select d.id, d.title, d.section, d.status, d.required, d.task_id, t.code as task_code, coalesce((select v.content from deliverable_versions v where v.deliverable_id = d.id order by v.version desc limit 1), '') as content from deliverables d join tasks t on t.id = d.task_id where d.affair_id = $1 and t.status <> 'annulee' order by t.position, d.position`, [affairId]);
   const settled = new Set((await db.q<any>(`select finding_id from client_questions where affair_id = $1 and status in ('posee', 'repondue') and finding_id is not null`, [affairId])).map((x) => x.findingId as string));
-  const missions = ['regie', 'hybride'].includes(a.serviceType) ? (await db.q<any>(`select m.id, m.title, m.headcount, coalesce((select jsonb_agg(jsonb_build_object('name', k.first_name || ' ' || k.last_name, 'confirmed', k.availability = 'confirmee', 'rateGap', coalesce(x.proposed_rate, k.daily_rate) - m.rate_ceiling)) from candidacies x join consultants k on k.id = x.consultant_id where x.mission_id = m.id and x.status in ('shortlist', 'en_validation', 'valide')), '[]') as shortlisted from missions m where m.affair_id = $1`, [affairId])) : undefined;
-  return { clientName: a.clientName, serviceType: a.serviceType, today: today(), dueDay: a.dueAt ? dayOf(a.dueAt) : null, findings, tasks, edges, deliverables, settled, missions };
+  const missions = ['regie', 'hybride'].includes(a.serviceType) ? (await db.q<any>(`select m.id, m.title, m.headcount, coalesce((select jsonb_agg(jsonb_build_object('name', k.first_name || ' ' || k.last_name, 'confirmed', k.availability = 'confirmee', 'rateGap', coalesce(x.proposed_rate, k.daily_rate) - m.rate_ceiling, 'late', coalesce(k.available_from > m.start_on, false))) from candidacies x join consultants k on k.id = x.consultant_id where x.mission_id = m.id and x.status in ('shortlist', 'en_validation', 'valide')), '[]') as shortlisted from missions m where m.affair_id = $1`, [affairId])) : undefined;
+  return { clientName: a.clientName, serviceType: a.serviceType, today: today(), dueDay: a.dueAt ? dayOf(a.dueAt) : null, findings, tasks, edges, deliverables, settled, missions, lessons: await retainedLessons(db, affairId) };
 }
 export async function runAudit(host: Host, auditId: string, report: (p: number, s: string) => Promise<void> = async () => {}): Promise<void> {
   const db = host.db, q = await db.one<any>(`select * from quality_audits where id = $1`, [auditId]);
@@ -37,7 +38,7 @@ export async function runAudit(host: Host, auditId: string, report: (p: number, 
     const st = await host.ai.status(db);
     if (st.ready) {
       await report(45, 'Relecture par Claude');
-      const texts = input.deliverables.filter((d) => d.content.trim()), r = await host.ai.run(db, { purpose: 'audit', system: AUDIT_SYSTEM, schema: auditSchema, effort: 'high', affairId: q.affairId, userId: q.createdBy, context: `<exigences client="${attr(input.clientName)}">\n${input.findings.map((f) => `${f.code} [${f.category}, ${f.obligation}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>\n<contributions>\n${texts.map((d) => `<contribution id="${d.id}" titre="${attr(d.title)}" rubrique="${attr(d.section ?? '')}">\n${inert(d.content)}\n</contribution>`).join('\n')}\n</contributions>`, prompt: `Audite ce dossier avant chiffrage.\n<planning>${packed(input.tasks.map((t) => ({ code: t.code, titre: t.title, statut: t.status, responsable: t.assigneeName, echeance: t.dueOn })))}</planning>\n<deja_releve>${packed(rules.slice(0, 40).map((x) => x.problem))}</deja_releve>` });
+      const texts = input.deliverables.filter((d) => d.content.trim()), r = await host.ai.run(db, { purpose: 'audit', system: AUDIT_SYSTEM, schema: auditSchema, effort: 'high', affairId: q.affairId, userId: q.createdBy, context: `<exigences client="${attr(input.clientName)}">\n${input.findings.map((f) => `${f.code} [${f.category}, ${f.obligation}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>\n<contributions>\n${texts.map((d) => `<contribution id="${d.id}" titre="${attr(d.title)}" rubrique="${attr(d.section ?? '')}">\n${inert(d.content)}\n</contribution>`).join('\n')}\n</contributions>`, prompt: `Audite ce dossier avant chiffrage.\n<planning>${packed(input.tasks.map((t) => ({ code: t.code, titre: t.title, statut: t.status, responsable: t.assigneeName, echeance: t.dueOn })))}</planning>\n<deja_releve>${packed(rules.slice(0, 40).map((x) => x.problem))}</deja_releve>${input.lessons?.length ? `\n<enseignements_retenus>${packed(input.lessons.map((l) => `${l.title} : ${l.content}`))}</enseignements_retenus>` : ''}` });
       model = r.model; engine = 'claude';
       const by = new Map(input.deliverables.map((d) => [d.id, d])), codes = new Map(input.findings.map((f) => [f.code, f])), extra: typeof all = [];
       let dropped = 0;
@@ -85,13 +86,25 @@ export const qualityRoutes: Route[] = [
     },
   }),
   route({
-    method: 'POST', path: '/affaires/:affairId/audits/:auditId/recommandations/:recoId', tag: 'Audit qualité', summary: 'Accepter, modifier ou refuser une recommandation', access: { affaire: 'audit.decider' }, body: z.object({ status: z.enum(['acceptee', 'modifiee', 'refusee', 'traitee', 'ouverte']), text: z.string().trim().max(3000).optional(), note: z.string().trim().max(1000).optional(), createTask: z.boolean().default(false) }),
+    method: 'POST', path: '/affaires/:affairId/audits/:auditId/recommandations/:recoId', tag: 'Audit qualité', summary: 'Accepter, modifier ou refuser une recommandation', access: { affaire: 'audit.decider' }, body: z.object({ status: z.enum(['acceptee', 'modifiee', 'refusee', 'traitee', 'ouverte']), text: z.string().trim().max(3000).optional(), note: z.string().trim().max(1000).optional(), createTask: z.boolean().default(false), /** Transmet la demande de refus à une direction, quand on ne peut pas refuser soi-même. */ ask: z.boolean().default(false) }),
     async handler(c) {
       const f = await c.db.one<any>(`select f.*, q.status as audit_status, q.number from quality_findings f join quality_audits q on q.id = f.audit_id where f.id = $1 and f.audit_id = $2 and f.affair_id = $3`, [c.params.recoId, c.params.auditId, c.affair.id]), b = c.body;
       if (!f) throw notFound('Recommandation');
       if (f.auditStatus === 'clos') throw conflict('Cet audit est clos. Lancez-en un nouveau.');
       if (b.status === 'refusee' && (!b.note || b.note.length < 8)) throw invalid('Un refus doit être justifié.');
-      if (b.status === 'refusee' && f.severity === 'bloquante' && !c.can('affaire.deroger')) throw forbidden('Le refus d’une anomalie bloquante relève d’une direction.');
+      if (b.status === 'refusee' && f.severity === 'bloquante' && !c.can('affaire.deroger')) {
+        if (!b.ask) throw forbidden('Le refus d’une anomalie bloquante relève d’une direction. Transmettez-lui la demande.');
+        const who = `${c.user.firstName} ${c.user.lastName}`, heads = await c.db.q<any>(`select d.director_id as id from affairs a join divisions d on d.id = a.division_id where a.id = $1 union select u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where r.key = 'direction_commerciale' and u.active`, [c.affair.id]);
+        await c.db.update('quality_findings', f.id, { decisionNote: `Refus demandé par ${who} : ${b.note}` });
+        await notify(c.db, heads.map((x) => x.id), { kind: 'audit', title: `Refus d’une anomalie bloquante demandé sur ${c.affair.reference}`, body: `${f.problem} Motif de ${who} : ${b.note}`, link: `/affaires/${c.affair.id}/audit`, affairId: c.affair.id }, c.user.id);
+        await journal(c.db, c.user, { action: 'demander', objectType: 'recommandation', objectId: f.id, affairId: c.affair.id, summary: `Refus d’une anomalie bloquante demandé à la direction : ${f.problem}`.slice(0, 240), details: { motif: b.note } }, c.requestId);
+        return { taskId: f.taskId, asked: true };
+      }
+      // Dire qu'une anomalie bloquante est traitée ne suffit pas : le contrôle est rejoué, ou une nouvelle version du texte doit exister.
+      if (b.status === 'traitee' && f.severity === 'bloquante' && !(c.can('affaire.deroger') && (b.note ?? '').length >= 8)) {
+        const audit = await c.db.one<any>(`select finished_at from quality_audits where id = $1`, [f.auditId]), still = f.origin === 'regles' ? auditByRules(await auditInput(c.db, c.affair.id)).some((x) => x.rule === f.rule && x.objectId === f.objectId && jaccard(stems(x.problem), stems(f.problem)) > 0.8) : f.objectType === 'livrable' && !(await c.db.one(`select 1 from deliverable_versions where deliverable_id = $1 and created_at > $2`, [f.objectId, audit!.finishedAt]));
+        if (still) throw conflict(f.origin === 'regles' ? 'Le contrôle relève encore cette anomalie : corrigez la contribution, ou transmettez la demande de refus à une direction.' : 'Aucune nouvelle version de la contribution depuis l’audit : corrigez-la avant de déclarer l’anomalie traitée.');
+      }
       if (b.status === 'modifiee' && !b.text) throw invalid('Indiquez la correction retenue.');
       let taskId = f.taskId as string | null;
       if (b.createTask && ['acceptee', 'modifiee'].includes(b.status) && !taskId) {

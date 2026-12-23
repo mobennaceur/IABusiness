@@ -8,6 +8,14 @@ import { missingAnswers } from './rex-form.ts';
 export interface Gate { key: string; label: string; ok: boolean; detail: string; waivable: boolean; tab: string }
 const n = async (db: Db, sql: string, p: unknown[]) => (await db.one<{ n: number }>(`select count(*)::int as n from ${sql}`, p))!.n;
 
+/** Date du dernier retour à une étape antérieure à celle-ci. Un audit ou un prix plus ancien ne dit rien du dossier repris. */
+export async function lastReturn(db: Db, a: Pick<AffairRow, 'id' | 'serviceType' | 'consultationType'>, before: Stage): Promise<string | null> {
+  const flow = stageFlow(a.serviceType as any, a.consultationType as any), at = (s: string | null) => flow.indexOf(s as Stage), rows = await db.q<any>(`select from_stage, to_stage, at from stage_history where affair_id = $1 order by at desc`, [a.id]);
+  return rows.find((r) => r.fromStage && at(r.toStage) >= 0 && at(r.toStage) < at(r.fromStage) && at(r.toStage) < at(before))?.at ?? null;
+}
+const since = (when: string | null, mark: string | null) => !!when && (!mark || new Date(when) > new Date(mark));
+/** Contributions validées après la clôture du dernier audit : l'audit ne les a pas lues. */
+export const unaudited = (db: Db, affairId: string, closedAt: string | null) => db.q<any>(`select code, title from tasks where affair_id = $1 and kind = 'tache' and status = 'validee' and validated_at > $2::timestamptz and coalesce(family, '') not in ('Chiffrage', 'Proposition', 'Correction d’audit') order by code`, [affairId, closedAt]);
 /** Conditions à remplir pour quitter l'étape en cours. */
 export async function gatesFor(db: Db, a: AffairRow): Promise<Gate[]> {
   const id = a.id, g: Gate[] = [], add = (key: string, label: string, ok: boolean, detail: string, tab: string, waivable = true) => g.push({ key, label, ok, detail, waivable, tab });
@@ -38,36 +46,43 @@ export async function gatesFor(db: Db, a: AffairRow): Promise<Gate[]> {
       break;
     }
     case 'staffing': {
-      const m = await db.q<any>(`select m.id, m.title, m.headcount, (select count(*)::int from candidacies c where c.mission_id = m.id and c.status in ('shortlist', 'en_validation', 'valide')) as kept, (select count(*)::int from candidacies c join consultants k on k.id = c.consultant_id where c.mission_id = m.id and c.status in ('shortlist', 'en_validation', 'valide') and k.availability <> 'confirmee') as unsure from missions m where m.affair_id = $1`, [id]);
+      const m = await db.q<any>(`select m.id, m.title, m.headcount, (select count(*)::int from candidacies c where c.mission_id = m.id and c.status in ('shortlist', 'en_validation', 'valide')) as kept, (select count(*)::int from candidacies c join consultants k on k.id = c.consultant_id where c.mission_id = m.id and c.status in ('shortlist', 'en_validation', 'valide') and k.availability <> 'confirmee') as unsure, (select count(*)::int from candidacies c where c.mission_id = m.id and c.status = 'valide') as agreed from missions m where m.affair_id = $1`, [id]);
       add('missions', 'Missions décrites', m.length > 0, m.length ? plural(m.length, 'mission') : 'À extraire ou à saisir', 'staffing', false);
       const short = m.filter((x) => x.kept < x.headcount), unsure = m.reduce((s, x) => s + x.unsure, 0);
       add('shortlist', 'Shortlist constituée', m.length > 0 && !short.length, short.length ? `À compléter : ${short.map((x) => x.title).join(', ')}` : 'Tous les postes sont couverts', 'staffing');
       add('disponibilites', 'Disponibilités confirmées', m.length > 0 && unsure === 0, unsure ? `${plural(unsure, 'disponibilité non confirmée', 'disponibilités non confirmées')}` : 'Confirmées', 'staffing', false);
-      const ok = await n(db, `approvals where affair_id = $1 and object_type = 'staffing' and status = 'approuve'`, [id]);
-      add('accord_profils', 'Profils validés en interne', ok > 0, ok ? 'Validation obtenue' : 'À soumettre', 'validation');
+      const open = m.filter((x) => x.agreed < x.headcount);
+      add('accord_profils', 'Profils validés en interne', m.length > 0 && !open.length, open.length ? `Accord à obtenir : ${open.map((x) => x.title).join(', ')}` : 'Validation obtenue', 'validation');
       break;
     }
     case 'audit': {
-      const last = await db.one<any>(`select id, status, score from quality_audits where affair_id = $1 order by number desc limit 1`, [id]);
-      add('audit', 'Audit qualité clos', last?.status === 'clos', last ? (last.status === 'clos' ? `Clos, score ${Math.round(last.score)}` : `En cours de traitement, score ${Math.round(last.score ?? 0)}`) : 'À lancer', 'audit', false);
+      const last = await db.one<any>(`select id, status, score, closed_at from quality_audits where affair_id = $1 order by number desc limit 1`, [id]), closed = last?.status === 'clos', fresh = closed && since(last.closedAt, await lastReturn(db, a, 'audit')), later = fresh ? await unaudited(db, id, last.closedAt) : [];
+      add('audit', 'Audit qualité clos', fresh && !later.length, !last ? 'À lancer' : !closed ? `En cours de traitement, score ${Math.round(last.score ?? 0)}` : !fresh ? 'L’audit clos date d’avant la reprise du dossier : à relancer' : later.length ? `${plural(later.length, 'contribution validée', 'contributions validées')} depuis l’audit (${later.slice(0, 4).map((t) => t.code).join(', ')}) : à auditer` : `Clos, score ${Math.round(last.score)}`, 'audit', false);
       const b = last ? await n(db, `quality_findings where audit_id = $1 and severity = 'bloquante' and status in ('ouverte', 'acceptee', 'modifiee')`, [last.id]) : 0;
       add('bloquantes', 'Anomalies bloquantes levées', !!last && b === 0, b ? `${plural(b, 'anomalie bloquante non levée', 'anomalies bloquantes non levées')}` : last ? 'Aucune' : 'En attente de l’audit', 'audit');
       break;
     }
     case 'chiffrage': {
-      const v = await n(db, `estimate_versions where affair_id = $1 and status in ('soumis', 'approuve')`, [id]);
-      add('soumis', 'Chiffrage soumis à validation', v > 0, v ? 'Soumis' : 'À construire puis à soumettre', 'chiffrage', false);
+      const mark = await lastReturn(db, a, 'chiffrage'), all = await db.q<any>(`select status, approved_at from estimate_versions where affair_id = $1 and status in ('soumis', 'approuve')`, [id]), ok = all.some((v) => v.status === 'soumis' || since(v.approvedAt, mark));
+      add('soumis', 'Chiffrage soumis à validation', ok, ok ? 'Soumis' : all.length ? 'Prix approuvé avant la reprise du dossier : reprenez la version, puis soumettez-la, ou adoptez-la si rien ne change' : 'À construire puis à soumettre', 'chiffrage', false);
       break;
     }
     case 'validation': {
-      const v = await n(db, `estimate_versions where affair_id = $1 and status = 'approuve'`, [id]);
-      add('approuve', 'Chiffrage approuvé', v > 0, v ? 'Approuvé' : 'En attente de décision', 'validation', false);
+      const mark = await lastReturn(db, a, 'chiffrage'), all = await db.q<any>(`select approved_at from estimate_versions where affair_id = $1 and status = 'approuve'`, [id]), ok = all.some((v) => since(v.approvedAt, mark));
+      add('approuve', 'Chiffrage approuvé', ok, ok ? 'Approuvé' : all.length ? 'Prix approuvé avant la reprise du dossier' : 'En attente de décision', 'validation', false);
       break;
     }
     case 'proposition': {
-      const d = await db.one<any>(`select d.status, d.estimate_version_id, (select v.id from estimate_versions v where v.affair_id = d.affair_id and v.status = 'approuve' order by v.approved_at desc limit 1) as approved from decks d where d.affair_id = $1 and d.status <> 'remplace' order by d.version desc limit 1`, [id]);
-      add('deck', 'Proposition validée', d?.status === 'valide', d ? (d.status === 'valide' ? 'Validée' : 'À faire valider') : 'À composer', 'proposition', false);
+      const d = await db.one<any>(`select d.status, d.validated_at, d.estimate_version_id, (select v.id from estimate_versions v where v.affair_id = d.affair_id and v.status = 'approuve' order by v.approved_at desc limit 1) as approved from decks d where d.affair_id = $1 and d.status <> 'remplace' order by d.version desc limit 1`, [id]);
+      const mark = await lastReturn(db, a, 'proposition'), good = d?.status === 'valide' && since(d.validatedAt, mark);
+      add('deck', 'Proposition validée', good, d ? (good ? 'Validée' : d.status === 'valide' ? 'Validée avant la reprise du dossier : à recomposer' : 'À faire valider') : 'À composer', 'proposition', false);
       if (a.consultationType !== 'RFI') add('prix', 'Prix identique au chiffrage approuvé', !!d && d.estimateVersionId === d.approved, d && d.estimateVersionId !== d.approved ? 'La proposition ne reprend pas la dernière version approuvée' : 'Concordant', 'proposition', false);
+      const audit = await db.one<any>(`select closed_at from quality_audits where affair_id = $1 and status = 'clos' order by number desc limit 1`, [id]), later = audit ? await unaudited(db, id, audit.closedAt) : [];
+      if (audit) add('audit_a_jour', 'Contributions auditées', !later.length, later.length ? `${plural(later.length, 'contribution validée', 'contributions validées')} depuis l’audit : ${later.slice(0, 4).map((t) => t.code).join(', ')}` : 'Toutes relues par l’audit', 'audit');
+      if (['regie', 'hybride'].includes(a.serviceType)) {
+        const p = await db.q<any>(`select k.first_name, k.last_name, k.availability, k.available_from, m.start_on from candidacies c join consultants k on k.id = c.consultant_id join missions m on m.id = c.mission_id where c.affair_id = $1 and c.status = 'valide'`, [id]), unsure = p.filter((x) => x.availability !== 'confirmee');
+        if (p.length) add('disponibilites', 'Disponibilités toujours confirmées', !unsure.length, unsure.length ? `À confirmer : ${unsure.map((x) => `${x.firstName} ${x.lastName}`).join(', ')}` : 'Confirmées', 'staffing', false);
+      }
       break;
     }
     case 'remise': add('remise', 'Remise enregistrée', !!a.submittedAt, a.submittedAt ? 'Date et canal enregistrés' : 'À enregistrer après dépôt', 'synthese', false); break;

@@ -9,17 +9,19 @@ const colIndex = (ref: string): number => { let n = 0; for (const c of ref.repla
 export const colName = (i: number): string => { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
 const textOf = (el: XEl | undefined): string => (el ? all(el, 't').filter((t) => t.parentNode?.nodeName !== 'rPh').map((t) => t.textContent ?? '').join('') : '');
 
-export async function readWorkbook(bytes: Uint8Array): Promise<SheetData[]> {
+/** `asRead` rend les dates et les pourcentages tels que le lecteur du classeur les voit (« 12/03/2027 », « 55 % ») : c'est la forme utile à l'analyse d'un dossier. Sans lui, un pourcentage reste un nombre. */
+export async function readWorkbook(bytes: Uint8Array, asRead = false): Promise<SheetData[]> {
   const zip = await openZip(bytes), wb = await readXml(zip, 'xl/workbook.xml');
   if (!wb) throw new Error('Ce fichier n’est pas un classeur Excel (.xlsx).');
   const rels = await readRels(zip, 'xl/workbook.xml');
   const strings = all(await readXml(zip, 'xl/sharedStrings.xml'), 'si').map(textOf);
   const styles = await readXml(zip, 'xl/styles.xml');
   const custom = new Map(all(styles, 'numFmt').map((f) => [attr(f, 'numFmtId')!, attr(f, 'formatCode') ?? '']));
-  const isDate = all(kid(styles?.documentElement, 'cellXfs'), 'xf').map((x) => {
-    const id = attr(x, 'numFmtId') ?? '0';
-    return (+id >= 14 && +id <= 22) || (custom.has(id) && /[dy]/i.test(custom.get(id)!.replace(/"[^"]*"|\[[^\]]*\]/g, '')));
+  const formats = all(kid(styles?.documentElement, 'cellXfs'), 'xf').map((x): 'date' | 'percent' | null => {
+    const id = attr(x, 'numFmtId') ?? '0', code = custom.get(id)?.replace(/"[^"]*"|\[[^\]]*\]/g, '') ?? '';
+    return (+id >= 14 && +id <= 22) || /[dy]/i.test(code) ? 'date' : id === '9' || id === '10' || code.includes('%') ? 'percent' : null;
   });
+  const dated = (serial: number): string => { const iso = new Date(Math.round((serial - 25569) * 1440) * 60_000).toISOString(); return asRead ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}${serial % 1 ? ` à ${iso.slice(11, 13)}h${iso.slice(14, 16)}` : ''}` : iso.slice(0, 10); };
   const out: SheetData[] = [];
   for (const s of all(wb, 'sheet')) {
     if (attr(s, 'state') === 'hidden' || attr(s, 'state') === 'veryHidden') continue;
@@ -36,7 +38,7 @@ export async function readWorkbook(bytes: Uint8Array): Promise<SheetData[]> {
         else if (type === 'str') v = raw;
         else if (type === 'b') v = raw === '1';
         else if (type === 'e') v = null;
-        else if (raw !== '') v = isDate[+(attr(c, 's') ?? 0)] ? new Date(Math.round((+raw - 25569) * 86_400_000)).toISOString().slice(0, 10) : +raw;
+        else if (raw !== '') { const f = formats[+(attr(c, 's') ?? 0)]; v = f === 'date' ? dated(+raw) : f === 'percent' && asRead ? `${String(Math.round(+raw * 1e4) / 100).replace('.', ',')} %` : +raw; }
         while (row.length < i) row.push(null);
         row[i] = v;
       }

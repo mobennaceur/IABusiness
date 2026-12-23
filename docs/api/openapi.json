@@ -115,6 +115,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "403": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -122,9 +125,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -170,6 +170,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "403": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -177,9 +180,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -198,6 +198,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -208,9 +211,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -250,6 +250,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "403": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -257,9 +260,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -280,6 +280,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -290,9 +293,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -337,6 +337,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -347,9 +350,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -370,6 +370,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -380,9 +383,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -422,6 +422,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -432,9 +435,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -455,6 +455,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -465,9 +468,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -488,6 +488,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -498,9 +501,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -547,6 +547,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -557,9 +560,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -589,6 +589,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -599,9 +602,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -631,6 +631,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -641,9 +644,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -708,6 +708,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -718,9 +721,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -900,6 +900,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -910,9 +913,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -942,6 +942,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -952,9 +955,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1137,6 +1137,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1147,9 +1150,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1201,6 +1201,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1211,9 +1214,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1271,6 +1271,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1281,9 +1284,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1357,6 +1357,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1367,9 +1370,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1428,6 +1428,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1438,9 +1441,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1496,6 +1496,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1506,9 +1509,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1581,6 +1581,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1591,9 +1594,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1623,6 +1623,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1633,9 +1636,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1656,6 +1656,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1666,9 +1669,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1732,7 +1732,7 @@
              {
               "type": "string",
               "maxLength": 200,
-              "format": "uri"
+              "pattern": "^https?:\\/\\/"
              },
              {
               "type": "null"
@@ -1782,6 +1782,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1792,9 +1795,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1824,6 +1824,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1834,9 +1837,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -1909,7 +1909,7 @@
              {
               "type": "string",
               "maxLength": 200,
-              "format": "uri"
+              "pattern": "^https?:\\/\\/"
              },
              {
               "type": "null"
@@ -1956,6 +1956,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -1966,9 +1969,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2071,6 +2071,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2081,9 +2084,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2121,6 +2121,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2131,9 +2134,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2162,10 +2162,18 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichier"
+        ],
         "properties": {
          "fichier": {
           "type": "string",
-          "contentEncoding": "binary"
+          "contentEncoding": "binary",
+          "description": "Image du logo."
+         },
+         "source": {
+          "type": "string",
+          "description": "Provenance du logo, obligatoire."
          }
         }
        }
@@ -2179,6 +2187,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2189,9 +2200,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2219,6 +2227,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2229,9 +2240,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2279,6 +2287,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2289,9 +2300,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2311,10 +2319,17 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichiers"
+        ],
         "properties": {
-         "fichier": {
-          "type": "string",
-          "contentEncoding": "binary"
+         "fichiers": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "contentEncoding": "binary"
+          },
+          "description": "Un ou plusieurs documents de consultation."
          }
         }
        }
@@ -2328,6 +2343,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2339,8 +2357,88 @@
      },
      "409": {
       "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/exemples": {
+   "get": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Dossiers de consultation fictifs, en mode démonstration",
+    "description": "Permission : « Créer une affaire ».",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
      },
-     "422": {
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/exemples/{key}/{rank}": {
+   "get": {
+    "tags": [
+     "Documents"
+    ],
+    "summary": "Télécharger un fichier d’un dossier fictif",
+    "description": "Permission : « Créer une affaire ».",
+    "parameters": [
+     {
+      "name": "key",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "rank",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2370,6 +2468,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2380,9 +2481,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2409,10 +2507,25 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichiers"
+        ],
         "properties": {
-         "fichier": {
+         "fichiers": {
+          "type": "array",
+          "items": {
+           "type": "string",
+           "contentEncoding": "binary"
+          },
+          "description": "Un ou plusieurs documents, 40 Mo au plus chacun."
+         },
+         "nature": {
           "type": "string",
-          "contentEncoding": "binary"
+          "description": "Nature du document. Déduite du nom du fichier si elle est absente."
+         },
+         "documentId": {
+          "type": "string",
+          "description": "Document dont le fichier est une nouvelle version."
          }
         }
        }
@@ -2426,6 +2539,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2436,9 +2552,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2516,6 +2629,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2526,9 +2642,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2564,6 +2677,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2574,9 +2690,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2614,6 +2727,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2624,9 +2740,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2674,6 +2787,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2684,9 +2800,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2724,6 +2837,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2734,9 +2850,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2787,6 +2900,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2797,9 +2913,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2827,6 +2940,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2837,9 +2953,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2869,6 +2982,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -2879,9 +2995,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -2917,6 +3030,8 @@
            "volumetrie",
            "budget",
            "planning",
+           "contractuel",
+           "exclusion",
            "fonctionnel",
            "technique",
            "architecture",
@@ -3014,6 +3129,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3024,9 +3142,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3072,6 +3187,8 @@
            "volumetrie",
            "budget",
            "planning",
+           "contractuel",
+           "exclusion",
            "fonctionnel",
            "technique",
            "architecture",
@@ -3161,6 +3278,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3171,9 +3291,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3239,6 +3356,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3249,9 +3369,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3281,6 +3398,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3291,9 +3411,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3379,6 +3496,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3389,9 +3509,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3421,6 +3538,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3431,9 +3551,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3487,6 +3604,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3497,9 +3617,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3574,6 +3691,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3584,9 +3704,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3616,6 +3733,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3626,9 +3746,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3658,6 +3775,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3668,9 +3788,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3729,6 +3846,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3739,9 +3859,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -3771,6 +3888,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -3781,9 +3901,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4001,6 +4118,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4011,9 +4131,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4237,6 +4354,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4247,9 +4367,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4285,6 +4402,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4295,9 +4415,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4365,6 +4482,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4375,9 +4495,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4407,6 +4524,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4417,9 +4537,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4457,6 +4574,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4467,9 +4587,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4555,6 +4672,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4565,9 +4685,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4627,6 +4744,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4637,9 +4757,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4694,6 +4811,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4704,9 +4824,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4761,6 +4878,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4771,9 +4891,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4800,7 +4917,14 @@
       "in": "query",
       "required": true,
       "schema": {
-       "type": "string"
+       "type": "string",
+       "enum": [
+        "tache",
+        "chiffrage",
+        "audit",
+        "proposition",
+        "constat"
+       ]
       }
      },
      {
@@ -4819,6 +4943,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4829,9 +4956,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4894,6 +5018,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4904,9 +5031,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4943,6 +5067,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4953,9 +5080,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -4985,6 +5109,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -4995,9 +5122,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5207,6 +5331,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5217,9 +5344,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5433,6 +5557,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5443,9 +5570,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5516,6 +5640,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5526,9 +5653,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5548,10 +5672,14 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichier"
+        ],
         "properties": {
          "fichier": {
           "type": "string",
-          "contentEncoding": "binary"
+          "contentEncoding": "binary",
+          "description": "Vivier au format .xlsx ou .csv."
          }
         }
        }
@@ -5565,6 +5693,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5575,9 +5706,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5598,6 +5726,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5608,9 +5739,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5631,6 +5759,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5642,9 +5773,6 @@
      },
      "409": {
       "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
-      "$ref": "#/components/responses/Erreur"
      }
     }
    },
@@ -5653,7 +5781,7 @@
      "Staffing"
     ],
     "summary": "Régler la pondération du matching",
-    "description": "Permission : « Gérer les référentiels de chiffrage et de service » ou « Gérer missions, matching et shortlist ».",
+    "description": "Permission : « Gérer les référentiels de chiffrage et de service ».",
     "parameters": [],
     "requestBody": {
      "required": true,
@@ -5730,6 +5858,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5740,9 +5871,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5763,6 +5891,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5773,9 +5904,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -5805,6 +5933,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -5815,9 +5946,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6045,6 +6173,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6055,9 +6186,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6112,6 +6240,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6122,9 +6253,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6359,6 +6487,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6369,9 +6500,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6407,6 +6535,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6417,9 +6548,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6457,6 +6585,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6467,9 +6598,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6507,6 +6635,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6517,9 +6648,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6600,6 +6728,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6610,9 +6741,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6663,6 +6791,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6673,9 +6804,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6703,6 +6831,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6713,9 +6844,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6782,6 +6910,10 @@
          "createTask": {
           "default": false,
           "type": "boolean"
+         },
+         "ask": {
+          "default": false,
+          "type": "boolean"
          }
         },
         "required": [
@@ -6798,6 +6930,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6808,9 +6943,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6848,6 +6980,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6858,9 +6993,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6924,6 +7056,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6934,9 +7069,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -6964,6 +7096,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -6974,9 +7109,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7014,6 +7146,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7024,9 +7159,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7155,6 +7287,14 @@
             "type": "null"
            }
           ]
+         },
+         "restoreLines": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
          }
         }
        }
@@ -7168,6 +7308,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7179,8 +7322,67 @@
      },
      "409": {
       "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/affaires/{affairId}/chiffrages/import": {
+   "post": {
+    "tags": [
+     "Chiffrage"
+    ],
+    "summary": "Créer un chiffrage depuis un classeur du cabinet",
+    "description": "Permission dans l’affaire : « Construire et modifier un chiffrage ». Réponse 404 si l’affaire n’est pas visible.",
+    "parameters": [
+     {
+      "name": "affairId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "fichier"
+        ],
+        "properties": {
+         "fichier": {
+          "type": "string",
+          "contentEncoding": "binary",
+          "description": "Classeur .xlsx du cabinet."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
      },
-     "422": {
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7234,6 +7436,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7244,9 +7449,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7344,6 +7546,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7354,9 +7559,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7458,6 +7660,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7468,9 +7673,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7651,6 +7853,16 @@
            "maxLength": 200
           }
          },
+         "dependsOn": {
+          "default": [],
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 3,
+           "maxLength": 200
+          }
+         },
          "findingIds": {
           "default": [],
           "maxItems": 100,
@@ -7711,6 +7923,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7721,9 +7936,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -7912,6 +8124,16 @@
            "maxLength": 200
           }
          },
+         "dependsOn": {
+          "default": [],
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+           "type": "string",
+           "minLength": 3,
+           "maxLength": 200
+          }
+         },
          "findingIds": {
           "default": [],
           "maxItems": 100,
@@ -7963,6 +8185,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -7973,9 +8198,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8019,6 +8241,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8029,9 +8254,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8077,6 +8299,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8087,9 +8312,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8127,6 +8349,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8137,9 +8362,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8176,10 +8398,14 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichier"
+        ],
         "properties": {
          "fichier": {
           "type": "string",
-          "contentEncoding": "binary"
+          "contentEncoding": "binary",
+          "description": "Classeur exporté par BidOps, puis modifié."
          }
         }
        }
@@ -8193,6 +8419,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8203,9 +8432,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8259,6 +8485,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8269,9 +8498,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8329,6 +8555,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8339,9 +8568,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8377,6 +8603,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8387,9 +8616,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8419,6 +8645,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8429,9 +8658,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8488,6 +8714,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8499,8 +8728,75 @@
      },
      "409": {
       "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/affaires/{affairId}/validations/{approvalId}/retrait": {
+   "post": {
+    "tags": [
+     "Validation"
+    ],
+    "summary": "Retirer une demande avant sa décision",
+    "description": "Toute personne qui voit l’affaire. Réponse 404 sinon.",
+    "parameters": [
+     {
+      "name": "affairId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
      },
-     "422": {
+     {
+      "name": "approvalId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "reason": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600
+         }
+        },
+        "required": [
+         "reason"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8523,12 +8819,32 @@
       }
      }
     ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "note": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+         }
+        }
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Succès"
      },
      "204": {
       "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
      },
      "401": {
       "$ref": "#/components/responses/Erreur"
@@ -8540,9 +8856,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8563,6 +8876,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8573,9 +8889,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8593,10 +8906,26 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichier"
+        ],
         "properties": {
          "fichier": {
           "type": "string",
-          "contentEncoding": "binary"
+          "contentEncoding": "binary",
+          "description": "Modèle PowerPoint (.pptx)."
+         },
+         "nom": {
+          "type": "string",
+          "description": "Nom du modèle."
+         },
+         "type": {
+          "type": "string",
+          "description": "Type d’offre auquel il est réservé."
+         },
+         "client": {
+          "type": "string",
+          "description": "Client auquel il est réservé."
          }
         }
        }
@@ -8610,6 +8939,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8620,9 +8952,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8731,6 +9060,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8741,9 +9073,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8773,6 +9102,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8783,9 +9115,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8815,6 +9144,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8825,9 +9157,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8893,6 +9222,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8903,9 +9235,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8933,6 +9262,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8943,9 +9275,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -8983,6 +9312,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -8993,9 +9325,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -9051,6 +9380,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -9061,9 +9393,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -9101,6 +9430,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -9111,9 +9443,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -9793,6 +10122,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -9803,9 +10135,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10493,6 +10822,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10503,9 +10835,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10549,6 +10878,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10559,9 +10891,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10650,6 +10979,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10660,9 +10992,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10728,6 +11057,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10738,9 +11070,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10801,6 +11130,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10811,9 +11143,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10851,6 +11180,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10861,9 +11193,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10901,6 +11230,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10911,9 +11243,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -10971,6 +11300,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -10981,9 +11313,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11034,6 +11363,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11044,9 +11376,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11074,6 +11403,7 @@
            "hypothese",
            "estimation",
            "methode",
+           "coordination",
            "reference",
            "facteur_succes"
           ]
@@ -11120,6 +11450,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11130,9 +11463,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11189,6 +11519,7 @@
            "hypothese",
            "estimation",
            "methode",
+           "coordination",
            "reference",
            "facteur_succes"
           ]
@@ -11205,6 +11536,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11215,9 +11549,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11247,6 +11578,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11257,9 +11591,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11324,6 +11655,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11334,9 +11668,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11366,6 +11697,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11376,9 +11710,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11442,6 +11773,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11452,9 +11786,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11555,6 +11886,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11565,9 +11899,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11668,6 +11999,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11678,9 +12012,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11701,6 +12032,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11711,9 +12045,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11797,6 +12128,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11807,9 +12141,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11901,6 +12232,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11911,9 +12245,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11943,6 +12274,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11953,9 +12287,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -11976,6 +12307,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -11986,9 +12320,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12093,6 +12424,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12103,9 +12437,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12216,6 +12547,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12226,9 +12560,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12256,6 +12587,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12266,9 +12600,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12298,6 +12629,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12308,9 +12642,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12331,6 +12662,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12341,9 +12675,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12373,6 +12704,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12383,9 +12717,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12406,6 +12737,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12416,9 +12750,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12467,6 +12798,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12477,9 +12811,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12509,6 +12840,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12519,9 +12853,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12551,6 +12882,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12561,9 +12895,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12605,6 +12936,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12615,9 +12949,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12669,6 +13000,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12679,9 +13013,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12717,6 +13048,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12727,9 +13061,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12750,6 +13081,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12760,9 +13094,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12894,6 +13225,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12904,9 +13238,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -12927,6 +13258,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -12937,9 +13271,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13143,6 +13474,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13153,9 +13487,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13183,6 +13514,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13193,9 +13527,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13279,6 +13610,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13289,9 +13623,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13312,6 +13643,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13322,9 +13656,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13362,6 +13693,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13372,9 +13706,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13395,6 +13726,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13405,9 +13739,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13428,6 +13759,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13438,9 +13772,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13461,6 +13792,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13471,9 +13805,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13549,6 +13880,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13559,9 +13893,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13582,6 +13913,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13592,9 +13926,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13667,6 +13998,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13677,9 +14011,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13700,6 +14031,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13710,9 +14044,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13733,6 +14064,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13743,9 +14077,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13766,6 +14097,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13776,9 +14110,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13808,6 +14139,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13818,9 +14152,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13841,6 +14172,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13851,9 +14185,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }
@@ -13873,10 +14204,14 @@
       "multipart/form-data": {
        "schema": {
         "type": "object",
+        "required": [
+         "fichier"
+        ],
         "properties": {
          "fichier": {
           "type": "string",
-          "contentEncoding": "binary"
+          "contentEncoding": "binary",
+          "description": "Sauvegarde .json de la version autonome."
          }
         }
        }
@@ -13890,6 +14225,9 @@
      "204": {
       "description": "Succès, sans contenu"
      },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
      "401": {
       "$ref": "#/components/responses/Erreur"
      },
@@ -13900,9 +14238,6 @@
       "$ref": "#/components/responses/Erreur"
      },
      "409": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "422": {
       "$ref": "#/components/responses/Erreur"
      }
     }

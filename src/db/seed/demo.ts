@@ -7,16 +7,14 @@ import { stageFlow, type Stage } from '@shared/domain.ts';
 import { addBusinessDays, addDays, businessDaysBetween, dayOf, formatDay, isBusinessDay, maxDay, minDay, nextBusinessDay, parisToIso, previousBusinessDay, today, type Day } from '@shared/dates.ts';
 import { schedule } from '@engine/planning/schedule.ts';
 import { durationOf } from '@engine/planning/packages.ts';
-import { writeDocx } from '@engine/documents/docx-writer.ts';
-import { writeWorkbook } from '@engine/xlsx.ts';
-import { normalize, truncate } from '@engine/text.ts';
+import { normalize } from '@engine/text.ts';
 import { client, type Client } from '../../api/client.ts';
 import { openSession } from '../../api/kernel/auth.ts';
 import { newId } from '../../api/kernel/crypto.ts';
 import type { Db } from '../../api/kernel/db.ts';
 import { reseal } from '../../api/kernel/journal.ts';
 import type { Host } from '../../api/kernel/route.ts';
-import { REX_FIELDS, isEmptyAnswer, lines } from '../../api/modules/rex-form.ts';
+import { lessonsOf } from '../../api/modules/rex-form.ts';
 import type { BaseIds } from './base.ts';
 import * as dossiers from './consultations.ts';
 import { brevanneTexts, meridiaTexts, saoneTexts, solenneTexts, vauclairTexts, type Text } from './contributions.ts';
@@ -55,11 +53,13 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- Étapes communes, jouées par les personnes concernées ---------- */
   interface Spec { client: string; owner: string; division: string; name: string; ref: string; consultation: 'RFI' | 'RFP' | 'RFQ'; service: 'forfait' | 'regie' | 'mco'; received: number; docs: dossiers.DemoDoc[]; questions: Day | null; due: Day; dueTime: string; defense?: Day; priority: string; budget?: number; restricted?: boolean; summary: string; go?: string }
   const marks: { id: string; from: number; to: number; start: Day; end: Day }[] = [];
+  /** Un dossier se reçoit un jour ouvré, et la réponse se lance le suivant. */
+  const received = (a: Spec): Day => previousBusinessDay(addDays(now, -a.received)), launched = (a: Spec): Day => biz(addDays(received(a), 1));
   const create = async (a: Spec): Promise<string> => {
-    const c = as(a.owner), from = Date.now(), { id } = await c.post('/affaires', { name: a.name, clientId: org[a.client], consultationRef: a.ref, consultationType: a.consultation, serviceType: a.service, divisionId: base.divisions[a.division], estimatedBudget: a.budget ?? null, publishedOn: biz(addDays(now, -a.received - 2)) > addDays(now, -a.received) ? null : biz(addDays(now, -a.received - 2)), receivedOn: addDays(now, -a.received), questionsDueOn: a.questions, dueAt: parisToIso(a.due, a.dueTime), defenseOn: a.defense ?? null, priority: a.priority, confidentiality: a.restricted ? 'restreinte' : 'standard', summary: a.summary });
-    marks.push({ id, from, to: 0, start: addDays(now, -a.received), end: now });
-    await db.update('affairs', id, { launchedOn: biz(addDays(now, -a.received + 1)) });
-    for (const d of a.docs) { const f = new FormData(), bytes = d.blocks ? await writeDocx(d.blocks, { title: d.name, author: CLIENTS.find((x) => x[0] === a.client)![1] }) : await writeWorkbook([{ name: d.sheet!.name, widths: d.sheet!.rows[0]!.map(() => 24), rows: d.sheet!.rows }], { title: d.name, author: '' }); f.append('fichiers', new File([bytes as BlobPart], d.fileName)); f.append('nature', d.kind); await c.upload(`/affaires/${id}/documents`, f); }
+    const c = as(a.owner), from = Date.now(), { id } = await c.post('/affaires', { name: a.name, clientId: org[a.client], consultationRef: a.ref, consultationType: a.consultation, serviceType: a.service, divisionId: base.divisions[a.division], estimatedBudget: a.budget ?? null, publishedOn: previousBusinessDay(addDays(received(a), -2)), receivedOn: received(a), questionsDueOn: a.questions, dueAt: parisToIso(a.due, a.dueTime), defenseOn: a.defense ?? null, priority: a.priority, confidentiality: a.restricted ? 'restreinte' : 'standard', summary: a.summary });
+    marks.push({ id, from, to: 0, start: received(a), end: now });
+    await db.update('affairs', id, { launchedOn: launched(a) });
+    for (const d of a.docs) { const f = new FormData(), bytes = await dossiers.render(d, CLIENTS.find((x) => x[0] === a.client)![1]); f.append('fichiers', new File([bytes as BlobPart], d.fileName)); f.append('nature', d.kind); await c.upload(`/affaires/${id}/documents`, f); }
     await idle();
     if (a.go) await c.post(`/affaires/${id}/decision`, { decision: 'go', reason: a.go });
     return id;
@@ -77,7 +77,7 @@ export async function installDemo(s: Scene): Promise<void> {
   const plan = async (owner: string, id: string, a: Spec) => {
     const c = as(owner);
     await c.post(`/affaires/${id}/plan`, { ...RULES, mode: 'creer' }); await idle();
-    const { tasks, edges } = await c.get(`/affaires/${id}/taches`), start = biz(addDays(now, -a.received + 1)), work = tasks.filter((t: any) => t.gate !== 'remise'), ids = new Set(work.map((t: any) => t.id)), sc = schedule(work.map((t: any) => ({ id: t.id, duration: durationOf({ kind: t.kind, effort: t.effortDays, gate: t.gate }, a.service) })), edges.filter((e: any) => ids.has(e.taskId) && ids.has(e.dependsOnId)), start, addBusinessDays(a.due, -1));
+    const { tasks, edges } = await c.get(`/affaires/${id}/taches`), start = launched(a), work = tasks.filter((t: any) => t.gate !== 'remise'), ids = new Set(work.map((t: any) => t.id)), sc = schedule(work.map((t: any) => ({ id: t.id, duration: durationOf({ kind: t.kind, effort: t.effortDays, gate: t.gate }, a.service) })), edges.filter((e: any) => ids.has(e.taskId) && ids.has(e.dependsOnId)), start, addBusinessDays(a.due, -1));
     for (const t of work) { const p = sc.tasks.get(t.id)!; await db.update('tasks', t.id, { startOn: p.start, dueOn: p.end }); }
     for (const t of work) { const lead = leadOf(t.activityId), h = helper(t.activityId); if (lead && h) await as(lead).patch(`/affaires/${id}/taches/${t.id}`, { assigneeId: user[h] }); }
   };
@@ -87,7 +87,7 @@ export async function installDemo(s: Scene): Promise<void> {
       const has = t.deliverables.filter((d: any) => texts[d.title]);
       if (t.kind !== 'tache' || !has.length) { if (t.kind === 'tache' && t.deliverables.length) o.missing?.push(t.deliverables.map((d: any) => d.title).join(', ')); continue; }
       const lead = leadOf(t.activityId) ?? owner, writer = by(t.assigneeId);
-      for (const d of has) { const x = texts[d.title]!, state = x.state ?? 'valide'; await writer.post(`/affaires/${id}/livrables/${d.id}/versions`, { content: x.content, submit: state !== 'brouillon', origin: x.origin ?? 'humain' }); if (state === 'valide') await as(lead).post(`/affaires/${id}/livrables/${d.id}/decision`, { accept: true }); }
+      for (const d of has) { const x = texts[d.title]!, state = x.state ?? 'valide', at = `/affaires/${id}/livrables/${d.id}`; if (x.rework) { await writer.post(`${at}/versions`, { content: x.content.trimEnd().split('\n').slice(0, -1).join('\n').trimEnd(), submit: true }); await as(lead).post(`${at}/decision`, { accept: false, note: x.rework }); } await writer.post(`${at}/versions`, { content: x.content, submit: state !== 'brouillon', origin: x.origin ?? 'humain' }); if (state === 'valide') await as(lead).post(`${at}/decision`, { accept: true }); }
       if (has.length === t.deliverables.length && has.every((d: any) => (texts[d.title]!.state ?? 'valide') === 'valide')) { await writer.patch(`/affaires/${id}/taches/${t.id}`, { acceptance: t.acceptance.map((k: any) => ({ ...k, done: true })), spentDays: Math.max(0.5, Math.round((t.effortDays ?? 1) * (0.9 + ((t.position * 7) % 5) / 12) * 2) / 2) }); await as(lead).post(`/affaires/${id}/taches/${t.id}/statut`, { status: 'validee' }); }
     }
   };
@@ -114,7 +114,7 @@ export async function installDemo(s: Scene): Promise<void> {
     await analyse('ferrand', id); await step('ferrand', id, 'contribution'); await plan('ferrand', id, a); await write('ferrand', id, brevanneTexts(d)); await review('ferrand', id); await step('ferrand', id, 'audit'); await audit('ferrand', id); await step('ferrand', id, 'chiffrage');
     await c.post(`/affaires/${id}/chiffrages`, RULES); await idle();
     const v = (await c.get(`/affaires/${id}/chiffrages`))[0], full = await c.get(`/affaires/${id}/chiffrages/${v.id}`), empty = full.params.filter((p: any) => p.value === null && full.lines.some((l: any) => l.driver.startsWith(p.label.toLowerCase())));
-    if (empty.length) await c.put(`/affaires/${id}/chiffrages/${v.id}/inducteurs`, { params: empty.map((p: any) => ({ key: p.key, value: p.key === 'demandes_mois' ? 260 : 1, status: 'hypothese', note: p.key === 'demandes_mois' ? 'Rapport constaté sur trois contrats comparables, révisé au réel après trois mois' : 'Hypothèse posée avec le responsable d’exploitation' })) });
+    if (empty.length) await c.put(`/affaires/${id}/chiffrages/${v.id}/inducteurs`, { params: empty.map((p: any) => ({ key: p.key, value: p.key === 'demandes_mois' ? 260 : p.key === 'duree_contrat' ? 36 : 1, status: 'hypothese', note: p.key === 'demandes_mois' ? 'Rapport constaté sur trois contrats comparables, révisé au réel après trois mois' : 'Hypothèse posée avec le responsable d’exploitation' })) });
     await c.patch(`/affaires/${id}/chiffrages/${v.id}`, { adjustment: { mode: 'p80', reason: 'Documentation incomplète et volume des demandes inconnu : prix calé sur un niveau prudent' } });
     await c.post(`/affaires/${id}/chiffrages/${v.id}/soumission`, { note: 'Prix séparé pour la prise en charge, la redevance et les interventions ponctuelles.' });
     await step('ferrand', id, 'validation'); await approve(99, ['Conforme au dispositif relu avec l’équipe.', undefined, 'Effectif d’astreinte vérifié, accord pour l’engagement de quatre heures.', undefined]); await step('ferrand', id, 'proposition');
@@ -129,7 +129,8 @@ export async function installDemo(s: Scene): Promise<void> {
     await finish(db, id, user, by, leadOf, 'roussel'); await step('roussel', id, 'audit'); await audit('roussel', id); await step('roussel', id, 'chiffrage');
     await c.post(`/affaires/${id}/chiffrages`, RULES); await idle();
     const v = (await c.get(`/affaires/${id}/chiffrages`))[0], full = await c.get(`/affaires/${id}/chiffrages/${v.id}`);
-    for (const l of full.lines.filter((x: any) => x.missing)) await c.patch(`/affaires/${id}/chiffrages/${v.id}/lignes/${l.id}`, { quantity: 8, lowDays: 0.6, baseDays: 1.2, highDays: 2.4, assumptions: [...l.assumptions, 'Huit incidents par mois retenus avec le responsable d’exploitation, à confirmer au cadrage.'] });
+    const open = full.params.filter((p: any) => p.value === null);
+    if (open.length) await c.put(`/affaires/${id}/chiffrages/${v.id}/inducteurs`, { params: open.map((p: any) => ({ key: p.key, value: p.key === 'duree_contrat' ? 12 : 8, status: 'hypothese', note: p.key === 'duree_contrat' ? 'Support chiffré sur la première année, le temps de la garantie' : 'Huit incidents par mois retenus avec le responsable d’exploitation, à confirmer au cadrage' })) });
     await c.patch(`/affaires/${id}/chiffrages/${v.id}`, { adjustment: { mode: 'p80', reason: 'Qualité des comptes SAP non vérifiée : provision calée sur le niveau prudent' } });
     await c.post(`/affaires/${id}/chiffrages/${v.id}/soumission`, { note: 'Version simplifiée proposée en option, hors prix.' }); await step('roussel', id, 'validation'); await approve(7, ['Charges cohérentes avec l’abaque de l’équipe.', undefined, 'Accord. La qualité des comptes SAP reste à contrôler dès le cadrage.', undefined, undefined]); done(id);
   }
@@ -188,7 +189,9 @@ export async function installDemo(s: Scene): Promise<void> {
 
   await say(95, 'Mise en place du calendrier');
   await db.tx(async (t) => { await spread(t, marks, now); });
+  // Personne ne s'est encore connecté : ces sessions n'ont servi qu'au chargement.
   await db.q(`delete from sessions`);
+  await db.q(`update users set last_login_at = null`);
   await db.q(`update jobs set created_at = now() - interval '1 day', started_at = now() - interval '1 day', finished_at = now() - interval '1 day'`);
   await say(100, 'Prêt');
 }
@@ -221,7 +224,7 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
       if (!p.rex) { if (p.outcome) await t.insert('retrospectives', { affairId: id, answers: { motif: p.motif ?? '' }, completedAt: `${end}T14:00:00Z`, completedBy: owner }); continue; }
       await t.insert('retrospectives', { affairId: id, answers: p.rex, estimatedDays: p.bid?.[0] ?? null, actualDays: p.bid?.[1] ?? null, completedAt: `${end}T14:00:00Z`, completedBy: owner });
       const sector = CLIENTS.find((x) => x[0] === p.client)!, context = { serviceType: p.type, sector: sector[2], technologies: p.tech, topics: p.topics, users: p.users ?? null, applications: p.applications ?? null };
-      await t.insert('knowledge', REX_FIELDS.filter((f) => f.knowledge).flatMap((f) => (f.kind === 'liste' ? lines(p.rex![f.key]) : [String(p.rex![f.key] ?? '').trim()].filter((x) => x.length > 20)).filter((x) => !isEmptyAnswer(x)).map((body) => { const title = truncate(body.split(/(?<=[.:])\s+/)[0]!.replace(/[.:]$/, ''), 110); return { id: newId('cns'), kind: f.knowledge, title, body, tags: ['rex', ...p.tech.slice(0, 5)], context, affairId: id, sourceLabel: `REX ${reference}, ${sector[1]}`, divisionId: base.divisions[p.division], searchText: normalize(`${title} ${body} ${p.tech.join(' ')} ${sector[2]}`), createdBy: owner, createdAt: `${end}T14:30:00Z` }; })));
+      await t.insert('knowledge', lessonsOf(p.rex, p.outcome ?? null).map(({ kind, title, body }) => ({ id: newId('cns'), kind, title, body, tags: ['rex', ...p.tech.slice(0, 5)], context, affairId: id, sourceLabel: `REX ${reference}, ${sector[1]}`, divisionId: base.divisions[p.division], searchText: normalize(`${title} ${body} ${p.tech.join(' ')} ${sector[2]}`), createdBy: owner, createdAt: `${end}T14:30:00Z` })));
     }
   });
 }
@@ -233,14 +236,18 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
   const LINK: Record<string, string> = { document_versions: `document_id in (select id from documents where affair_id = $3)`, deliverable_versions: `deliverable_id in (select id from deliverables where affair_id = $3)`, approval_steps: `approval_id in (select id from approvals where affair_id = $3)`, slides: `deck_id in (select id from decks where affair_id = $3)` };
   for (const m of marks) {
     const days = Math.max(1, businessDaysBetween(m.start, m.end)), last = Date.now() - 20 * 60_000;
+    // Le plan existe avant que la première tâche commence : tout ce qui précède sa création se resserre sur les premiers jours, le reste occupe la suite.
+    const plan = await db.one<any>(`select min(created_at) as at, min(coalesce(start_on, due_on)) as begin from tasks where affair_id = $1`, [m.id]), begin = plan?.begin ? maxDay(plan.begin, m.start) : null, k = plan?.at ? (Date.parse(plan.at) - m.from) / Math.max(1, m.to - m.from) : 0, d = begin ? Math.min(0.95, (Math.max(0, businessDaysBetween(m.start, begin)) + 0.03) / days) : 0;
+    const bend = (u: number): number => (!begin || k <= 0 || k >= 1 ? u : u < k ? (u / k) * d : d + ((u - k) / (1 - k)) * (1 - d));
     /** Part écoulée du chargement → jour ouvré et heure de bureau. */
-    const map = (iso: string): string => { const x = Math.min(1, Math.max(0, (Date.parse(iso) - m.from) / Math.max(1, m.to - m.from))) * days, day = Math.min(days, Math.floor(x)), date = addBusinessDays(isBusinessDay(m.start) ? m.start : biz(m.start), day), minute = Math.round((x - Math.floor(x)) * 540), at = Date.parse(parisToIso(date, `${String(9 + Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`)) + (Date.parse(iso) % 60_000); return new Date(Math.min(at, last - (1 - x / days) * 60_000)).toISOString(); };
-    const shift = async (table: string, column: string, where: string) => { const old = (await db.q<any>(`select distinct ${column} as v from ${table} where ${where.replace('$3', '$1')} and ${column} is not null`, [m.id])).map((r) => r.v as string); if (old.length) await db.q(`update ${table} t set ${column} = x.b from unnest($1::timestamptz[], $2::timestamptz[]) as x(a, b) where t.${column} = x.a and t.${where}`, [old, old.map(map), m.id]); };
+    const map = (iso: string): string => { const x = bend(Math.min(1, Math.max(0, (Date.parse(iso) - m.from) / Math.max(1, m.to - m.from)))) * days, day = Math.min(days, Math.floor(x)), date = addBusinessDays(isBusinessDay(m.start) ? m.start : biz(m.start), day), minute = Math.round((x - Math.floor(x)) * 540), at = Date.parse(parisToIso(date, `${String(9 + Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`)) + (Date.parse(iso) % 60_000); return new Date(Math.min(at, last - (1 - x / days) * 60_000)).toISOString(); };
+    const shift = async (table: string, column: string, where: string) => { const /* Lu à la microseconde : PostgreSQL les garde, et une date tronquée ne retrouverait plus sa ligne. */ old = (await db.q<any>(`select distinct to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as v from ${table} where ${where.replace('$3', '$1')} and ${column} is not null`, [m.id])).map((r) => r.v as string); if (old.length) await db.q(`update ${table} t set ${column} = x.b from unnest($1::timestamptz[], $2::timestamptz[]) as x(a, b) where t.${column} = x.a and t.${where}`, [old, old.map(map), m.id]); };
     for (const c of moments) { const where = c.direct ? 'affair_id = $3' : LINK[c.tableName]; if (where) await shift(c.tableName, c.columnName, where); }
     for (const c of ['created_at', 'updated_at', 'stage_since', 'go_at']) await shift('affairs', c, 'id = $3');
-    // Une contribution terminée l'a été à sa date prévue, à un jour près ; les horodatages suivent.
-    for (const t of await db.q<any>(`select id, start_on, due_on, position, completed_at from tasks where affair_id = $1 and status = 'validee'`, [m.id])) {
-      const planned = t.dueOn ?? dayOf(t.completedAt), wobble = t.position % 6 === 4 ? 1 : t.position % 3 === 0 ? -1 : 0, day = minDay(addBusinessDays(maxDay(planned, m.start), wobble), previousBusinessDay(addDays(now, -1))), at = `${day}T${String(9 + (t.position % 6)).padStart(2, '0')}:20:00Z`;
+    // Une contribution terminée l'a été à sa date prévue, à un jour près ; les horodatages suivent. L'audit, lui, porte sur des contributions déjà validées.
+    const audit = await db.one<any>(`select created_at from quality_audits where affair_id = $1 order by number desc limit 1`, [m.id]), eve = audit ? previousBusinessDay(addDays(dayOf(audit.createdAt), -1)) : null;
+    for (const t of await db.q<any>(`select id, start_on, due_on, position, completed_at, family from tasks where affair_id = $1 and status = 'validee'`, [m.id])) {
+      const planned = t.dueOn ?? dayOf(t.completedAt), wobble = t.position % 6 === 4 ? 1 : t.position % 3 === 0 ? -1 : 0, meant = minDay(addBusinessDays(maxDay(planned, m.start), wobble), previousBusinessDay(addDays(now, -1))), day = maxDay(eve && !['Chiffrage', 'Proposition'].includes(t.family) ? minDay(meant, maxDay(eve, m.start)) : meant, begin ?? m.start), at = `${day}T${String(9 + (t.position % 6)).padStart(2, '0')}:20:00Z`;
       await db.update('tasks', t.id, { completedAt: at, validatedAt: at, updatedAt: at });
     }
     await db.q(`update client_questions set asked_on = $2 where affair_id = $1 and asked_on is not null`, [m.id, previousBusinessDay(addDays(now, -1))]);

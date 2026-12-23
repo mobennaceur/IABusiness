@@ -21,6 +21,9 @@ export function checkSignature(name: string, b: Bytes): void {
   const ext = extension(name), head = String.fromCharCode(...b.slice(0, 5));
   if (ext === 'pdf' && !String.fromCharCode(...b.slice(0, 1024)).includes('%PDF')) throw new Error('Ce fichier porte l’extension .pdf mais n’est pas un PDF.');
   if (['docx', 'xlsx', 'pptx'].includes(ext) && !head.startsWith('PK')) throw new Error(`Ce fichier porte l’extension .${ext} mais n’est pas un document Office récent. Enregistrez-le au format .${ext}, sans mot de passe.`);
+  // Un texte ne contient pas d'octet nul ; une image commence par sa signature. Un exécutable renommé ou une page web déguisée ne passe pas.
+  if (['txt', 'md', 'csv'].includes(ext) && b.subarray(0, 65_536).includes(0)) throw new Error(`Ce fichier porte l’extension .${ext} mais ne contient pas de texte. Enregistrez-le en UTF-8.`);
+  if ((ext === 'png' && !(b[0] === 0x89 && head.slice(1, 4) === 'PNG')) || (['jpg', 'jpeg'].includes(ext) && !(b[0] === 0xff && b[1] === 0xd8)) || (ext === 'webp' && !String.fromCharCode(...b.slice(8, 12)).startsWith('WEBP'))) throw new Error(`Ce fichier porte l’extension .${ext} mais n’est pas une image de ce format.`);
   if (!(ext in EXT_MIME)) throw new Error(`Format .${ext} non pris en charge. Formats acceptés : PDF, DOCX, XLSX, PPTX, TXT, MD, CSV.`);
 }
 
@@ -80,7 +83,7 @@ function rowsToPassages(rows: (string | number | boolean | null)[][], section: s
 }
 
 async function parseXlsx(bytes: Bytes): Promise<ParsedDocument> {
-  return { passages: (await readWorkbook(bytes)).flatMap((s) => rowsToPassages(s.rows, s.name)), pages: null, warnings: [] };
+  return { passages: (await readWorkbook(bytes, true)).flatMap((s) => rowsToPassages(s.rows, s.name)), pages: null, warnings: [] };
 }
 
 async function parsePptx(bytes: Bytes): Promise<ParsedDocument> {

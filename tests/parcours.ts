@@ -18,6 +18,16 @@ export async function openTender(b: Bench, owner = 'Roussel') {
   await c.upload(`/affaires/${a.id}/documents`, form(files)); await b.idle();
   return { id: a.id as string, reference: a.reference as string, c, d, read, clientId: client.id as string };
 }
+/** Ouvre une affaire à partir d'un texte : de quoi éprouver une phrase de cahier des charges de bout en bout. */
+export const textFile = (text: string, name = 'cahier-des-charges.txt') => new File([text], name, { type: 'text/plain' });
+export async function openText(b: Bench, owner: string, o: { name: string; client: string; service: string; text: string; division?: string; fileName?: string }) {
+  const c = await b.as(owner), known = (await c.get<any[]>('/clients')).find((x) => x.name === o.client) ?? (await c.post<any>('/clients', { name: o.client })), division = o.division ? (await b.db.one<any>(`select id from divisions where code = $1`, [o.division]))!.id : undefined;
+  const a = await c.post<any>('/affaires', { name: o.name, clientId: known.id, consultationType: 'RFP', serviceType: o.service, dueAt: parisToIso(biz(60)), ...(division ? { divisionId: division } : {}) });
+  await c.upload(`/affaires/${a.id}/documents`, form([textFile(o.text, o.fileName)])); await b.idle();
+  return { id: a.id as string, c };
+}
+/** Lance un chiffrage par le moteur de règles et rend la dernière version, lignes comprises. */
+export async function price(b: Bench, c: Client, id: string, body: object = {}): Promise<any> { await c.post(`/affaires/${id}/chiffrages`, { ...RULES, ...body }); await b.idle(); return c.get<any>(`/affaires/${id}/chiffrages/${(await c.get<any[]>(`/affaires/${id}/chiffrages`))[0].id}`); }
 export const to = (c: Client, id: string, stage: string, more: object = {}) => c.post(`/affaires/${id}/etape`, { to: stage, ...more });
 export async function analyse(b: Bench, c: Client, id: string) {
   await c.post(`/affaires/${id}/decision`, { decision: 'go', reason: 'Compétences réunies et délai tenable.' }); await to(c, id, 'analyse');

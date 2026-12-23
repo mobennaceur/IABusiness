@@ -2,7 +2,7 @@
 
 > Page produite par `npm run docs:api` à partir du code. Ne pas la modifier à la main.
 
-175 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
+179 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
 
 ## Session
 
@@ -76,6 +76,8 @@
 | Méthode | Chemin | Rôle | Accès |
 |---|---|---|---|
 | POST | `/lecture-consultation` | Lire un dossier pour préremplir une affaire, sans rien enregistrer | Permission : « Créer une affaire ». |
+| GET | `/exemples` | Dossiers de consultation fictifs, en mode démonstration | Permission : « Créer une affaire ». |
+| GET | `/exemples/:key/:rank` | Télécharger un fichier d’un dossier fictif | Permission : « Créer une affaire ». |
 | GET | `/affaires/:affairId/documents` | Lister les documents d’une affaire | Toute personne qui voit l’affaire. Réponse 404 sinon. |
 | POST | `/affaires/:affairId/documents` | Importer des documents ou une nouvelle version | Permission dans l’affaire : « Importer des documents » ou « Produire sur les tâches qui lui sont confiées ». Réponse 404 si l’affaire n’est pas visible. |
 | PATCH | `/affaires/:affairId/documents/:docId` | Requalifier un document | Permission dans l’affaire : « Importer des documents ». Réponse 404 si l’affaire n’est pas visible. |
@@ -143,7 +145,7 @@
 | POST | `/consultants/import` | Importer un vivier depuis Excel ou CSV | Permission : « Confirmer une disponibilité ». |
 | POST | `/consultants/synchronisation` | Synchroniser avec la plateforme de dossiers de compétences | Permission : « Confirmer une disponibilité ». |
 | GET | `/staffing/ponderation` | Lire la pondération du matching | Permission : « Consulter le vivier et les missions ». |
-| PUT | `/staffing/ponderation` | Régler la pondération du matching | Permission : « Gérer les référentiels de chiffrage et de service » ou « Gérer missions, matching et shortlist ». |
+| PUT | `/staffing/ponderation` | Régler la pondération du matching | Permission : « Gérer les référentiels de chiffrage et de service ». |
 | GET | `/missions` | Missions ouvertes | Permission : « Consulter le vivier et les missions ». |
 | GET | `/affaires/:affairId/missions` | Lister les missions de l’affaire | Permission dans l’affaire : « Consulter le vivier et les missions ». Réponse 404 si l’affaire n’est pas visible. |
 | POST | `/affaires/:affairId/missions/extraction` | Extraire les missions du dossier | Permission dans l’affaire : « Gérer missions, matching et shortlist ». Réponse 404 si l’affaire n’est pas visible. |
@@ -170,6 +172,7 @@
 | POST | `/affaires/:affairId/chiffrages` | Construire un chiffrage, ou en régénérer des lots | Permission dans l’affaire : « Construire et modifier un chiffrage ». Réponse 404 si l’affaire n’est pas visible. |
 | GET | `/affaires/:affairId/chiffrages` | Lister les versions de chiffrage | Permission dans l’affaire : « Voir les chiffrages ». Réponse 404 si l’affaire n’est pas visible. |
 | GET | `/affaires/:affairId/chiffrages/:versionId` | Lire une version complète | Permission dans l’affaire : « Voir les chiffrages ». Réponse 404 si l’affaire n’est pas visible. |
+| POST | `/affaires/:affairId/chiffrages/import` | Créer un chiffrage depuis un classeur du cabinet | Permission dans l’affaire : « Construire et modifier un chiffrage ». Réponse 404 si l’affaire n’est pas visible. |
 | POST | `/affaires/:affairId/chiffrages/:versionId/copie` | Reprendre une version dans un nouveau brouillon | Permission dans l’affaire : « Construire et modifier un chiffrage ». Réponse 404 si l’affaire n’est pas visible. |
 | PATCH | `/affaires/:affairId/chiffrages/:versionId` | Régler la durée, la grille, la prudence, les hypothèses | Permission dans l’affaire : « Construire et modifier un chiffrage ». Réponse 404 si l’affaire n’est pas visible. |
 | PUT | `/affaires/:affairId/chiffrages/:versionId/facteurs` | Coter les facteurs de complexité | Permission dans l’affaire : « Construire et modifier un chiffrage ». Réponse 404 si l’affaire n’est pas visible. |
@@ -190,6 +193,7 @@
 | GET | `/validations` | Demandes à décider, en cours et passées | Toute personne connectée. |
 | GET | `/affaires/:affairId/validations` | Historique des validations de l’affaire | Toute personne qui voit l’affaire. Réponse 404 sinon. |
 | POST | `/validations/:stepId/decision` | Approuver, refuser ou demander une correction | Toute personne connectée. |
+| POST | `/affaires/:affairId/validations/:approvalId/retrait` | Retirer une demande avant sa décision | Toute personne qui voit l’affaire. Réponse 404 sinon. |
 | POST | `/affaires/:affairId/staffing/soumission` | Soumettre la shortlist à validation | Permission dans l’affaire : « Gérer missions, matching et shortlist ». Réponse 404 si l’affaire n’est pas visible. |
 
 ## Proposition

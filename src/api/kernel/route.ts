@@ -54,7 +54,8 @@ export interface Route {
   body?: z.ZodType;
   query?: z.ZodType;
   /** Corps multipart lu par le gestionnaire. */
-  upload?: boolean;
+  /** Route qui reçoit un formulaire multipart : champs attendus et leur sens, pour la documentation. */
+  upload?: true | Record<string, string>;
   /** Appel long à un service externe : le gestionnaire s'exécute hors transaction pour ne pas immobiliser la base. */
   external?: boolean;
   returns?: string;
@@ -81,12 +82,18 @@ function parse<T>(schema: z.ZodType<T> | undefined, value: unknown, what: string
 /** Ne garde que les champs transmis. */
 export const patchOf = (c: Ctx<any, any>): Record<string, any> => Object.fromEntries(Object.entries(c.body as object).filter(([k]) => c.sent.has(k)));
 
+/** Ce qui reste ouvert tant que le mot de passe provisoire n'a pas été remplacé. */
+const BEFORE_CHANGE = new Set(['/moi', '/moi/mot-de-passe', '/session']);
+
 export function mount(host: Host, routes: Route[]): Hono {
   const app = new Hono();
   for (const r of routes) {
     app.on(r.method, `/api${r.path}`, async (c) => {
       const requestId = newId('req'), request = c.req.raw;
       const auth = r.access === 'public' ? null : await authenticate(host.db, request);
+      // Un formulaire d'un autre site peut poster du texte, jamais du JSON sans l'accord du navigateur : la connexion ne s'ouvre donc pas depuis l'extérieur.
+      if (!auth && r.body && !/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) throw new AppError(415, 'format', 'Un corps JSON est attendu.');
+      if (auth?.sessionId && auth.user.mustChangePassword && !BEFORE_CHANGE.has(r.path)) throw new AppError(403, 'mot_de_passe_a_changer', 'Choisissez d’abord votre propre mot de passe.');
       // Le corps est lu avant d'ouvrir une transaction, et contrôlé seulement une fois l'accès accordé.
       let raw: unknown, unreadable = false;
       if (r.body) raw = await request.json().catch(() => { unreadable = true; });

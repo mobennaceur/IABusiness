@@ -32,7 +32,7 @@ test('un commercial dépose un dossier inconnu : affaire préremplie, analyse so
 });
 test('les deux vues du plan montrent les mêmes tâches, sans perdre celle qu’on regarde', async ({ app }) => {
   const { page } = app; await app.as('Roussel'); await app.affair('Modernisation de la maintenance terrain', 'Tâches');
-  await page.getByText('Concevoir l’architecture cible sur Kubernetes').first().click(); await expect(page.getByRole('dialog').getByRole('heading', { name: /Concevoir l’architecture cible/ })).toBeVisible(); expect(page.url()).toContain('tache=');
+  await page.locator('table.grille').getByRole('button', { name: 'Concevoir l’architecture cible sur Kubernetes' }).click(); await expect(page.getByRole('dialog').getByRole('heading', { name: /Concevoir l’architecture cible/ })).toBeVisible(); expect(page.url()).toContain('tache=');
   await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toBeHidden();
   await page.getByRole('radio', { name: 'Workflow' }).click(); await expect(page.locator('.react-flow__node').first()).toBeVisible(); expect(await page.locator('.react-flow__node').count()).toBeGreaterThan(20);
   await page.getByRole('radio', { name: 'Carte' }).click(); await expect(page.locator('.react-flow__node').first()).toBeVisible();
@@ -68,7 +68,7 @@ test('l’audit se traite recommandation par recommandation', async ({ app }) =>
 test('la proposition se corrige à l’écran et se télécharge en PowerPoint', async ({ app }) => {
   const { page } = app; await app.as('Ferrand'); await app.affair('Maintien en condition opérationnelle', 'Proposition'); await page.getByRole('button', { name: 'Suivante' }).click(); await page.getByRole('button', { name: 'Suivante' }).click();
   await page.getByRole('button', { name: 'Modifier', exact: true }).click(); const box = page.getByRole('dialog'); await box.getByLabel('Titre').first().fill('Contexte relu'); await box.getByRole('button', { name: 'Enregistrer' }).click(); await expect(box).toBeHidden(); await expect(page.getByText('Contexte relu').first()).toBeVisible();
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Télécharger le PowerPoint' }).click()]); expect(file.suggestedFilename()).toMatch(/Proposition V1\.pptx$/); const zip = await JSZip.loadAsync(await readFile(await file.path())), xml = (await Promise.all(Object.keys(zip.files).filter((n) => /slides\/slide\d+\.xml$/.test(n)).map((n) => zip.file(n)!.async('string')))).join(''); expect(xml).toContain('Contexte relu');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Télécharger le PowerPoint' }).click()]); expect(file.suggestedFilename(), 'non validée, la proposition le dit dans son nom').toMatch(/Proposition V1 projet\.pptx$/); const zip = await JSZip.loadAsync(await readFile(await file.path())), xml = (await Promise.all(Object.keys(zip.files).filter((n) => /slides\/slide\d+\.xml$/.test(n)).map((n) => zip.file(n)!.async('string')))).join(''); expect(xml).toContain('Contexte relu'); expect(xml).toMatch(/Projet du [^<]+, non validé/);
 });
 test('un contributeur ne voit pas une affaire dont il connaît l’adresse', async ({ app }) => {
   const { page } = app; await app.as('Ferrand'); await app.affair('Maintien en condition opérationnelle'); const url = new URL(page.url()).hash.slice(1);

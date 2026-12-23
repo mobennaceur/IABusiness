@@ -1,16 +1,20 @@
 /** Circuits de validation. Les règles de choix et les valideurs sont explicites ; aucun modèle d'IA n'intervient ici. */
 import { z } from 'zod';
 import { APPROVAL_OBJECTS, APPROVAL_STATUSES, RESOLVERS, SERVICE_TYPES, type ApprovalObject, type Resolver } from '@shared/domain.ts';
+import { formatDay } from '@shared/dates.ts';
 import { euros, pct, plural } from '@shared/format.ts';
+import type { Permission } from '@shared/permissions.ts';
+import { rightsOn } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
+import { redact, seesOf } from '../kernel/redact.ts';
 import { route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
 
-export interface ApprovalContext { amount?: number | null; marginRate?: number | null; serviceType: string; divisionId: string | null; riskLevel?: 'faible' | 'moyen' | 'eleve'; complexity?: number; activityIds: string[]; ownerId: string }
+export interface ApprovalContext { /** Candidatures soumises : la décision ne porte que sur elles. */ candidacyIds?: string[]; amount?: number | null; marginRate?: number | null; serviceType: string; divisionId: string | null; riskLevel?: 'faible' | 'moyen' | 'eleve'; complexity?: number; activityIds: string[]; ownerId: string }
 interface Conditions { minAmount?: number; maxAmount?: number; serviceTypes?: string[]; divisionIds?: string[]; riskLevels?: string[]; maxMarginRate?: number; minComplexity?: number; anyOf?: Conditions }
 const checks = (c: Conditions, x: ApprovalContext): boolean[] => [
   ...(c.minAmount !== undefined ? [(x.amount ?? 0) >= c.minAmount] : []), ...(c.maxAmount !== undefined ? [(x.amount ?? 0) <= c.maxAmount] : []), ...(c.serviceTypes?.length ? [c.serviceTypes.includes(x.serviceType)] : []), ...(c.divisionIds?.length ? [!!x.divisionId && c.divisionIds.includes(x.divisionId)] : []),
@@ -35,25 +39,45 @@ export async function pickPolicy(db: Db, type: ApprovalObject, x: ApprovalContex
   if (!p) throw conflict(`Aucun circuit de validation actif ne s’applique (${APPROVAL_OBJECTS[type].toLowerCase()}). Vérifiez l’administration.`);
   return p;
 }
+/** Droit exigé pour décider. Un circuit ne désigne que des personnes actives qui le portent : une demande confiée à quelqu'un d'autre ne trouverait jamais sa décision. */
+const NEED: Record<ApprovalObject, Permission | null> = { chiffrage: 'chiffrage.valider', proposition: 'deck.valider', staffing: null };
+const deciders = async (db: Db, type: ApprovalObject | undefined): Promise<Set<string>> => { const need = type ? NEED[type] : null; return new Set((await db.q<any>(need ? `select distinct u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.active and '${need}' = any(r.permissions)` : `select id from users where active`)).map((x) => x.id as string)); };
 const withRole = async (db: Db, key: string) => (await db.q<any>(`select u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where r.key = $1 and u.active`, [key])).map((x) => x.id as string);
 interface PlannedStep { position: number; label: string; resolver: Resolver; approverIds: string[] }
+/** Une étape sans valideur possible remonte. L'ordre évite, autant que possible, de confier deux étapes à la même personne. */
+const ESCALATION: [string, string][] = [['direction_commerciale', 'la direction commerciale'], ['autorite_financiere', 'l’autorité financière'], ['directeur_division', 'un directeur de division']];
 /** Désigne les valideurs. Le demandeur est toujours exclu : personne n'approuve sa propre demande. */
 export async function planSteps(db: Db, policy: any, x: ApprovalContext, requester: string): Promise<PlannedStep[]> {
-  const out: PlannedStep[] = [];
-  for (const [i, s] of (policy.steps as { label: string; resolver: Resolver }[]).entries()) {
-    const position = i + 1, push = (label: string, ids: (string | null | undefined)[]) => { const approverIds = [...new Set(ids.filter((y): y is string => !!y && y !== requester))]; if (approverIds.length) out.push({ position, label, resolver: s.resolver, approverIds }); return approverIds.length; };
+  const out: PlannedStep[] = [], all = policy.steps as { label: string; resolver: Resolver }[], holders = new Map<string, string[]>();
+  const able = await deciders(db, policy.objectType), ok = (y: string | null | undefined): y is string => !!y && y !== requester && able.has(y);
+  const role = async (key: string) => holders.get(key) ?? holders.set(key, (await withRole(db, key)).filter(ok)).get(key)!;
+  const direct = async (s: { resolver: Resolver }): Promise<string[]> => (s.resolver === 'directeur_division' ? [(await db.one<any>(`select d.director_id from divisions d join users u on u.id = d.director_id where d.id = $1 and u.active`, [x.divisionId]))?.directorId] : s.resolver === 'commercial' ? [x.ownerId] : s.resolver === 'responsable_activite' ? [] : await role(s.resolver)).filter(ok);
+  // Personnes déjà seules à décider d'une autre étape : elles ne sont choisies pour une étape remontée qu'à défaut.
+  const alone = new Set<string>();
+  for (const s of all) { const ids = await direct(s); if (ids.length === 1) alone.add(ids[0]!); }
+  const escalate = async (label: string, position: number, resolver: Resolver): Promise<boolean> => {
+    const options = [];
+    for (const [key, name] of ESCALATION) { const ids = await role(key); if (ids.length) options.push({ name, ids, free: ids.filter((y) => !alone.has(y)) }); }
+    const best = options.find((o) => o.free.length) ?? options[0];
+    if (!best) return false;
+    out.push({ position, label: `${label}, exercée par ${best.name}`, resolver, approverIds: best.free.length ? best.free : best.ids });
+    return true;
+  };
+  for (const [i, s] of all.entries()) {
+    const position = i + 1, push = (label: string, ids: (string | null | undefined)[]) => { const approverIds = [...new Set(ids.filter(ok))]; if (approverIds.length) out.push({ position, label, resolver: s.resolver, approverIds }); return approverIds.length; };
     if (s.resolver === 'responsable_activite') {
       const acts = x.activityIds.length ? await db.q<any>(`select a.name, u.id as lead_id, w.id as director_id from activities a left join users u on u.id = a.lead_id and u.active left join divisions v on v.id = a.division_id left join users w on w.id = v.director_id and w.active where a.id = any($1::text[]) order by a.position`, [x.activityIds]) : [];
       // Une activité sans responsable, ou dont le responsable est le demandeur, remonte à son directeur, puis à la direction commerciale : ses charges sont toujours relues par quelqu'un.
-      const led = (y: any) => y.leadId && y.leadId !== requester, names = (l: any[]) => l.map((y) => y.name).join(', ');
+      const led = (y: any) => ok(y.leadId), names = (l: any[]) => l.map((y) => y.name).join(', ');
       for (const [lead, list] of Map.groupBy(acts.filter(led), (y) => y.leadId as string)) push(`${s.label} : ${names(list)}`, [lead]);
-      for (const [boss, list] of Map.groupBy(acts.filter((y) => !led(y)), (y) => (y.directorId as string | null) ?? '')) if (!push(`${s.label} : ${names(list)}, exercée par le directeur de division`, [boss]) && !push(`${s.label} : ${names(list)}, exercée par la direction commerciale`, await withRole(db, 'direction_commerciale'))) throw conflict(`Aucun valideur disponible pour ${names(list)} : désignez un responsable d’activité.`);
+      for (const [boss, list] of Map.groupBy(acts.filter((y) => !led(y)), (y) => (y.directorId as string | null) ?? '')) if (!push(`${s.label} : ${names(list)}, exercée par le directeur de division`, [boss]) && !(await escalate(`${s.label} : ${names(list)}`, position, s.resolver))) throw conflict(`Aucun valideur disponible pour ${names(list)} : désignez un responsable d’activité.`);
       continue;
     }
-    const ids = s.resolver === 'directeur_division' ? [(await db.one<any>(`select d.director_id from divisions d join users u on u.id = d.director_id where d.id = $1 and u.active`, [x.divisionId]))?.directorId] : s.resolver === 'commercial' ? [x.ownerId] : await withRole(db, s.resolver);
-    // Le demandeur est le seul titulaire du rôle : la décision remonte à la direction commerciale plutôt que de disparaître.
-    if (!push(s.label, ids) && !push(`${s.label}, exercée par la direction commerciale`, await withRole(db, 'direction_commerciale'))) throw conflict(`Aucun valideur disponible pour « ${s.label} » (${RESOLVERS[s.resolver].toLowerCase()}).`);
+    // Le demandeur est le seul titulaire du rôle, ou le rôle est vacant : la décision remonte plutôt que de disparaître.
+    if (!push(s.label, await direct(s)) && !(await escalate(s.label, position, s.resolver))) throw conflict(`Aucun valideur disponible pour « ${s.label} » (${RESOLVERS[s.resolver].toLowerCase()}).`);
   }
+  // Une même personne peut rester seule pour deux étapes, quand le cabinet n'a personne d'autre : la fiche le dit.
+  for (const s of out) if (s.approverIds.length === 1 && out.some((y) => y !== s && y.position !== s.position && y.approverIds.length === 1 && y.approverIds[0] === s.approverIds[0]) && !/même personne/.test(s.label)) s.label = `${s.label} (même personne pour plusieurs étapes)`;
   if (!out.length) throw conflict('Ce circuit ne désigne aucun valideur.');
   return out;
 }
@@ -67,6 +91,34 @@ export async function startApproval(c: Ctx<any, any>, o: { type: ApprovalObject;
   return id;
 }
 
+/**
+ * L'étape en attente suit la fonction. Titulaire parti, remplacé ou privé de son droit : elle revient à qui occupe désormais la fonction, ou remonte.
+ * Sans personne pour décider, le demandeur est prévenu qu'il peut retirer sa demande.
+ */
+export async function redesignate(db: Db, by: { id: string; firstName: string; lastName: string } | null, requestId?: string): Promise<number> {
+  const short = (l: string) => l.split(', exercée par ')[0]!.replace(/ \(même personne.*$/, ''), scope = (l: string) => short(l).split(' : ').slice(1).join(' : ').split(', '), same = (x: string[], y: string[]) => x.length === y.length && x.every((v) => y.includes(v));
+  let moved = 0;
+  for (const a of await db.q<any>(`select a.*, f.reference from approvals a join affairs f on f.id = a.affair_id where a.status = 'en_cours'`)) {
+    const steps = await db.q<any>(`select * from approval_steps where approval_id = $1 and status in ('a_decider', 'en_attente') order by position, label`, [a.id]);
+    if (!steps.length) continue;
+    const able = await deciders(db, a.objectType), policy = a.policyId ? await db.one<any>(`select * from approval_policies where id = $1`, [a.policyId]) : null, plan = policy ? await planSteps(db, policy, a.context as ApprovalContext, a.startedBy).catch(() => []) : [];
+    for (const s of steps) {
+      const was = s.approverIds as string[], left = was.filter((x) => able.has(x)), peers = plan.filter((p) => p.position === s.position && p.resolver === s.resolver), twin = peers.find((p) => short(p.label) === short(s.label)) ?? (peers.length === 1 ? peers[0] : undefined);
+      // Une personne validait pour deux activités, et l'une d'elles change de responsable : l'étape se partage.
+      const parts = twin ? [] : peers.filter((p) => scope(p.label).every((n) => scope(s.label).includes(n))), split = parts.length > 1 && same(parts.flatMap((p) => scope(p.label)), scope(s.label));
+      const next = twin ? [{ label: short(s.label) + twin.label.slice(short(twin.label).length), approverIds: twin.approverIds }] : split ? parts : [{ label: s.label as string, approverIds: left }];
+      if (!next[0]!.approverIds.length) { await notify(db, [a.startedBy], { kind: 'validation', title: `Plus aucun valideur pour « ${s.label} » sur ${a.reference}`, body: 'Retirez la demande, ou faites désigner un valideur par l’administration.', link: `/affaires/${a.affairId}/validation`, affairId: a.affairId }); continue; }
+      if (!split && same(was, next[0]!.approverIds)) continue;
+      await db.update('approval_steps', s.id, { approverIds: next[0]!.approverIds, label: next[0]!.label }); moved++;
+      if (next.length > 1) await db.insert('approval_steps', next.slice(1).map((p) => ({ id: newId('vst'), approvalId: a.id, position: s.position, resolver: s.resolver, label: p.label, approverIds: p.approverIds, status: s.status, openedAt: s.openedAt })));
+      const fresh = [...new Set(next.flatMap((p) => p.approverIds))].filter((x) => !was.includes(x));
+      if (s.status === 'a_decider') await notify(db, fresh, { kind: 'validation', title: `${APPROVAL_OBJECTS[a.objectType as ApprovalObject]} à valider sur ${a.reference}`, body: a.context.resume, link: `/validations?demande=${a.id}`, affairId: a.affairId });
+      if (by) { const named = async (ids: string[]) => (await db.q<any>(`select first_name || ' ' || last_name as n from users where id = any($1::text[]) order by last_name`, [ids])).map((x) => x.n as string); await journal(db, by, { action: 'redesigner', objectType: a.objectType, objectId: a.objectId, affairId: a.affairId, summary: `Valideurs mis à jour : ${next.map((p) => p.label).join(', ')}`, details: { avant: await named(was), apres: await named([...new Set(next.flatMap((p) => p.approverIds))]) } }, requestId); }
+    }
+  }
+  return moved;
+}
+
 export type Outcome = 'approuve' | 'refuse' | 'a_corriger';
 type Effect = (c: { db: Db; host: Host; user: Ctx['user']; requestId: string }, a: any, outcome: Outcome, comment: string | null) => Promise<void>;
 /** Conséquence métier d'une décision, enregistrée par chaque module. */
@@ -75,18 +127,20 @@ export const effects: Partial<Record<ApprovalObject, Effect>> = {};
 const LIST = `select a.id, a.object_type, a.object_id, a.affair_id, a.policy_name, a.context, a.status, a.started_at, a.finished_at, ${PERSON('u', 'requester')}, jsonb_build_object('id', f.id, 'reference', f.reference, 'name', f.name, 'client', cl.name, 'dueAt', f.due_at, 'serviceType', f.service_type) as affair,
   (select jsonb_agg(jsonb_build_object('id', s.id, 'position', s.position, 'label', s.label, 'resolver', s.resolver, 'status', s.status, 'comment', s.comment, 'decidedAt', s.decided_at, 'openedAt', s.opened_at, 'approverIds', s.approver_ids, 'approvers', (select jsonb_agg(jsonb_build_object('id', x.id, 'firstName', x.first_name, 'lastName', x.last_name) order by x.last_name) from users x where x.id = any(s.approver_ids)), 'decidedBy', (select jsonb_build_object('id', x.id, 'firstName', x.first_name, 'lastName', x.last_name) from users x where x.id = s.decided_by)) order by s.position, s.label) from approval_steps s where s.approval_id = a.id) as steps
   from approvals a join affairs f on f.id = a.affair_id join clients cl on cl.id = f.client_id left join users u on u.id = a.started_by`;
-/** Le coût et la marge ne sont montrés qu'à qui peut les voir. */
-const redact = (c: Ctx, rows: any[]) => rows.map((r) => (c.user.permissions.has('chiffrage.couts.voir') ? r : { ...r, context: { ...r.context, marginRate: undefined, motifs: (r.context.motifs ?? []).filter((m: string) => !m.startsWith('marge')) } }));
+/** Montant, coût et marge ne sont montrés qu'à qui peut les voir, dans la relation qu'il a à l'affaire. */
+const masked = (rows: any[], can: (p: Permission) => boolean) => rows.map((r) => ({ ...r, context: redact(r.context, seesOf(can)) }));
+const VIEW: Record<ApprovalObject, Permission> = { chiffrage: 'chiffrage.voir', staffing: 'staffing.voir', proposition: 'deck.voir' };
 
 export const approvalRoutes: Route[] = [
   route({
     method: 'GET', path: '/validations', tag: 'Validation', summary: 'Demandes à décider, en cours et passées', access: 'connecte', query: z.object({ vue: z.enum(['a_decider', 'demandees', 'traitees']).default('a_decider') }),
     async handler(c) {
       const w = c.query.vue === 'a_decider' ? `a.status = 'en_cours' and exists (select 1 from approval_steps s where s.approval_id = a.id and s.status = 'a_decider' and $1 = any(s.approver_ids))` : c.query.vue === 'demandees' ? `a.started_by = $1` : `exists (select 1 from approval_steps s where s.approval_id = a.id and s.decided_by = $1)`;
-      return redact(c, await c.db.q(`${LIST} where ${w} order by a.status = 'en_cours' desc, a.started_at desc limit 100`, [c.user.id]));
+      const rows = await c.db.q<any>(`${LIST} where ${w} order by a.status = 'en_cours' desc, a.started_at desc limit 100`, [c.user.id]), rights = await rightsOn(c.db, c.user, [...new Set(rows.map((r) => r.affairId as string))]);
+      return rows.flatMap((r) => masked([r], rights.get(r.affairId)?.can ?? (() => false)));
     },
   }),
-  route({ method: 'GET', path: '/affaires/:affairId/validations', tag: 'Validation', summary: 'Historique des validations de l’affaire', access: { affaire: 'lecture' }, handler: async (c) => redact(c, (await c.db.q<any>(`${LIST} where a.affair_id = $1 order by a.started_at desc`, [c.affair.id])).filter((a) => (a.objectType !== 'chiffrage' || c.can('chiffrage.voir')) && (a.objectType !== 'staffing' || c.can('staffing.voir')))) }),
+  route({ method: 'GET', path: '/affaires/:affairId/validations', tag: 'Validation', summary: 'Historique des validations de l’affaire', access: { affaire: 'lecture' }, handler: async (c) => masked((await c.db.q<any>(`${LIST} where a.affair_id = $1 order by a.started_at desc`, [c.affair.id])).filter((a) => c.can(VIEW[a.objectType as ApprovalObject])), c.can) }),
   route({
     method: 'POST', path: '/validations/:stepId/decision', tag: 'Validation', summary: 'Approuver, refuser ou demander une correction', access: 'connecte', body: z.object({ decision: z.enum(['approuve', 'refuse', 'a_corriger']), comment: z.string().trim().max(2000).optional() }),
     async handler(c) {
@@ -94,7 +148,7 @@ export const approvalRoutes: Route[] = [
       if (!s || !s.approverIds.includes(c.user.id)) throw notFound('Demande de validation');
       if (s.startedBy === c.user.id) throw forbidden('Vous ne pouvez pas décider de votre propre demande.');
       if (s.approvalStatus !== 'en_cours' || s.status !== 'a_decider') throw conflict('Cette étape a déjà été traitée.');
-      const need = s.objectType === 'chiffrage' ? 'chiffrage.valider' : s.objectType === 'proposition' ? 'deck.valider' : null;
+      const need = NEED[s.objectType as ApprovalObject];
       if (need && !c.user.permissions.has(need)) throw forbidden('Votre rôle ne comporte plus le droit de valider cet objet.');
       const { decision, comment } = c.body, now = new Date().toISOString();
       if (decision !== 'approuve' && (!comment || comment.length < 5)) throw invalid('Motivez votre décision : le demandeur en a besoin pour corriger.');
@@ -116,17 +170,37 @@ export const approvalRoutes: Route[] = [
     },
   }),
   route({
-    method: 'POST', path: '/affaires/:affairId/staffing/soumission', tag: 'Validation', summary: 'Soumettre la shortlist à validation', access: { affaire: 'staffing.gerer' },
+    method: 'POST', path: '/affaires/:affairId/validations/:approvalId/retrait', tag: 'Validation', summary: 'Retirer une demande avant sa décision', access: { affaire: 'lecture' }, body: z.object({ reason: z.string().trim().min(5, 'indiquez le motif du retrait').max(600) }),
     async handler(c) {
-      const rows = await c.db.q<any>(`select x.id, x.mission_id, m.title, k.first_name, k.last_name, k.availability from candidacies x join missions m on m.id = x.mission_id join consultants k on k.id = x.consultant_id where x.affair_id = $1 and x.status = 'shortlist'`, [c.affair.id]);
-      if (!rows.length) throw invalid('Aucun profil en shortlist.');
+      const a = await c.db.one<any>(`select * from approvals where id = $1 and affair_id = $2 for update`, [c.params.approvalId, c.affair.id]), submits: Record<ApprovalObject, Permission> = { chiffrage: 'chiffrage.modifier', staffing: 'staffing.gerer', proposition: 'deck.modifier' };
+      if (!a || !c.can(VIEW[a.objectType as ApprovalObject])) throw notFound('Demande de validation');
+      if (a.startedBy !== c.user.id && !(c.reach === 'pilotage' && c.can(submits[a.objectType as ApprovalObject]))) throw forbidden('Le retrait revient à la personne qui a fait la demande, ou à celle qui porte l’affaire.');
+      if (a.status !== 'en_cours') throw conflict('Cette demande a déjà reçu sa décision.');
+      const waiting = (await c.db.q<any>(`select approver_ids from approval_steps where approval_id = $1 and status = 'a_decider'`, [a.id])).flatMap((x) => x.approverIds as string[]);
+      await c.db.update('approvals', a.id, { status: 'annule', finishedAt: new Date().toISOString() });
+      await c.db.q(`update approval_steps set status = 'sans_objet' where approval_id = $1 and status in ('en_attente', 'a_decider')`, [a.id]);
+      await effects[a.objectType as ApprovalObject]?.(c, a, 'a_corriger', c.body.reason);
+      // Personne n'a demandé de correction : la version retirée redevient un brouillon.
+      if (a.objectType === 'chiffrage') await c.db.update('estimate_versions', a.objectId, { status: 'brouillon', submittedAt: null });
+      await notify(c.db, waiting, { kind: 'validation', title: `Demande retirée sur ${c.affair.reference}`, body: c.body.reason, link: `/affaires/${c.affair.id}/validation`, affairId: c.affair.id }, c.user.id);
+      await journal(c.db, c.user, { action: 'retirer', objectType: a.objectType, objectId: a.objectId, affairId: c.affair.id, summary: `${APPROVAL_OBJECTS[a.objectType as ApprovalObject]} : demande de validation retirée`, details: { motif: c.body.reason } }, c.requestId);
+    },
+  }),
+  route({
+    method: 'POST', path: '/affaires/:affairId/staffing/soumission', tag: 'Validation', summary: 'Soumettre la shortlist à validation', access: { affaire: 'staffing.gerer' }, body: z.object({ note: z.string().trim().min(10, 'expliquez l’écart en quelques mots').max(600).optional() }),
+    async handler(c) {
+      // Une nouvelle demande reprend aussi les profils encore en circuit : la précédente est annulée, et la décision porte sur une liste écrite.
+      const rows = await c.db.q<any>(`select x.id, x.mission_id, x.status, x.proposed_rate, m.title, m.start_on, k.first_name, k.last_name, k.availability, k.available_from from candidacies x join missions m on m.id = x.mission_id join consultants k on k.id = x.consultant_id where x.affair_id = $1 and x.status in ('shortlist', 'en_validation') order by m.position, k.last_name`, [c.affair.id]);
+      if (!rows.some((r) => r.status === 'shortlist')) throw invalid('Aucun profil en shortlist.');
       const unsure = rows.filter((r) => r.availability !== 'confirmee');
       if (unsure.length) throw conflict(`Disponibilité à confirmer avant soumission : ${unsure.map((r) => `${r.firstName} ${r.lastName}`).join(', ')}.`);
+      const late = rows.filter((r) => r.startOn && r.availableFrom && r.availableFrom > r.startOn);
+      if (late.length && !c.body.note) throw conflict(`Disponibilité postérieure au démarrage : ${late.map((r) => `${r.firstName} ${r.lastName} le ${formatDay(r.availableFrom)}, pour un démarrage le ${formatDay(r.startOn)}`).join(' ; ')}. Expliquez l’écart pour soumettre.`, { motif: true });
       const acts = (await c.db.q<any>(`select distinct activity_id from tasks where affair_id = $1 and activity_id is not null and family in ('Recherche de profils', 'Disponibilité')`, [c.affair.id])).map((x) => x.activityId), activityIds = acts.length ? acts : (await c.db.q<any>(`select id from activities where division_id = $1 order by position limit 1`, [c.affair.divisionId])).map((x) => x.id);
-      const id = await startApproval(c, { type: 'staffing', objectId: c.affair.id, summary: `${plural(rows.length, 'profil')} : ${rows.map((r) => `${r.firstName} ${r.lastName}`).join(', ')}`, context: { serviceType: c.affair.serviceType, divisionId: c.affair.divisionId, activityIds, ownerId: c.affair.ownerId } });
+      const id = await startApproval(c, { type: 'staffing', objectId: c.affair.id, summary: `${plural(rows.length, 'profil')} : ${rows.map((r) => `${r.firstName} ${r.lastName}`).join(', ')}${late.length ? `. Disponibilité après le démarrage : ${c.body.note}` : ''}`, context: { candidacyIds: rows.map((r) => r.id), serviceType: c.affair.serviceType, divisionId: c.affair.divisionId, activityIds, ownerId: c.affair.ownerId } });
       await c.db.q(`update candidacies set status = 'en_validation' where affair_id = $1 and status = 'shortlist'`, [c.affair.id]);
       return { id };
     },
   }),
 ];
-effects.staffing = async (c, a, outcome) => { await c.db.q(`update candidacies set status = $2 where affair_id = $1 and status = 'en_validation'`, [a.affairId, outcome === 'approuve' ? 'valide' : 'shortlist']); };
+effects.staffing = async (c, a, outcome) => { await c.db.q(`update candidacies set status = $2 where affair_id = $1 and status = 'en_validation' and ($3::text[] is null or id = any($3::text[]))`, [a.affairId, outcome === 'approuve' ? 'valide' : 'shortlist', a.context.candidacyIds ?? null]); };

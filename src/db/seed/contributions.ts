@@ -1,7 +1,7 @@
 /** Contributions fictives, écrites par les équipes du cabinet de démonstration. Clé : intitulé du livrable. */
 import { formatDay, type Day } from '@shared/dates.ts';
 
-export interface Text { content: string; /** Rédigée mais pas encore validée. */ state?: 'valide' | 'soumis' | 'brouillon'; origin?: 'humain' | 'claude' }
+export interface Text { content: string; /** Rédigée mais pas encore validée. */ state?: 'valide' | 'soumis' | 'brouillon'; origin?: 'humain' | 'claude'; /** Remarque du relecteur sur une première version, à laquelle manquait la dernière ligne. */ rework?: string }
 const L = (d: Day) => formatDay(d, 'long').replace(/^\S+ /, '');
 
 export const brevanneTexts = (d: { start: Day; due: Day }): Record<string, Text> => ({
@@ -10,7 +10,7 @@ export const brevanneTexts = (d: { start: Day; due: Day }): Record<string, Text>
 - Volume des demandes : 260 par mois retenues, bande de tolérance de plus ou moins 15 %, régularisation trimestrielle au-delà.
 - Disponibilité de 99,7 % : mesurée hors fenêtres de maintenance planifiées et hors arrêts demandés par la coopérative.
 - Licences : Oracle, VMware et progiciels restent au nom de la coopérative.
-- Reprise du sortant : le prestataire en place assure le transfert pendant les trois mois prévus à son contrat.` },
+- Reprise du sortant : le prestataire en place assure le transfert pendant les trois mois prévus à son contrat.`, rework: 'Le contrat du prestataire en place se termine dans huit mois : préciser qui assure le transfert, et pendant combien de temps.' },
   'Compréhension du contexte et des enjeux': { content: `La coopérative Agri-Brévanne dépend de 7 applications critiques pour la collecte et la paie de ses 2 100 adhérents. Entre le 15 juin et le 30 août, un arrêt de la pesée ou de la supervision des silos immobilise les livraisons en quelques minutes.
 
 Les 14 personnes de la direction informatique gardent la maîtrise d’ouvrage, l’architecture et la gestion des fournisseurs. Elles attendent du prestataire qu’il exploite, pas qu’il décide à leur place.
@@ -19,7 +19,7 @@ La documentation d’exploitation est incomplète et le contrat en cours prend f
   'Objectifs et indicateurs de résultat': { content: `- Continuité en campagne : aucune interruption de plus de 4 heures sur les 7 applications critiques entre le 15 juin et le 30 août.
 - Baisse des incidents : de 410 à 330 par mois à la fin de la première année, par traitement des causes récurrentes.
 - Documentation : 100 % des procédures des applications critiques reconstituées et testées avant la fin de la prise en charge.
-- Suivi : quatre indicateurs restitués chaque mois dans ServiceNow et commentés en comité opérationnel.` },
+- Suivi : quatre indicateurs restitués chaque mois dans ServiceNow et commentés en comité opérationnel.`, rework: 'Les cibles sont claires. Il manque la façon dont elles sont suivies : outil, fréquence, instance.' },
   'Périmètre et hypothèses de volumétrie': { content: `## Périmètre pris en charge
 | Composant | Volume | Source |
 |---|---|---|
@@ -133,7 +133,7 @@ Les travaux de nuit en tunnel, sans réseau, imposent un fonctionnement autonome
 - Conflits : arbitrés champ par champ selon l’horodatage du terminal, avec file d’attente pour les cas ambigus.
 - Doublons : évités par un identifiant généré sur le terminal à l’ouverture de l’intervention.
 - Perte du terminal : base locale chiffrée, effacement à distance depuis la console de gestion de flotte.
-- Choix technique : développement avec Flutter, une seule base de code pour les deux systèmes mobiles du parc.` },
+- Choix technique : développement avec Flutter, une seule base de code pour les deux systèmes mobiles du parc.`, rework: 'La technologie retenue n’apparaît pas, alors qu’elle conditionne la charge et les compétences à réunir.' },
   'Réponse fonctionnelle': { content: `## Portail des responsables de dépôt
 - Planning par équipe : modifiable par glisser-déposer, avec contrôle des habilitations et des temps de repos.
 - Alertes : notification en moins d’une minute lorsqu’une intervention critique dépasse sa durée prévue.
@@ -185,11 +185,11 @@ Ces appels viennent d’un manque d’information : le locataire ne sait pas où
 ## Règles d’échange
 - Salesforce : demandes et statuts, dans les deux sens, à chaque évènement.
 - SAP S/4HANA : comptes et échéances, en lecture toutes les heures ; paiements transmis à la confirmation.
-- Panne d’un système : les demandes sont conservées 48 heures et rejouées dans l’ordre.` },
+- Panne d’un système : les demandes sont conservées 48 heures et rejouées dans l’ordre.`, rework: 'Le comportement en cas de panne d’un système tiers fait partie des critères de la tâche et n’est pas décrit.' },
   'Dossier d’architecture de la réponse': { content: `- Hébergement : AWS, région de Paris, trois environnements séparés par compte.
 - Application : conteneurs managés, montée en charge automatique autour du 5 de chaque mois, date d’échéance des loyers.
 - Données : PostgreSQL managé, réplication dans une seconde zone, sauvegarde quotidienne conservée 35 jours.
-- Alternative écartée : hébergement sur serveurs virtuels, moins coûteux de 8 % mais sans montée en charge automatique.` },
+- Alternative écartée : hébergement sur serveurs virtuels, moins coûteux de 8 % mais sans montée en charge automatique.`, rework: 'Aucune alternative n’est comparée. Indiquer ce qui a été écarté, à quel coût et pour quelle raison.' },
   'Plateforme d’hébergement et reprise d’activité': { content: `- Environnements : recette, préproduction et production, construits par le même code.
 - Reprise : bascule dans la seconde zone en moins d’une heure, exercice semestriel.
 - Coût d’exploitation : estimé à 1 900 € par mois pour 23 000 comptes actifs, relevé chaque mois.` },

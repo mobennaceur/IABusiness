@@ -41,5 +41,20 @@ export function Login({ state, onDone }: { state: any; onDone(): void }) {
     </div></section>
   </main>;
 }
+/** Première connexion avec un mot de passe attribué par quelqu'un d'autre : rien ne s'ouvre avant qu'il soit remplacé. */
+export function FirstPassword({ name, onDone, onLeave }: { name: string; onDone(): void; onLeave(): void }) {
+  const [v, set] = useState({ current: '', next: '', again: '' }), act = useAct(() => api.put('/moi/mot-de-passe', { current: v.current, next: v.next }), { silent: true, onDone }), differs = v.again.length > 0 && v.again !== v.next;
+  return <main id="contenu" className="flex min-h-dvh items-center justify-center bg-fond px-5 py-10"><form className="w-full max-w-md rounded-md bg-white p-6 ring-1 ring-filet sm:p-8" onSubmit={(e) => { e.preventDefault(); act.mutate(); }}>
+    <h1 className="text-xl">Choisissez votre mot de passe</h1>
+    <p className="mt-1 text-sm text-gris">Bonjour {name}. Votre mot de passe actuel a été attribué par un administrateur : remplacez-le pour entrer.</p>
+    <div className="mt-5 space-y-4">
+      <Field label="Mot de passe provisoire">{(id) => <Input id={id} type="password" autoComplete="current-password" required value={v.current} onChange={(e) => set({ ...v, current: e.target.value })} />}</Field>
+      <Field label="Nouveau mot de passe" hint="Douze caractères au moins.">{(id) => <Input id={id} type="password" autoComplete="new-password" required value={v.next} onChange={(e) => set({ ...v, next: e.target.value })} />}</Field>
+      <Field label="Nouveau mot de passe, une seconde fois">{(id) => <Input id={id} type="password" autoComplete="new-password" required value={v.again} onChange={(e) => set({ ...v, again: e.target.value })} />}</Field>
+      {differs && <Notice tone="attention">Les deux saisies diffèrent.</Notice>}{act.error && <Notice tone="critique">{(act.error as Error).message}</Notice>}
+      <div className="flex flex-wrap items-center justify-between gap-3"><Button onClick={onLeave}>Se déconnecter</Button><Button kind="primaire" type="submit" busy={act.isPending} disabled={!v.current || v.next.length < 12 || v.again !== v.next}>Enregistrer et entrer</Button></div>
+    </div>
+  </form></main>;
+}
 const STEPS = ['Dossier', 'Exigences', 'Contributions', 'Audit', 'Prix', 'Validation', 'Remise'];
 const Chevrons = () => <svg viewBox="0 0 420 74" className="mt-8 w-full max-w-md" aria-hidden>{STEPS.map((s, i) => <g key={s}><path d={`M${i * 59} 26h${49}l9 11-9 11h-49${i ? 'l9-11' : ''}z`} fill={i === 6 ? '#fff' : i === 5 ? '#4A9AD9' : '#81A4BF'} fillOpacity={i > 4 ? 1 : 0.35 + i * 0.13} /><text x={i * 59 + 30} y={i % 2 ? 66 : 17} textAnchor="middle" fontSize="11" fill="#c3d3e1">{s}</text></g>)}</svg>;

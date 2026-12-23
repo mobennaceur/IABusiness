@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import type { Access, Route } from './kernel/route.ts';
 
+/** Formulaire multipart : « fichiers » en reçoit plusieurs, les autres champs sont du texte. */
+const formSchema = (fields: true | Record<string, string>) => { const f = fields === true ? { fichier: 'Fichier.' } : fields, file = { type: 'string', contentEncoding: 'binary' }; return { type: 'object', required: Object.keys(f).slice(0, 1), properties: Object.fromEntries(Object.entries(f).map(([k, description]) => [k, k === 'fichiers' ? { type: 'array', items: file, description } : k === 'fichier' ? { ...file, description } : { type: 'string', description }])) }; };
 export function accessText(a: Access): string {
   if (a === 'public') return 'Accès libre.';
   if (a === 'connecte') return 'Toute personne connectée.';
@@ -18,8 +20,8 @@ export function openapi(routes: Route[], version: string): object {
     (paths[path] ??= {})[r.method.toLowerCase()] = {
       tags: [r.tag], summary: r.summary, description: accessText(r.access), ...(r.access === 'public' ? { security: [] } : {}),
       parameters: [...[...r.path.matchAll(/:(\w+)/g)].map((m) => ({ name: m[1], in: 'path', required: true, schema: { type: 'string' } })), ...Object.entries(q?.properties ?? {}).map(([name, schema]) => ({ name, in: 'query', required: (q.required ?? []).includes(name), schema }))],
-      ...(r.body ? { requestBody: { required: true, content: { 'application/json': { schema: schemaOf(r.body) } } } } : r.upload ? { requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', properties: { fichier: { type: 'string', contentEncoding: 'binary' } } } } } } } : {}),
-      responses: { 200: { description: 'Succès' }, 204: { description: 'Succès, sans contenu' }, ...(r.access === 'public' ? {} : { 401: { $ref: '#/components/responses/Erreur' } }), 403: { $ref: '#/components/responses/Erreur' }, 404: { $ref: '#/components/responses/Erreur' }, 409: { $ref: '#/components/responses/Erreur' }, 422: { $ref: '#/components/responses/Erreur' } },
+      ...(r.body ? { requestBody: { required: true, content: { 'application/json': { schema: schemaOf(r.body) } } } } : r.upload ? { requestBody: { required: true, content: { 'multipart/form-data': { schema: formSchema(r.upload) } } } } : {}),
+      responses: { 200: { description: 'Succès' }, 204: { description: 'Succès, sans contenu' }, 400: { $ref: '#/components/responses/Erreur' }, ...(r.access === 'public' ? {} : { 401: { $ref: '#/components/responses/Erreur' } }), 403: { $ref: '#/components/responses/Erreur' }, 404: { $ref: '#/components/responses/Erreur' }, 409: { $ref: '#/components/responses/Erreur' } },
     };
   }
   return {

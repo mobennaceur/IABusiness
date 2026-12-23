@@ -8,7 +8,7 @@ import { api, qs } from '../lib/api.ts';
 import { useAct, useApi, useDebounced, useSession } from '../lib/hooks.tsx';
 import { Body, Button, Empty, Field, IconButton, Input, Loader, Modal, PageHeader, SearchBox, Filter, Select, Tag, Textarea, type Tone } from '../ui/index.tsx';
 
-export const KIND_TONE: Record<KnowledgeKind, Tone> = { bonne_pratique: 'succes', erreur: 'critique', risque: 'attention', hypothese: 'info', estimation: 'info', methode: 'neutre', reference: 'nuit', facteur_succes: 'succes' };
+export const KIND_TONE: Record<KnowledgeKind, Tone> = { bonne_pratique: 'succes', erreur: 'critique', risque: 'attention', hypothese: 'info', estimation: 'info', methode: 'neutre', coordination: 'neutre', reference: 'nuit', facteur_succes: 'succes' };
 export function Knowledge() {
   const { can } = useSession(), [p, setP] = useSearchParams(), [text, setText] = useState(p.get('q') ?? ''), word = useDebounced(text.trim(), 300), kind = p.get('type') ?? '', state = p.get('statut') ?? '', q = useApi<any[]>(`/connaissance${qs({ q: word, type: kind, statut: state })}`), [edit, setEdit] = useState<any>(null), manage = can('connaissance.gerer'), set = (k: string, v: string) => setP((x) => { if (v) x.set(k, v); else x.delete(k); return x; }, { replace: true });
   const patch = useAct((x: { id: string; b: any }) => api.patch(`/connaissance/${x.id}`, x.b), { done: 'Enseignement mis à jour' });

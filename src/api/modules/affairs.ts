@@ -1,16 +1,18 @@
 import { z } from 'zod';
 import { AFFAIR_STATES, OUTCOMES, STAGES, stageFlow, type Stage } from '@shared/domain.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
-import { dayOf, formatDay, today } from '@shared/dates.ts';
+import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { canInAffair, visibleSql, type AffairRow } from '../kernel/access.ts';
+import { canInAffair, rightsOn, visibleSql, type AffairRow } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
+import { alphabetical } from '../kernel/order.ts';
+import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
-import { fieldNames, healthOf, loadPlan, pendingApprovals, peopleNames, PERSON, thresholds } from './common.ts';
+import { closedFindings, fieldNames, healthOf, loadPlan, pendingApprovals, peopleNames, PERSON, thresholds } from './common.ts';
 import { completeGate, gatesFor, neighbours, reopenGate, stageLabel } from './lifecycle.ts';
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/, 'date attendue au format AAAA-MM-JJ'), instant = z.string().datetime({ offset: true, message: 'date et heure attendues' });
@@ -27,20 +29,37 @@ export async function nextReference(db: Db): Promise<string> {
 const HEAD = `a.*, jsonb_build_object('id', c.id, 'name', c.name, 'sector', c.sector, 'logoStatus', c.logo_status, 'logoDocumentId', c.logo_document_id) as client, ${PERSON('o', 'owner')}, case when d.id is null then null else jsonb_build_object('id', d.id, 'code', d.code, 'name', d.name) end as division`;
 const FROM = `from affairs a join clients c on c.id = a.client_id join users o on o.id = a.owner_id left join divisions d on d.id = a.division_id`;
 
-/** Ajoute santé, avancement et montant aux affaires listées. Le montant n'apparaît que pour qui a le droit de voir les chiffrages. */
+/** Ajoute santé, avancement et montant aux affaires listées. Prix et budget suivent les droits de la personne sur chaque affaire, pas seulement ceux de son profil. */
 export async function decorate(c: Ctx<any, any>, rows: any[]): Promise<any[]> {
   const ids = rows.map((r) => r.id), [plans, pend, names, t] = [await loadPlan(c.db, ids), await pendingApprovals(c.db, ids), await peopleNames(c.db), await thresholds(c.db)];
   const amounts = ids.length ? new Map((await c.db.q<any>(`select distinct on (affair_id) affair_id, (totals->>'sell')::float8 as sell, status from estimate_versions where affair_id = any($1::text[]) order by affair_id, (status = 'approuve') desc, created_at desc`, [ids])).map((x) => [x.affairId, x])) : new Map();
-  const seePrice = c.user.permissions.has('chiffrage.voir');
+  const rights = await rightsOn(c.db, c.user, ids);
   return rows.map((r) => {
-    const { projection, ...health } = healthOf(r, plans.get(r.id)!, t, pend.get(r.id) ?? [], names), amount = amounts.get(r.id);
-    return { ...r, health, flow: stageFlow(r.serviceType, r.consultationType), amount: seePrice && amount ? { sell: amount.sell, status: amount.status } : null, criticalCount: projection.critical.size };
+    const { projection, ...health } = healthOf(r, plans.get(r.id)!, t, pend.get(r.id) ?? [], names), amount = amounts.get(r.id), mine = rights.get(r.id)!, seePrice = mine.can('chiffrage.voir');
+    return { ...r, health, flow: stageFlow(r.serviceType, r.consultationType), seePrice, amount: seePrice && amount ? { sell: amount.sell, status: amount.status } : null, awardedAmount: seePrice ? r.awardedAmount : null, estimatedBudget: mine.can('affaire.modifier') || mine.reach !== 'contribution' ? r.estimatedBudget : null, criticalCount: projection.critical.size };
   });
 }
 export const listAffairs = async (c: Ctx<any, any>, where = 'true', params: unknown[] = [], order = 'a.due_at nulls last') => {
   const p = [...params], visible = visibleSql(c.user, p);
   return decorate(c, await c.db.q(`select ${HEAD} ${FROM} where ${visible} and (${where}) order by ${order}`, p));
 };
+
+export interface DateGap { field: 'dueAt' | 'questionsDueOn' | 'defenseOn'; label: string; affair: string | null; day: string; time: string | null; code: string; document: string | null }
+const STEPS = [['remise', 'dueAt', 'la remise des offres'], ['questions', 'questionsDueOn', 'la limite des questions'], ['soutenance', 'defenseOn', 'la soutenance']] as const;
+/**
+ * Dates lues dans le dossier, quand l'affaire en indique une autre. Le rectificatif d'un client avance ou recule la remise :
+ * l'échéance de l'affaire ne bouge pas toute seule, mais l'écart ne passe pas inaperçu.
+ */
+export async function dateGaps(db: Db, a: { id: string; state?: string; submittedAt?: string | null; dueAt: string | null; questionsDueOn?: string | null; defenseOn?: string | null }): Promise<DateGap[]> {
+  if (a.submittedAt || (a.state && a.state !== 'active')) return [];
+  const read = await db.q<any>(`select code, value, source_document, superseded is not null as changed from findings where affair_id = $1 and value->>'kind' = 'date' and value->>'role' in ('remise', 'questions', 'soutenance') and status <> 'rejete' order by superseded is not null desc, code`, [a.id]);
+  return STEPS.flatMap(([role, field, label]) => {
+    const said = read.filter((f) => f.value.role === role), iso = a[field] ?? null, day = iso ? dayOf(iso) : null, hour = field === 'dueAt' && iso ? timeOf(iso) : null;
+    // Deux dates dans le dossier dont l'une est celle de l'affaire : la contradiction est déjà signalée par l'analyse.
+    if (!said.length || said.some((f) => f.value.day === day && (!f.value.time || !hour || f.value.time === hour))) return [];
+    const f = said[0]!; return [{ field, label, affair: iso, day: f.value.day as string, time: (f.value.time as string | undefined) ?? null, code: f.code as string, document: f.sourceDocument as string | null }];
+  });
+}
 
 /** Garde les dates du dossier d'affaire cohérentes entre elles. */
 function checkDates(a: Partial<Record<string, any>>): void {
@@ -88,12 +107,11 @@ export const affairRoutes: Route[] = [
     method: 'GET', path: '/affaires/:affairId', tag: 'Affaires', summary: 'Consulter une affaire', access: { affaire: 'lecture' },
     async handler(c) {
       const row = (await c.db.q<any>(`select ${HEAD} ${FROM} where a.id = $1`, [c.affair.id]))[0], [full] = await decorate(c, [row]);
-      const members = await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, 'membre' as via from affair_members m join users u on u.id = m.user_id where m.affair_id = $1 order by u.last_name`, [c.affair.id]);
+      const members = alphabetical(await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, 'membre' as via from affair_members m join users u on u.id = m.user_id where m.affair_id = $1`, [c.affair.id]), 'lastName', 'firstName');
       const contributors = await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, count(*)::int as tasks, count(*) filter (where t.status = 'validee')::int as done, max(ac.name) as activity from tasks t join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = $1 and t.status <> 'annulee' group by u.id order by count(*) desc`, [c.affair.id]);
       const history = await c.db.q(`select h.id, h.from_stage, h.to_stage, h.reason, h.waived, h.at, ${PERSON('u', 'actor')} from stage_history h left join users u on u.id = h.actor_id where h.affair_id = $1 order by h.at`, [c.affair.id]);
-      const { flow, next, previous } = neighbours(c.affair), counts = await c.db.one(`select (select count(*)::int from documents where affair_id = $1 and deleted_at is null) as documents, (select count(*)::int from findings where affair_id = $1 and status = 'propose') as to_review, (select count(*)::int from client_questions where affair_id = $1 and status = 'a_poser') as questions`, [c.affair.id]);
-      if (!c.can('affaire.modifier') && c.reach === 'contribution') full.estimatedBudget = null;
-      return { ...full, members, contributors, history, next, previous, flow, counts, reach: c.reach, relation: c.relation, gates: c.affair.state === 'active' ? await gatesFor(c.db, c.affair) : [], can: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => canInAffair(c.user, c.relation, p)) };
+      const { flow, next, previous } = neighbours(c.affair), closed = c.reach === 'contribution' ? [...(await closedFindings(c.db, c.affair.id, c.user.id)).hidden] : [], counts = await c.db.one(`select (select count(*)::int from documents where affair_id = $1 and deleted_at is null and ($2 or (confidentiality = 'standard' and kind not in ('chiffrage', 'proposition')))) as documents, (select count(*)::int from findings where affair_id = $1 and status = 'propose' and $3) as to_review, (select count(*)::int from client_questions where affair_id = $1 and status = 'a_poser' and coalesce(finding_id, '') <> all($4::text[])) as questions`, [c.affair.id, c.reach !== 'contribution', c.can('analyse.revoir'), closed]);
+      return { ...full, members, contributors, history, next, previous, flow, counts, reach: c.reach, relation: c.relation, gates: c.affair.state === 'active' ? await gatesFor(c.db, c.affair) : [], dateGaps: c.reach === 'contribution' ? [] : await dateGaps(c.db, c.affair as any), can: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => canInAffair(c.user, c.relation, p)) };
     },
   }),
   route({
@@ -188,7 +206,8 @@ export const affairRoutes: Route[] = [
   }),
   route({
     method: 'GET', path: '/affaires/:affairId/journal', tag: 'Affaires', summary: 'Consulter le journal de l’affaire', access: { affaire: 'lecture' },
-    handler: (c) => { if (c.reach === 'contribution') throw forbidden(); return c.db.q(`select seq, at, actor_label, action, object_type, object_id, summary, details from audit_log where affair_id = $1 order by seq desc limit 300`, [c.affair.id]); },
+    // Une écriture garde ce qui a changé, prix et coûts compris : chacun n'en lit que ce que ses droits sur l'affaire lui ouvrent.
+    async handler(c) { if (c.reach === 'contribution') throw forbidden(); const see = seesOf(c.can); return (await c.db.q<any>(`select seq, at, actor_label, action, object_type, object_id, summary, details from audit_log where affair_id = $1 order by seq desc limit 300`, [c.affair.id])).filter((r) => readable(r.objectType, c.can)).map((r) => ({ ...r, summary: redact(r.summary, see), details: redact(r.details, see) })); },
   }),
 ];
 

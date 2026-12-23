@@ -1,13 +1,14 @@
 import { ArrowRight, Loader2, Lock } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router';
-import { countdown, formatDay } from '@shared/dates.ts';
+import { countdown, formatDay, formatTime, parisToIso, timeOf } from '@shared/dates.ts';
 import { CONSULTATION_TYPES, SERVICE_TYPES, STAGES, type Stage } from '@shared/domain.ts';
 import type { Permission } from '@shared/permissions.ts';
 import { api } from '../lib/api.ts';
-import { JOB_LABELS, useApi, useJobs, type JobInfo } from '../lib/hooks.tsx';
+import { JOB_LABELS, useAct, useApi, useJobs, type JobInfo } from '../lib/hooks.tsx';
 import { pointsOf } from '../timeline/points.ts';
 import { Rail } from '../timeline/Rail.tsx';
+import { Guard } from '../shell/Guard.tsx';
 import { Button, Body, cx, Empty, Health, Notice, Pie, Priority, Skeleton, TabsNav } from '../ui/index.tsx';
 import { Result } from '../pages/Portfolio.tsx';
 import { StageModal } from './Stage.tsx';
@@ -21,6 +22,11 @@ export function Affair() {
   const { id = '' } = useParams(), q = useApi<any>(`/affaires/${id}`, { refetchInterval: 45_000 });
   if (q.error && !q.data) return <Body>{q.error.status === 404 ? <Empty title="Cette affaire est introuvable, ou hors de votre périmètre" action={<Button to="/mes-affaires">Voir mes affaires</Button>}>Une affaire n’est visible que de son équipe, de la hiérarchie habilitée et des personnes à qui une tâche est confiée. Si vous devriez y accéder, demandez au commercial de vous ajouter comme membre.</Empty> : <Notice tone="critique" title="L’affaire n’a pas pu être chargée" actions={<Button small onClick={() => void q.refetch()}>Réessayer</Button>}>{q.error.message}</Notice>}</Body>;
   return q.data ? <Frame key={q.data.id} a={q.data} /> : <Body><Skeleton lines={8} /></Body>;
+}
+/** Le client a déplacé une échéance, ou l'affaire a été saisie avec une autre date : la date du dossier se reprend d'un geste, elle ne s'impose pas. */
+function DateGap({ a, g, can }: { a: any; g: any; can: boolean }) {
+  const due = g.field === 'dueAt', say = (day: string, time: string | null) => `${formatDay(day, 'long')}${time ? ` à ${formatTime(time)}` : ''}`, act = useAct(() => api.patch(`/affaires/${a.id}`, { [g.field]: due ? parisToIso(g.day, g.time ?? (a.dueAt ? timeOf(a.dueAt) : '12:00')) : g.day }), { done: 'Date reprise du dossier' });
+  return <Notice tone="attention" title={`Le dossier donne une autre date pour ${g.label} : ${say(g.day, g.time)}`} actions={can && <Button small busy={act.isPending} onClick={() => act.mutate(undefined)}>Reprendre cette date</Button>}>{g.affair ? `L’affaire indique le ${say(g.affair, due ? timeOf(g.affair) : null)}.` : 'L’affaire n’en indique aucune.'} Constat {g.code}{g.document ? `, ${g.document}` : ''}. Les échéances du plan se calculent sur la date de l’affaire.</Notice>;
 }
 /** À défaut de logo validé, les initiales du client : jamais une image prise ailleurs. */
 const monogram = (name: string) => { const w = name.split(/[\s’'-]+/).filter((x) => /^\p{Lu}/u.test(x)); return ((w[0]?.[0] ?? name[0] ?? '') + (w.length > 1 ? w.at(-1)![0] : '')).toUpperCase(); };
@@ -57,9 +63,10 @@ function Frame({ a }: { a: any }) {
       <TabsNav label="Rubriques de l’affaire" items={tabs} />
     </header>
     {a.state === 'suspendue' && <div className="px-5 pt-4 lg:px-8"><Notice tone="attention" title="Affaire suspendue">Le parcours est figé. Réactivez l’affaire depuis la synthèse pour continuer.</Notice></div>}
-    <div className="min-h-0 flex-1"><Suspense fallback={<Body><Skeleton lines={8} /></Body>}><Routes><Route element={<Outlet context={{ a, base, can, jobs, open } satisfies AffairContext} />}>
+    {a.dateGaps?.length > 0 && <div className="space-y-2 px-5 pt-4 lg:px-8">{a.dateGaps.map((g: any) => <DateGap key={g.field} a={a} g={g} can={can('affaire.modifier')} />)}</div>}
+    <div className="min-h-0 flex-1"><Guard at={pathname}><Suspense fallback={<Body><Skeleton lines={8} /></Body>}><Routes><Route element={<Outlet context={{ a, base, can, jobs, open } satisfies AffairContext} />}>
       <Route index element={<Navigate to={limited ? 'taches' : 'synthese'} replace />} /><Route path="synthese" element={<Summary />} /><Route path="documents" element={<Documents />} /><Route path="analyse" element={<Analysis />} /><Route path="taches" element={<Tasks />} /><Route path="timeline" element={<Timeline />} /><Route path="staffing" element={<Missions />} /><Route path="audit" element={<Audit />} /><Route path="chiffrage" element={<Pricing />} /><Route path="validation" element={<Approval />} /><Route path="proposition" element={<Deck />} /><Route path="rex" element={<Rex />} /><Route path="journal" element={<Journal />} /><Route path="*" element={<Navigate to={`/affaires/${a.id}/${limited ? 'taches' : 'synthese'}`} replace />} />
-    </Route></Routes></Suspense></div>
+    </Route></Routes></Suspense></Guard></div>
     {move && <StageModal a={a} can={can} onClose={() => setMove(false)} />}
   </div>;
 }

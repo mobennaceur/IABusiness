@@ -4,7 +4,7 @@ import type { SlideContent, SlideKind } from '@engine/deck/model.ts';
 import { euros } from '@shared/format.ts';
 import { Button, Checkbox, Field, IconButton, Input, Textarea } from '../ui/index.tsx';
 
-interface Col { key: string; label: string; type?: 'texte' | 'long' | 'lignes' | 'date' | 'case' | 'montant'; optional?: boolean; wide?: boolean }
+interface Col { key: string; label: string; type?: 'texte' | 'long' | 'lignes' | 'date' | 'case' | 'montant' | 'fixe'; optional?: boolean; wide?: boolean }
 interface Part { path: string[]; label?: string; rows?: { cols: Col[]; blank: any; max: number; add: string; fixed?: boolean }; field?: Col }
 const rows = (path: string, label: string | undefined, cols: Col[], blank: any, max: number, add: string, fixed = false): Part => ({ path: [path], label, rows: { cols, blank, max, add, fixed } }), field = (path: string, label: string, type: Col['type'] = 'texte', optional = true): Part => ({ path: path.split('.'), field: { key: '', label, type, optional } });
 const PAIR: Col[] = [{ key: 'text', label: 'Intitulé' }, { key: 'detail', label: 'Détail', type: 'long', optional: true, wide: true }];
@@ -18,7 +18,7 @@ export const SPEC: Record<SlideKind, Part[]> = {
   calendrier: [rows('phases', 'Phases', [{ key: 'label', label: 'Phase', wide: true }, { key: 'start', label: 'Début', type: 'date' }, { key: 'end', label: 'Fin', type: 'date' }, { key: 'group', label: 'Groupe', optional: true }], { label: '', start: '', end: '' }, 24, 'Ajouter une phase'), rows('milestones', 'Jalons', [{ key: 'label', label: 'Jalon', wide: true }, { key: 'day', label: 'Date', type: 'date' }], { label: '', day: '' }, 10, 'Ajouter un jalon')],
   gouvernance: [field('client.roles', 'Rôles côté client, un par ligne', 'lignes'), field('firm.roles', 'Rôles côté cabinet, un par ligne', 'lignes'), rows('bodies', 'Instances', [{ key: 'name', label: 'Instance' }, { key: 'frequency', label: 'Fréquence' }, { key: 'purpose', label: 'Objet', wide: true }], { name: '', frequency: '', purpose: '' }, 5, 'Ajouter une instance')],
   equipe: [rows('members', undefined, [{ key: 'role', label: 'Rôle' }, { key: 'name', label: 'Nom', optional: true }, { key: 'profile', label: 'Profil', type: 'long', wide: true }], { role: '', name: '', profile: '' }, 12, 'Ajouter une personne')],
-  tableau: [], prix: [rows('lines', 'Lignes de prix, montants issus du chiffrage', [{ key: 'label', label: 'Prestation', wide: true }, { key: 'detail', label: 'Précision', optional: true }, { key: 'amount', label: 'Montant', type: 'montant' }], {}, 20, '', true), field('totalLabel', 'Intitulé du total', 'texte', false), field('notes', 'Conditions, une par ligne', 'lignes')],
+  tableau: [], prix: [rows('lines', 'Lignes de prix, montants issus du chiffrage', [{ key: 'label', label: 'Prestation', type: 'fixe', wide: true }, { key: 'detail', label: 'Précision', type: 'fixe' }, { key: 'amount', label: 'Montant', type: 'montant' }], {}, 20, '', true), field('totalLabel', 'Intitulé du total', 'fixe', false), field('notes', 'Conditions, une par ligne', 'lignes')],
 };
 export const BLANK: Record<string, () => SlideContent> = {
   points: () => ({ kind: 'points', items: [{ text: 'Premier point' }] }), colonnes: () => ({ kind: 'colonnes', columns: [{ title: 'Première colonne', items: ['Élément'] }, { title: 'Seconde colonne', items: ['Élément'] }] }), chiffres: () => ({ kind: 'chiffres', items: [{ value: '0', label: 'Légende' }] }), couches: () => ({ kind: 'couches', layers: [{ name: 'Accès', items: ['Composant'] }, { name: 'Services', items: ['Composant'] }] }), etapes: () => ({ kind: 'etapes', steps: [{ title: 'Première étape', items: [] }, { title: 'Deuxième étape', items: [] }] }), equipe: () => ({ kind: 'equipe', members: [{ role: 'Rôle', profile: 'Profil' }] }), tableau: () => ({ kind: 'tableau', columns: ['Colonne 1', 'Colonne 2'], rows: [['', '']] }), intercalaire: () => ({ kind: 'intercalaire' }),
@@ -52,6 +52,7 @@ function Cell({ col, value, onChange, id }: { col: Col; value: any; onChange(v: 
   if (col.type === 'lignes') return <Textarea id={id} rows={Math.min(8, Math.max(2, (value?.length ?? 0) + 1))} className="min-h-12" value={(value ?? []).join('\n')} onChange={(e) => onChange(e.target.value.split('\n'))} />;
   if (col.type === 'long') return <Textarea id={id} rows={2} className="min-h-12" value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;
   if (col.type === 'case') return <Checkbox label={col.label} checked={!!value} onChange={(e) => onChange(e.target.checked || undefined)} />;
+  if (col.type === 'fixe') return <span id={id} className="block py-1.5">{value || 'Sans précision'}</span>;
   if (col.type === 'montant') return <span className="chiffres block py-1.5 font-semibold">{euros(value)}</span>;
   return <Input id={id} type={col.type === 'date' ? 'date' : 'text'} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />;
 }

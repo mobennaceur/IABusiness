@@ -107,6 +107,10 @@ export function findDates(text: string): FoundDate[] {
   };
   for (const m of s.matchAll(new RegExp(String.raw`(\d{1,2})(?:er)?\s+(${Object.keys(MONTHS).join('|')})\s+(\d{4})` + time, 'g'))) push(+m[3]!, MONTHS[m[2]!]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
   for (const m of s.matchAll(new RegExp(String.raw`\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b` + time, 'g'))) push(+m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
+  // « 12/03/27 » : une année sur deux chiffres, admise seulement avec des barres obliques.
+  for (const m of s.matchAll(new RegExp(String.raw`(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{2})(?![\d/])` + time, 'g'))) push(2000 + +m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
+  // Forme ISO, celle des exports : « 2027-03-12 ».
+  for (const m of s.matchAll(new RegExp(String.raw`(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])` + time, 'g'))) push(+m[1]!, +m[2]!, +m[3]!, m[4], m[5], m.index!, m[0].length);
   return out.sort((a, b) => a.index - b.index);
 }
 /** Heure locale de Paris vers ISO UTC. Repose sur le fuseau de la plateforme, sans dépendance. */
@@ -118,3 +122,5 @@ export function parisToIso(day: Day, time = '12:00'): string {
   if (get('day') !== +day.slice(8, 10)) offset += 1440;
   return new Date(guess.getTime() - offset * 60_000).toISOString();
 }
+/** Heure de Paris d'un instant, sous la forme « 12:00 ». */
+export const timeOf = (iso: string): string => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));

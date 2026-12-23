@@ -7,6 +7,7 @@ import { ApiError, setTransport } from './lib/api.ts';
 import { ToastProvider } from './lib/hooks.tsx';
 import { AskProvider, Toasts } from './ui/index.tsx';
 import { Boot } from './pages/Boot.tsx';
+import { Guard, reloadWhenReplaced } from './shell/Guard.tsx';
 import './styles.css';
 
 /** Le moteur local se prépare : on attend, sans afficher d'erreur. */
@@ -22,4 +23,5 @@ function Root() {
   }, []);
   return state.ready ? <HashRouter><App /></HashRouter> : <Boot percent={state.percent} step={state.step} error={state.error} busy={state.busy} />;
 }
-createRoot(document.getElementById('racine')!).render(<StrictMode><QueryClientProvider client={client}><ToastProvider render={(list, close) => <Toasts list={list} close={close} />}><AskProvider><Root /></AskProvider></ToastProvider></QueryClientProvider></StrictMode>);
+reloadWhenReplaced();
+createRoot(document.getElementById('racine')!).render(<StrictMode><QueryClientProvider client={client}><ToastProvider render={(list, close) => <Toasts list={list} close={close} />}><AskProvider><Guard at=""><Root /></Guard></AskProvider></ToastProvider></QueryClientProvider></StrictMode>);

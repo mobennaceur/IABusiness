@@ -1,6 +1,6 @@
 # Modèle de données
 
-PostgreSQL 16, un schéma, une migration initiale (`src/db/migrations/001_socle.sql`). Le [dictionnaire des tables](annexes/tables.md) liste chaque colonne ; cette page décrit les relations et les règles.
+PostgreSQL 16, un schéma, deux migrations (`src/db/migrations/`) : `001_socle.sql` crée l'ensemble, `002_revue.sql` ajoute les colonnes issues de la première revue. Le [dictionnaire des tables](annexes/tables.md) liste chaque colonne ; cette page décrit les relations et les règles.
 
 ## Conventions
 
@@ -45,7 +45,7 @@ erDiagram
   affairs ||--o{ client_questions : pose
 ```
 
-`passages` garde la page, la section et le rang de chaque extrait. `findings` en conserve la copie exacte (`source_excerpt`), pour que la preuve subsiste si le document est remplacé. `original` garde la version d'avant correction par une personne.
+`passages` garde la page, la section et le rang de chaque extrait. `findings` en conserve la copie exacte (`source_excerpt`), pour que la preuve subsiste si le document est remplacé. `original` garde la version d'avant correction par une personne, et `superseded` la lecture d'avant un document rectifié par le client.
 
 ## Travail et livrables
 
@@ -82,8 +82,8 @@ erDiagram
 ```
 
 - Une version de chiffrage soumise ou approuvée est figée. Corriger ouvre une version suivante, qui garde un lien vers son origine.
-- `estimate_lines` porte la charge basse, probable et haute, la quantité, l'effet des facteurs, le TJM et sa source, les exigences couvertes et ce qui manque (`missing`).
-- `approvals` désigne l'objet validé par type et identifiant : chiffrage, shortlist ou proposition. Les valideurs sont désignés au démarrage du circuit et inscrits dans chaque étape.
+- `estimate_lines` porte la charge basse, probable et haute, la quantité, l'effet des facteurs, le TJM et sa source, les exigences couvertes et ce qui manque (`missing`). `source_key` dit de quel service, abaque ou profil vient la ligne, même si son titre est réécrit. Une ligne retirée passe dans `estimate_versions.dropped`, d'où elle peut revenir.
+- `approvals` désigne l'objet validé par type et identifiant : chiffrage, shortlist ou proposition. Les valideurs sont désignés au démarrage du circuit et inscrits dans chaque étape. Une étape en attente est mise à jour quand le titulaire de la fonction change.
 
 ## Staffing
 

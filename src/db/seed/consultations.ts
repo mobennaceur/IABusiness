@@ -1,8 +1,11 @@
 /** Dossiers de consultation fictifs. Organisations, chiffres et noms inventés ; les dates suivent le jour de chargement. */
-import type { Block } from '@engine/documents/docx-writer.ts';
+import { writeDocx, type Block } from '@engine/documents/docx-writer.ts';
+import { writeWorkbook } from '@engine/xlsx.ts';
 import { formatDay, type Day } from '@shared/dates.ts';
 
 export interface DemoDoc { fileName: string; name: string; kind: string; blocks?: Block[]; sheet?: { name: string; rows: (string | number)[][] } }
+/** Le fichier Word ou Excel tel que le client l'aurait envoyé. */
+export const render = (d: DemoDoc, author: string): Promise<Uint8Array> => (d.blocks ? writeDocx(d.blocks, { title: d.name, author }) : writeWorkbook([{ name: d.sheet!.name, widths: d.sheet!.rows[0]!.map(() => 24), rows: d.sheet!.rows }], { title: d.name, author }));
 const L = (d: Day) => formatDay(d, 'long');
 const p = (text: string): Block => ({ t: 'p', text });
 const h1 = (text: string): Block => ({ t: 'h1', text });

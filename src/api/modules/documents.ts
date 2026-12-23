@@ -1,9 +1,13 @@
 import { z } from 'zod';
+import { today } from '@shared/dates.ts';
 import { DOC_KINDS, type DocKind } from '@shared/domain.ts';
+import type { Permission } from '@shared/permissions.ts';
 import { checkSignature, extension, mimeOf, parseDocument } from '@engine/documents/parse.ts';
 import { analyzeByRules } from '@engine/analysis/rules.ts';
 import type { SourcePassage } from '@engine/analysis/types.ts';
 import { normalize } from '@engine/text.ts';
+import { render } from '../../db/seed/consultations.ts';
+import { EXAMPLES } from '../../db/seed/examples.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
@@ -48,8 +52,11 @@ export async function sourcePassages(db: Db, affairId: string): Promise<SourcePa
   return db.q(`select p.id, p.version_id, d.name as document, p.page, p.section, p.kind, p.text from passages p join document_versions v on v.id = p.version_id join documents d on d.id = v.document_id and v.version = d.current_version
     where d.affair_id = $1 and d.deleted_at is null and d.kind not in ('livrable', 'proposition', 'chiffrage') order by array_position(array['cahier_charges','consultation','sla','technique','annexe','bordereau_prix','echange','autre'], d.kind), d.created_at, p.ordinal`, [affairId]);
 }
+/** Pièces archivées par l'application : elles portent des prix, suivent la permission de leur module, et personne n'en dépose une version à la main. */
+const ARCHIVED: Record<string, Permission[]> = { chiffrage: ['chiffrage.voir'], proposition: ['deck.voir', 'chiffrage.voir'] };
+const opens = (c: Ctx, d: { kind: string }): boolean => (ARCHIVED[d.kind] ?? []).every((p) => c.can(p));
 /** Un document restreint n'est servi qu'à ceux qui portent l'affaire. */
-const guard = (c: Ctx, d: { confidentiality: string }) => { if (d.confidentiality === 'restreinte' && c.reach === 'contribution') throw forbidden('Ce document est réservé à l’équipe de l’affaire.'); };
+const guard = (c: Ctx, d: { kind: string; confidentiality: string }) => { if (d.confidentiality === 'restreinte' && c.reach === 'contribution') throw forbidden('Ce document est réservé à l’équipe de l’affaire.'); if (!opens(c, d)) throw forbidden('Ce document contient des prix : il demande une permission spécifique.'); };
 const docOf = async (c: Ctx, id: string) => { const d = await c.db.one<any>(`select * from documents where id = $1 and affair_id = $2 and deleted_at is null`, [id, c.affair.id]); if (!d) throw notFound('Document'); guard(c, d); return d; };
 
 async function filesOf(request: Request): Promise<{ form: FormData; files: File[] }> {
@@ -61,7 +68,7 @@ async function filesOf(request: Request): Promise<{ form: FormData; files: File[
 
 export const documentRoutes: Route[] = [
   route({
-    method: 'POST', path: '/lecture-consultation', tag: 'Documents', summary: 'Lire un dossier pour préremplir une affaire, sans rien enregistrer', access: { profil: 'affaire.creer' }, upload: true,
+    method: 'POST', path: '/lecture-consultation', tag: 'Documents', summary: 'Lire un dossier pour préremplir une affaire, sans rien enregistrer', access: { profil: 'affaire.creer' }, upload: { fichiers: 'Un ou plusieurs documents de consultation.' },
     async handler(c) {
       const { files } = await filesOf(c.request), passages: SourcePassage[] = [], read: { name: string; pages: number | null; passages: number; error: string | null; kind: string }[] = [];
       for (const f of files) {
@@ -75,24 +82,36 @@ export const documentRoutes: Route[] = [
       return { files: read, hints: r.hints, sources: { ...sources, ...(budget ? { budget: { excerpt: budget.excerpt, document: passages.find((p) => p.id === budget.passageId)?.document } } : {}) }, client };
     },
   }),
+  route({ method: 'GET', path: '/exemples', tag: 'Documents', summary: 'Dossiers de consultation fictifs, en mode démonstration', access: { profil: 'affaire.creer' }, handler: (c) => Promise.resolve(c.host.demo ? EXAMPLES.map((x) => ({ key: x.key, title: x.title, detail: x.detail, files: x.docs(today()).map((d) => d.fileName) })) : []) }),
   route({
-    method: 'GET', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Lister les documents d’une affaire', access: { affaire: 'lecture' },
-    handler: (c) => c.db.q(`select d.id, d.name, d.kind, d.confidentiality, d.current_version, d.created_at, ${PERSON('u', 'author')}, v.file_name, v.mime, v.size, v.sha256, v.parse_status, v.parse_error, v.page_count, v.char_count, v.id as version_id, (select jsonb_agg(jsonb_build_object('version', x.version, 'fileName', x.file_name, 'size', x.size, 'at', x.created_at) order by x.version desc) from document_versions x where x.document_id = d.id) as versions, (select count(*)::int from findings f where f.source_version_id = v.id and f.status <> 'rejete') as citations
-      from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version left join users u on u.id = d.created_by where d.affair_id = $1 and d.deleted_at is null and ($2 or d.confidentiality = 'standard') order by d.kind in ('livrable', 'proposition', 'chiffrage'), d.created_at`, [c.affair.id, c.reach !== 'contribution']),
+    method: 'GET', path: '/exemples/:key/:rank', tag: 'Documents', summary: 'Télécharger un fichier d’un dossier fictif', access: { profil: 'affaire.creer' },
+    async handler(c) { const d = c.host.demo ? EXAMPLES.find((x) => x.key === c.params.key)?.docs(today())[Number(c.params.rank)] : undefined; if (!d) throw notFound('Fichier'); return file(await render(d, 'Dossier fictif'), d.fileName, mimeOf(d.fileName)); },
   }),
   route({
-    method: 'POST', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Importer des documents ou une nouvelle version', access: { affaire: ['document.importer', 'tache.contribuer'] }, upload: true,
+    method: 'GET', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Lister les documents d’une affaire', access: { affaire: 'lecture' },
+    handler: async (c) => (await c.db.q<any>(`select d.id, d.name, d.kind, d.confidentiality, d.current_version, d.created_at, ${PERSON('u', 'author')}, v.file_name, v.mime, v.size, v.sha256, v.parse_status, v.parse_error, v.page_count, v.char_count, v.id as version_id, (select jsonb_agg(jsonb_build_object('version', x.version, 'fileName', x.file_name, 'size', x.size, 'at', x.created_at) order by x.version desc) from document_versions x where x.document_id = d.id) as versions, (select count(*)::int from findings f where f.source_version_id = v.id and f.status <> 'rejete') as citations
+      from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version left join users u on u.id = d.created_by where d.affair_id = $1 and d.deleted_at is null and ($2 or d.confidentiality = 'standard') order by d.kind in ('livrable', 'proposition', 'chiffrage'), d.created_at`, [c.affair.id, c.reach !== 'contribution'])).filter((d) => opens(c, d)),
+  }),
+  route({
+    method: 'POST', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Importer des documents ou une nouvelle version', access: { affaire: ['document.importer', 'tache.contribuer'] }, upload: { fichiers: 'Un ou plusieurs documents, 40 Mo au plus chacun.', nature: 'Nature du document. Déduite du nom du fichier si elle est absente.', documentId: 'Document dont le fichier est une nouvelle version.' },
     async handler(c) {
       const { form, files } = await filesOf(c.request), kind = String(form.get('nature') ?? ''), target = form.get('documentId'), out: { id: string; name: string; version: number }[] = [];
       if (!c.can('document.importer') && kind !== 'livrable') throw forbidden('Vous pouvez seulement joindre des livrables.');
       if (target && files.length > 1) throw invalid('Une nouvelle version correspond à un seul fichier.');
+      if (ARCHIVED[kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application.');
       for (const f of files) {
         const bytes = new Uint8Array(await f.arrayBuffer());
         try { checkSignature(f.name, bytes); } catch (e: any) { throw invalid(`${f.name} : ${e.message}`); }
         const sha = await sha256(bytes), twin = await c.db.one<any>(`select d.name from document_versions v join documents d on d.id = v.document_id where d.affair_id = $1 and d.deleted_at is null and v.sha256 = $2 and v.version = d.current_version`, [c.affair.id, sha]);
         if (twin) throw conflict(`« ${f.name} » est identique au document « ${twin.name} » déjà présent.`);
         let id: string, version = 1;
-        if (typeof target === 'string' && target) { const d = await docOf(c, target); id = d.id; version = d.currentVersion + 1; await c.db.update('documents', id, { currentVersion: version }); }
+        if (typeof target === 'string' && target) {
+          const d = await docOf(c, target);
+          if (ARCHIVED[d.kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application : leur contenu ne se remplace pas.');
+          // La nature annoncée ne dit rien du document visé : un contributeur ne remplace que les livrables qu'il a lui-même déposés.
+          if (!c.can('document.importer') && (d.kind !== 'livrable' || d.createdBy !== c.user.id)) throw forbidden('Vous pouvez seulement remplacer vos propres livrables.');
+          id = d.id; version = d.currentVersion + 1; await c.db.update('documents', id, { currentVersion: version });
+        }
         else { id = newId('doc'); await c.db.insert('documents', { id, scope: 'affaire', affairId: c.affair.id, kind: kind in DOC_KINDS ? kind : guessKind(f.name), name: f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' '), createdBy: c.user.id }); }
         const versionId = await storeVersion({ db: c.db, host: c.host, userId: c.user.id }, { documentId: id, version, fileName: f.name, bytes });
         if (PARSED.has(extension(f.name))) await enqueue(c.db, 'document.lire', { versionId }, { affairId: c.affair.id, userId: c.user.id, maxAttempts: 1 });
@@ -104,11 +123,11 @@ export const documentRoutes: Route[] = [
   }),
   route({
     method: 'PATCH', path: '/affaires/:affairId/documents/:docId', tag: 'Documents', summary: 'Requalifier un document', access: { affaire: 'document.importer' }, body: z.object({ name: z.string().trim().min(1).max(160), kind: z.enum(Object.keys(DOC_KINDS) as [DocKind, ...DocKind[]]), confidentiality: z.enum(['standard', 'restreinte']) }).partial(),
-    async handler(c) { const d = await docOf(c, c.params.docId!), b = patchOf(c); await c.db.update('documents', d.id, b); await journal(c.db, c.user, { action: 'modifier', objectType: 'document', objectId: d.id, affairId: c.affair.id, summary: `Document requalifié : ${d.name}`, details: b }, c.requestId); },
+    async handler(c) { const d = await docOf(c, c.params.docId!), b = patchOf(c); if (ARCHIVED[d.kind] || (b.kind && ARCHIVED[b.kind])) throw conflict('Le chiffrage et la proposition archivés gardent leur nature.'); await c.db.update('documents', d.id, b); await journal(c.db, c.user, { action: 'modifier', objectType: 'document', objectId: d.id, affairId: c.affair.id, summary: `Document requalifié : ${d.name}`, details: b }, c.requestId); },
   }),
   route({
     method: 'DELETE', path: '/affaires/:affairId/documents/:docId', tag: 'Documents', summary: 'Retirer un document', access: { affaire: 'document.supprimer' },
-    async handler(c) { const d = await docOf(c, c.params.docId!); await c.db.update('documents', d.id, { deletedAt: new Date().toISOString() }); await journal(c.db, c.user, { action: 'retirer', objectType: 'document', objectId: d.id, affairId: c.affair.id, summary: `Document retiré : ${d.name}` }, c.requestId); },
+    async handler(c) { const d = await docOf(c, c.params.docId!); if (ARCHIVED[d.kind]) throw conflict('Le chiffrage et la proposition validés restent archivés dans l’affaire.'); await c.db.update('documents', d.id, { deletedAt: new Date().toISOString() }); await journal(c.db, c.user, { action: 'retirer', objectType: 'document', objectId: d.id, affairId: c.affair.id, summary: `Document retiré : ${d.name}` }, c.requestId); },
   }),
   route({
     method: 'POST', path: '/affaires/:affairId/documents/:docId/lecture', tag: 'Documents', summary: 'Relancer la lecture d’un document', access: { affaire: 'document.importer' },
@@ -119,12 +138,11 @@ export const documentRoutes: Route[] = [
     async handler(c) {
       const d = await docOf(c, c.params.docId!), v = await c.db.one<any>(`select * from document_versions where document_id = $1 and version = $2`, [d.id, c.query.version ?? d.currentVersion]);
       if (!v) throw notFound('Version');
-      if (d.kind === 'chiffrage' && !c.can('chiffrage.voir')) throw forbidden('Les chiffrages demandent une permission spécifique.');
       return file(await c.host.blobs.get(c.db, v.blobKey), v.fileName, v.mime);
     },
   }),
   route({
     method: 'GET', path: '/affaires/:affairId/documents/:docId/passages', tag: 'Documents', summary: 'Lire le texte d’un document, passage par passage', access: { affaire: 'lecture' },
-    async handler(c) { const d = await docOf(c, c.params.docId!); if (d.kind === 'chiffrage' && !c.can('chiffrage.voir')) throw forbidden(); return { id: d.id, name: d.name, passages: await c.db.q(`select p.id, p.page, p.section, p.kind, p.text from passages p join document_versions v on v.id = p.version_id where v.document_id = $1 and v.version = $2 order by p.ordinal`, [d.id, d.currentVersion]) }; },
+    async handler(c) { const d = await docOf(c, c.params.docId!); return { id: d.id, name: d.name, passages: await c.db.q(`select p.id, p.page, p.section, p.kind, p.text from passages p join document_versions v on v.id = p.version_id where v.document_id = $1 and v.version = $2 order by p.ordinal`, [d.id, d.currentVersion]) }; },
   }),
 ];

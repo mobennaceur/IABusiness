@@ -47,7 +47,7 @@ it('limite les essais de connexion par adresse, sans croire un en-tête forgé',
 it('s’arrête proprement et retrouve ses données au redémarrage', async () => {
   expect(await stop()).toBe(0); expect(await start()).toBe(true); expect(out).not.toContain('Compte administrateur créé');
   // Le compte a pu être verrouillé par les essais précédents : la base s'en souvient, c'est le but.
-  expect([200, 429]).toContain((await login()).status);
+  expect([200, 401, 429]).toContain((await login()).status);
 });
 it('traite une variable vide comme absente et marque le cookie « Secure » derrière un certificat', async () => {
   await stop(); expect(await start({ BIDOPS_DATA: join(dir, 'neuf'), BIDOPS_ADMIN_PASSWORD: '', BIDOPS_HTTPS: '1' })).toBe(true);

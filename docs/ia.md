@@ -2,13 +2,13 @@
 
 ## Deux moteurs
 
-Chaque fonction existe en deux versions : un **moteur de règles**, toujours disponible, et **Claude**, si une clé d'API est fournie et si l'administration l'autorise. La personne choisit au lancement, ou laisse le mode automatique : Claude quand il est disponible, les règles sinon. L'origine du résultat s'affiche à côté de chaque élément.
+Presque toutes les fonctions existent en deux versions : un **moteur de règles**, toujours disponible, et **Claude**, si une clé d'API est fournie et si l'administration l'autorise. Le premier jet d'un livrable et la reformulation d'un texte n'existent qu'avec Claude. La personne choisit au lancement, ou laisse le mode automatique : Claude quand il est disponible, les règles sinon. L'origine du résultat s'affiche à côté de chaque élément.
 
 | Fonction | Moteur de règles | Apport de Claude | Modèle par défaut |
 |---|---|---|---|
 | Analyse du dossier | Lexique d'obligations, de systèmes, de dates et d'engagements | Sens d'une phrase complexe, besoins implicites, contradictions | Claude Opus 5.6 |
 | Plan de travail | Regroupement des exigences par expertise | Découpage plus fin d'un dossier inhabituel | Claude Opus 5.6 |
-| Audit qualité | Vingt-huit contrôles vérifiables | Jugement sur l'argumentation | Claude Opus 5.6 |
+| Audit qualité | Trente et un contrôles vérifiables | Jugement sur l'argumentation | Claude Opus 5.6 |
 | Aide au chiffrage | Abaques, catalogue, volumes du dossier | Lignes hors abaque, avec leur raisonnement | Claude Opus 5.6 |
 | Missions de régie | Lecture des rubriques usuelles d'une demande | Demandes rédigées sans structure | Claude Sonnet 5.6 |
 | Rédaction et diapositives | Mise en forme des contributions validées | Premier jet, reformulation, choix d'une représentation | Claude Sonnet 5.6 |
@@ -20,7 +20,7 @@ Les modèles et leurs prix se règlent en administration. Les valeurs livrées s
 
 **Un fait se prouve.** Claude doit recopier la phrase source. L'application cherche cet extrait mot pour mot dans le passage cité. S'il n'y est pas, le constat devient un point à confirmer et perd toute obligation.
 
-**Une hypothèse reste une hypothèse.** Le statut choisi par le modèle est conservé, et seul un fait prouvé peut être « obligatoire ».
+**Une hypothèse reste une hypothèse.** Un constat est un fait, une déduction, une hypothèse, une recommandation ou un point à confirmer. Le statut choisi par le modèle est conservé, et seul un fait prouvé peut être « obligatoire ». Une personne peut le corriger ; le modèle ne peut pas promouvoir une hypothèse en exigence.
 
 **Aucun tarif ne vient du modèle.** La forme de réponse demandée ne comporte pas de champ de tarif. Un TJM vient de la grille, quelle que soit la réponse.
 
@@ -40,7 +40,15 @@ La version des invites (`PROMPT_VERSION`) change à chaque modification de consi
 
 ## Données transmises
 
-En mode Claude, l'application envoie à l'API d'Anthropic les passages du dossier, les exigences retenues, les contributions concernées, les abaques utiles et le nom du client. L'audit transmet aussi le planning, avec le nom des responsables de tâche. Les TJM du cabinet, les coûts, la marge, les profils du vivier et les comptes ne partent jamais. Un plafond de TJM écrit par le client dans sa demande part avec elle. Avant d'activer Claude, vérifier que les conditions de confidentialité des dossiers clients autorisent ce traitement et que le contrat conclu avec Anthropic convient (rétention, localisation).
+En mode Claude, l'application envoie à l'API d'Anthropic :
+
+- les passages du dossier, puis les exigences qui n'ont pas été écartées, avec le nom du client et de l'affaire ;
+- les contributions concernées par la demande, et leur texte entier pour l'audit et la composition ;
+- le planning lors de l'audit, avec le nom des responsables de tâche ;
+- les abaques, le catalogue de services et les volumes lors du chiffrage, sans aucun tarif ;
+- **les enseignements des affaires passées** qui se rapprochent du dossier. Leur texte cite l'affaire et le client d'origine : une analyse transmet donc le nom d'autres clients du cabinet.
+
+Les TJM du cabinet, les coûts, la marge, les profils du vivier et les comptes ne partent jamais. Un plafond de TJM écrit par le client dans sa demande part avec elle. Un montant qu'un contributeur aurait écrit dans son texte part avec ce texte. Avant d'activer Claude, vérifier que les conditions de confidentialité des dossiers clients autorisent ce traitement et que le contrat conclu avec Anthropic convient (rétention, localisation).
 
 Sur un serveur, la clé vient de la variable `ANTHROPIC_API_KEY` et ne transite jamais vers le navigateur. Dans la version autonome, la personne saisit sa propre clé : elle reste en mémoire, n'est jamais écrite, et disparaît à la fermeture.
 

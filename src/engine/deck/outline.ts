@@ -2,7 +2,7 @@
 import { SECTIONS, type Section, type ServiceType } from '@shared/domain.ts';
 import { findDates, formatDay, type Day } from '@shared/dates.ts';
 import { euros, num, plural, withArticle } from '@shared/format.ts';
-import type { PlanFinding } from '../planning/packages.ts';
+import { isGuess, type PlanFinding } from '../planning/packages.ts';
 import { containment, normalize, sentences, stems, truncate } from '../text.ts';
 import type { SlideContent, SlideDraft } from './model.ts';
 
@@ -10,8 +10,8 @@ export interface Contribution { id: string; title: string; section: string | nul
 export interface OutlineInput {
   affairName: string; clientName: string; reference: string | null; serviceType: ServiceType; dueDay: Day | null; firmName: string;
   findings: PlanFinding[]; contributions: Contribution[];
-  estimate: { id: string; label: string; version: number; total: number; lots: { label: string; sell: number }[]; transition: number; monthly: number; oneOff: number; months: number; assumptions: string[] } | null;
-  staff: { mission: string; name: string; title: string; years: number; strengths: string[]; rate: number | null }[];
+  estimate: { id: string; label: string; version: number; total: number; lots: { label: string; sell: number; /** Lot fait de charges mensuelles seulement. */ recurring?: boolean }[]; /** Lignes approuvées d'une régie : elles seules portent le TJM annoncé au client. */ rates?: { mission: string; name: string; rate: number | null }[]; transition: number; monthly: number; oneOff: number; months: number; assumptions: string[] } | null;
+  staff: { mission: string; name: string; title: string; years: number; strengths: string[]; rate: number | null; confirmed?: boolean }[];
 }
 
 /* ---------- Texte structuré vers contenu de diapositive ---------- */
@@ -63,14 +63,18 @@ function toSlides(c: Contribution, input: OutlineInput): { title: string; conten
   return out;
 }
 
-/** Chiffres du dossier, pour ouvrir la partie contexte sur des faits. */
+/** Chiffres du dossier, pour ouvrir la partie contexte sur des faits. Un objectif n'est pas une situation : « 55 % de locataires connectés » visés ne se présentent pas comme acquis. */
 function keyFigures(f: PlanFinding[]): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
-  for (const x of f.filter((y) => ['contexte', 'objectif'].includes(y.category))) for (const m of x.statement.matchAll(/(\d[\d\s\u00A0.,]*)\s*(%|équivalents? temps plein|heures|ETP)?\s*((?:de |d’|d'|en )?[a-zà-ÿ][^.,;(]{3,60})/gi)) {
-    const unit = m[2] ? (/équivalent|ETP/i.test(m[2]) ? ' ETP' : m[2] === '%' ? ' %' : ' h') : '', v = m[1]!.trim();
-    if (/^(19|20)\d\d$/.test(v) || !/\d/.test(v) || out.some((o) => o.value.startsWith(v))) continue;
-    out.push({ value: v + unit, label: truncate(m[3]!.replace(/\s+(et|sur|dont|répartis)$/, ''), 60) });
+  for (const x of f.filter((y) => y.category === 'contexte')) for (const m of x.statement.matchAll(/(?<![\d.,])(\d{1,3}(?:[\s\u00A0]\d{3})+|\d+(?:[.,]\d+)?)\s*(%|équivalents? temps plein|heures|ETP)?\s*((?:de |d’|d'|en )?[a-zà-ÿ][^.,;:(\d]{3,80})/gi)) {
+    const unit = m[2] ? (/équivalent|ETP/i.test(m[2]) ? ' ETP' : m[2] === '%' ? ' %' : ' h') : '', v = m[1]!.trim(), label = m[3]!.split(/\s(?:et|mais|dont|soit|alors|puis|ou)\s/)[0]!.trim().replace(/(?:\s+(?:et|sur|dont|réparti(?:e?s)?|situé(?:e?s)?|dans|de|à|en|par|pour|sous))+$/, '').trim();
+    // « 22 % des locataires l’utilisent » : hors de son paragraphe, on ne sait plus ce qui est utilisé.
+    if (/^(19|20)\d\d$/.test(v) || label.length < 4 || /s\s+(?:l[’']|les? |la )[a-zà-ÿ]+(?:ent|aient)$/.test(label) || out.some((o) => o.value === v + unit)) continue;
+    // « La direction informatique compte 14 personnes » : seul sur une diapositive, « 14 personnes » ne dit plus lesquelles.
+    const who = /^(?:personnes|agents|salariés|collaborateurs)$/.test(label) ? x.statement.match(/^(La |Le |Les |L[’'])([^.,;]{3,34}?)\s(?:compte|comprend|emploie|réunit)\b/) : null, at = who ? { La: 'à la ', Le: 'au ', Les: 'aux ' }[who[1]!.trim()] ?? 'à l’' : '';
+    out.push({ value: v + unit, label: truncate(who ? `${label} ${at}${who[2]}` : label, 60) });
   }
+  for (const x of f) if (x.category === 'volumetrie' && !isGuess(x) && x.value?.kind === 'volume' && out.length < 4) { const v = num(x.value.value); if (!out.some((o) => o.value.replace(/\s/g, '') === v.replace(/\s/g, ''))) out.push({ value: v, label: x.value.label.toLowerCase() }); }
   return out.sort((a, b) => +/%|ETP|h$/.test(b.value) - +/%|ETP|h$/.test(a.value)).slice(0, 4);
 }
 
@@ -93,20 +97,29 @@ export function buildOutline(i: OutlineInput): SlideDraft[] {
     if (s === 'contexte' && cs.length) { const fig = keyFigures(i.findings), first = toSlides(cs[0]!, i)[0]; if (fig.length >= 3) { const pts = first?.content.kind === 'points' ? first.content.items.slice(0, 3) : undefined; add(s, 'Situation de départ', { kind: 'chiffres', items: fig, points: pts }, src(cs[0]!)); } }
     for (const c of cs) toSlides(c, i).forEach((x, k) => { if (s === 'contexte' && k === 0 && slides.at(-1)?.content.kind === 'chiffres' && x.content.kind === 'points') { if (x.content.items.length > 3) add(s, 'Lecture du besoin', { kind: 'points', items: x.content.items.slice(3) }, src(c)); return; } add(s, x.title === c.title ? (TITLES[s] ?? c.title) : x.title, x.content, src(c)); });
     if (s === 'livrables' && !cs.length) { const l = i.findings.filter((f) => f.category === 'livrable' && f.obligation === 'obligatoire' && /plan|dossier|cahier|support|rapport|document/.test(normalize(f.title))); if (l.length > 2) add('livrables', 'Livrables remis', { kind: 'points', items: l.slice(0, 10).map((f) => ({ text: truncate(f.title, 140) })) }, l.map((f) => ({ type: 'exigence', id: f.id, label: f.code }))); }
-    if (s === 'organisation' && i.staff.length) for (const [m, people] of Map.groupBy(i.staff, (x) => x.mission)) add('organisation', truncate(m, 60), { kind: 'equipe', members: people.map((x) => ({ role: x.title, name: x.name, profile: `${x.years} ans d’expérience. ${x.strengths.slice(0, 2).join('. ')}` })) });
+    if (s === 'organisation' && i.staff.length) for (const [m, people] of Map.groupBy(i.staff, (x) => x.mission)) add('organisation', truncate(m, 60), { kind: 'equipe', members: people.map((x) => ({ role: x.title, name: x.name, profile: `${x.years} ans d’expérience. ${x.strengths.filter((t) => !/\bTJM\b|€|plafond/.test(t)).slice(0, 2).join('. ')}`.trim() })) });
   }
   const hyp = by('hypotheses');
   for (const c of hyp) for (const s of toSlides(c, i)) add('hypotheses', s.title === c.title ? 'Hypothèses et réserves' : s.title, s.content, src(c));
   if (!hyp.length && i.estimate?.assumptions.length) add('hypotheses', 'Hypothèses et réserves', { kind: 'points', items: i.estimate.assumptions.slice(0, 7).map((t) => pair(truncate(t, 260))) });
   if (i.estimate) {
     const e = i.estimate, source = [{ type: 'chiffrage', id: e.id, label: `${e.label}, version ${e.version}` }];
-    if (i.serviceType === 'regie' && i.staff.length) add('chiffrage', 'Conditions financières', { kind: 'tableau', columns: ['Mission', 'Intervenant', 'TJM HT'], rows: i.staff.map((s) => [s.mission, s.name, s.rate ? euros(s.rate) : 'À confirmer']) }, source);
+    if (i.serviceType === 'regie' && e.rates?.length) add('chiffrage', 'Conditions financières', { kind: 'tableau', columns: ['Mission', 'Intervenant', 'TJM HT'], rows: e.rates.map((r) => [r.mission, r.name, r.rate ? euros(r.rate) : 'À confirmer']) }, source);
     // Le détail remis au client s'additionne : la provision pour aléas est déjà répartie dans chaque montant.
-    if (e.monthly) add('chiffrage', 'Structure du prix', { kind: 'prix', lines: [...(e.transition ? [{ label: 'Prise en charge', detail: 'une fois', amount: e.transition }] : []), { label: 'Service récurrent', detail: `${euros(e.monthly)} par mois pendant ${e.months} mois`, amount: e.monthly * e.months }, ...(e.oneOff ? [{ label: 'Interventions ponctuelles', amount: e.oneOff }] : [])], total: e.total, totalLabel: `Total sur ${e.months} mois HT`, notes: e.assumptions.slice(0, 4).map((a) => truncate(a, 150)) }, source);
-    else if (i.serviceType !== 'regie') add('chiffrage', 'Prix par lot', { kind: 'prix', lines: e.lots.map((l) => ({ label: l.label, amount: l.sell })), total: e.total, totalLabel: 'Total forfaitaire HT', notes: e.assumptions.slice(0, 4).map((a) => truncate(a, 150)) }, source);
+    const notes = e.assumptions.slice(0, 4).map((a) => truncate(a, 150));
+    if (i.serviceType === 'mco' && e.monthly) add('chiffrage', 'Structure du prix', { kind: 'prix', lines: [...(e.transition ? [{ label: 'Prise en charge', detail: 'une fois', amount: e.transition }] : []), { label: 'Service récurrent', detail: `${euros(e.monthly)} par mois pendant ${e.months} mois`, amount: e.monthly * e.months }, ...(e.oneOff ? [{ label: 'Interventions ponctuelles', amount: e.oneOff }] : [])], total: e.total, totalLabel: `Total sur ${e.months} mois HT`, notes }, source);
+    // Un forfait garde ses lots, même s'il comprend un service récurrent : celui-ci est un lot parmi d'autres, sur sa durée.
+    else if (i.serviceType !== 'regie') add('chiffrage', 'Prix par lot', { kind: 'prix', lines: e.lots.map((l) => ({ label: l.label, ...(l.recurring ? { detail: `${euros(Math.round(l.sell / e.months))} par mois pendant ${e.months} mois` } : {}), amount: l.sell })), total: e.total, totalLabel: e.lots.some((l) => l.recurring) ? `Total HT, service compris sur ${e.months} mois` : 'Total forfaitaire HT', notes }, source);
   }
   add(null, 'Merci de votre attention', { kind: 'cloture', subtitle: i.firmName });
   return slides;
+}
+/** Tout le texte d'une diapositive, détails, cellules et notes compris : c'est lui que le client lira. */
+export function fullText(c: unknown): string {
+  if (typeof c === 'string') return c;
+  if (typeof c === 'number') return String(c);
+  if (Array.isArray(c)) return c.map(fullText).filter(Boolean).join('\n');
+  return c && typeof c === 'object' ? Object.entries(c).filter(([k]) => k !== 'kind').map(([, v]) => fullText(v)).filter(Boolean).join('\n') : '';
 }
 /** Récapitulatif lisible d'une diapositive, pour les listes et l'historique. */
 export function summarize(c: SlideContent): string {

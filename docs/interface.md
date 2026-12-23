@@ -8,6 +8,22 @@ Un outil de travail dense, lu plusieurs heures par jour par des personnes press�
 
 Pas de carte sans raison : les listes se séparent par des filets, et un fond teinté signale un groupe ou un état.
 
+## Arborescence
+
+La navigation de gauche ne montre que les entrées ouvertes à la personne. Un administrateur sans affaire arrive directement sur *Administration*.
+
+- **Vue d'ensemble** : actions attendues, affaires en cours, indicateurs du profil
+- **Mes affaires**, **Portefeuille des offres** (liste ou étapes), **Nouvelle affaire**
+- **Workflow et contributions** : mes contributions, mon activité, mes affaires
+- **Staffing** : missions en cours, vivier
+- **Chiffrage** et **Validation** : toutes affaires confondues
+- **Base de connaissance**, **Clients**, **Reporting**
+- **Administration** : accès, référentiels, règles, système
+
+Une affaire garde le même bandeau sur tous ses écrans : client, échéance, étape, situation et frise. Ses rubriques suivent l'ordre du travail : Synthèse, Documents, Analyse, Tâches (détail ou workflow), Timeline, Staffing en régie ou en hybride, Audit qualité, Chiffrage, Validation, Proposition, REX, Journal. Une rubrique sans objet pour ce type d'offre, ou fermée à la personne, n'apparaît pas.
+
+Trois liens évitent de chercher : chaque alerte mène à l'endroit où agir, chaque condition d'étape porte un lien *Traiter*, chaque code cité (`C016`, `T06`) ouvre l'élément qu'il désigne. L'état d'une liste (filtres, vue, élément ouvert) est dans l'adresse de la page : un lien partagé montre la même chose à qui en a le droit.
+
 ## Couleurs
 
 | Jeton | Valeur | Emploi |
@@ -48,6 +64,7 @@ Libellés en casse de phrase, jamais en capitales.
 | `Empty` | État vide : ce qui manque et comment l'obtenir |
 | `Notice` | Avertissement lié à la page |
 | `Loader` | Attente et erreur d'une lecture |
+| `Guard` (`shell/Guard.tsx`) | Écran qui échoue : la navigation reste en place, avec la cause et un bouton pour recharger |
 
 ## Vues propres au métier
 

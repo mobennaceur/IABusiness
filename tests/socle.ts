@@ -1,12 +1,12 @@
 /** Prépare une fois la base de démonstration, puis chaque fichier de test repart d'une copie neuve. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { AiGateway } from '../src/api/modules/ai/gateway.ts';
 import { openPglite, openPostgres } from '../src/api/kernel/drivers.ts';
 import { boot } from '../src/hosts/install.ts';
 
 export const CACHE = 'node_modules/.cache/bidops', IMAGE = `${CACHE}/demo.tar`, TEMPLATE = 'bidops_modele_de_test';
 export const asset = async (n: string) => new Uint8Array(await readFile(`public/${n}`));
-export const migrations = async () => ({ '001_socle': await readFile('src/db/migrations/001_socle.sql', 'utf8') });
+export const migrations = async () => Object.fromEntries(await Promise.all((await readdir('src/db/migrations')).filter((f) => f.endsWith('.sql')).map(async (f) => [f.replace(/\.sql$/, ''), await readFile(`src/db/migrations/${f}`, 'utf8')] as const)));
 /** Adresse d'un serveur PostgreSQL de test. Absente, les tests tournent sur PostgreSQL embarqué (PGlite). */
 export const PG = process.env.BIDOPS_TEST_PG;
 

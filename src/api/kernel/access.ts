@@ -16,11 +16,13 @@ export interface Principal {
   leads: string[];
   /** Divisions qu'elle dirige, à défaut sa propre division. */
   divisions: string[];
+  /** Mot de passe attribué par un tiers, à changer avant tout usage. */
+  mustChangePassword: boolean;
 }
 
 export async function loadPrincipal(db: Db, userId: string): Promise<Principal | undefined> {
   const u = await db.one<any>(`
-    select u.id, u.email, u.first_name, u.last_name, u.job_title, u.division_id, u.activity_id,
+    select u.id, u.email, u.first_name, u.last_name, u.job_title, u.division_id, u.activity_id, u.must_change_password,
       coalesce((select jsonb_agg(jsonb_build_object('key', r.key, 'name', r.name) order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
       coalesce((select array_agg(distinct p) from user_roles ur join roles r on r.id = ur.role_id, unnest(r.permissions) p where ur.user_id = u.id), '{}') as permissions,
       coalesce((select array_agg(id) from activities where lead_id = u.id and active), '{}') as leads,
@@ -73,24 +75,38 @@ export function canInAffair(u: Principal, r: Relation, perm: Permission): boolea
 
 export type AffairRow = Record<string, any> & { id: string; reference: string; name: string; ownerId: string; divisionId: string | null; stage: string; state: string; serviceType: string; consultationType: string; confidentiality: string; dueAt: string | null };
 
-export async function loadAffair(db: Db, u: Principal, affairId: string): Promise<{ affair: AffairRow; relation: Relation }> {
-  const p: unknown[] = [affairId];
-  const visible = visibleSql(u, p);
-  const row = await db.one<any>(`
-    select a.*,
+/** Colonnes qui disent ce qui lie une personne à une affaire. $2 : la personne ; $3 : ses divisions. */
+const RELATION = `
       exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = $2) as rel_member,
       exists (select 1 from tasks t where t.affair_id = a.id and (t.assignee_id = $2 or exists (select 1 from task_contributors c where c.task_id = t.id and c.user_id = $2))) as rel_contributor,
       exists (select 1 from approvals x join approval_steps s on s.approval_id = x.id where x.affair_id = a.id and s.status <> 'en_attente' and $2 = any(s.approver_ids)) as rel_approver,
       exists (select 1 from tasks t join activities x on x.id = t.activity_id where t.affair_id = a.id and x.lead_id = $2) as rel_activity,
-      exists (select 1 from tasks t join activities x on x.id = t.activity_id where t.affair_id = a.id and x.division_id = any(coalesce($${p.push(u.divisions)}::text[], '{}'))) as rel_division_work
-    from affairs a where a.id = $1 and ${visible}`, p);
+      exists (select 1 from tasks t join activities x on x.id = t.activity_id where t.affair_id = a.id and x.division_id = any(coalesce($3::text[], '{}'))) as rel_division_work`;
+const relationFrom = (u: Principal, r: any): Relation => ({
+  owner: r.ownerId === u.id, member: r.relMember, contributor: r.relContributor, approver: r.relApprover,
+  global: u.permissions.has('affaire.voir.toutes'),
+  division: u.permissions.has('affaire.voir.division') && (u.divisions.includes(r.divisionId) || r.relDivisionWork),
+  activity: r.relActivity && u.permissions.has('affaire.voir.activite'),
+});
+
+export async function loadAffair(db: Db, u: Principal, affairId: string): Promise<{ affair: AffairRow; relation: Relation }> {
+  const p: unknown[] = [affairId, u.id, u.divisions], row = await db.one<any>(`select a.*, ${RELATION} from affairs a where a.id = $1 and ${visibleSql(u, p)}`, p);
   if (!row) throw notFound('Affaire');
   const { relMember, relContributor, relApprover, relActivity, relDivisionWork, ...affair } = row;
-  const relation: Relation = {
-    owner: affair.ownerId === u.id, member: relMember, contributor: relContributor, approver: relApprover,
-    global: u.permissions.has('affaire.voir.toutes'),
-    division: u.permissions.has('affaire.voir.division') && (u.divisions.includes(affair.divisionId) || relDivisionWork),
-    activity: relActivity && u.permissions.has('affaire.voir.activite'),
-  };
-  return { affair, relation };
+  return { affair, relation: relationFrom(u, row) };
+}
+
+/** Ce qu'une personne peut faire sur chaque affaire d'une liste : une permission de profil ne vaut pas sur une affaire où l'on ne fait que contribuer. */
+export async function rightsOn(db: Db, u: Principal, affairIds: string[]): Promise<Map<string, { reach: Reach; can(p: Permission): boolean }>> {
+  if (!affairIds.length) return new Map();
+  const rows = await db.q<any>(`select a.id, a.owner_id, a.division_id, ${RELATION} from affairs a where a.id = any($1::text[])`, [affairIds, u.id, u.divisions]);
+  return new Map(rows.map((r) => { const rel = relationFrom(u, r); return [r.id as string, { reach: reachOf(rel), can: (p: Permission) => canInAffair(u, rel, p) }]; }));
+}
+
+/** Vrai si la personne peut voir l'affaire. Sert aux envois décidés par le système, sans requête de sa part. */
+export async function canSee(db: Db, userId: string, affairId: string): Promise<boolean> {
+  const u = await loadPrincipal(db, userId);
+  if (!u) return false;
+  const p: unknown[] = [affairId];
+  return !!(await db.one(`select 1 from affairs a where a.id = $1 and ${visibleSql(u, p)}`, p));
 }
