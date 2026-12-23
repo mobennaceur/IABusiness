@@ -1,0 +1,118 @@
+/** Dates métier. Les jours sont des chaînes AAAA-MM-JJ, sans fuseau ; les horodatages sont en ISO 8601 UTC. */
+
+export type Day = string;
+const DAY_MS = 86_400_000;
+
+export const toDay = (d: Date): Day => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const today = (): Day => toDay(new Date());
+export const dayOf = (iso: string): Day => (iso.length === 10 ? iso : toDay(new Date(iso)));
+const utc = (d: Day) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+const fromUtc = (ms: number): Day => new Date(ms).toISOString().slice(0, 10);
+
+export const addDays = (d: Day, n: number): Day => fromUtc(utc(d) + n * DAY_MS);
+export const diffDays = (a: Day, b: Day): number => Math.round((utc(b) - utc(a)) / DAY_MS);
+export const minDay = (a: Day, b: Day): Day => (a < b ? a : b);
+export const maxDay = (a: Day, b: Day): Day => (a > b ? a : b);
+
+/** Dimanche de Pâques (algorithme de Meeus). */
+function easter(year: number): Day {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+const holidayCache = new Map<number, Set<Day>>();
+/** Jours fériés légaux en France métropolitaine. */
+export function holidays(year: number): Set<Day> {
+  let set = holidayCache.get(year);
+  if (!set) {
+    const e = easter(year);
+    set = new Set([`${year}-01-01`, addDays(e, 1), `${year}-05-01`, `${year}-05-08`, addDays(e, 39), addDays(e, 50), `${year}-07-14`, `${year}-08-15`, `${year}-11-01`, `${year}-11-11`, `${year}-12-25`]);
+    holidayCache.set(year, set);
+  }
+  return set;
+}
+export function isBusinessDay(d: Day): boolean {
+  const w = new Date(utc(d)).getUTCDay();
+  return w !== 0 && w !== 6 && !holidays(+d.slice(0, 4)).has(d);
+}
+export function nextBusinessDay(d: Day): Day {
+  while (!isBusinessDay(d)) d = addDays(d, 1);
+  return d;
+}
+export function previousBusinessDay(d: Day): Day {
+  while (!isBusinessDay(d)) d = addDays(d, -1);
+  return d;
+}
+/** Ajoute n jours ouvrés (n peut être négatif). */
+export function addBusinessDays(d: Day, n: number): Day {
+  const step = n < 0 ? -1 : 1;
+  let left = Math.abs(Math.round(n));
+  d = step > 0 ? nextBusinessDay(d) : previousBusinessDay(d);
+  while (left > 0) {
+    d = addDays(d, step);
+    if (isBusinessDay(d)) left--;
+  }
+  return d;
+}
+/** Jours ouvrés entre a (exclu) et b (inclus) ; négatif si b précède a. */
+export function businessDaysBetween(a: Day, b: Day): number {
+  if (a === b) return 0;
+  if (b < a) return -businessDaysBetween(b, a);
+  let n = 0;
+  for (let d = addDays(a, 1); d <= b; d = addDays(d, 1)) if (isBusinessDay(d)) n++;
+  return n;
+}
+
+const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', ...o });
+const F_SHORT = fmt({ day: 'numeric', month: 'short' });
+const F_MEDIUM = fmt({ day: 'numeric', month: 'short', year: 'numeric' });
+const F_LONG = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const F_NUM = fmt({ day: '2-digit', month: '2-digit', year: 'numeric' });
+export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 'long' | 'num' = 'moyen'): string {
+  if (!d) return '';
+  const date = new Date(utc(dayOf(d)));
+  return (style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'num' ? F_NUM : F_MEDIUM).format(date);
+}
+const F_TIME = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  if (iso.length === 10) return formatDay(iso);
+  return `${formatDay(toDay(new Date(iso)))} à ${F_TIME.format(new Date(iso)).replace(':', ' h ')}`;
+}
+/** Compte à rebours lisible : « J-12 », « Aujourd'hui », « Dépassée de 3 j ». */
+export function countdown(due: string | null | undefined, from: Day = today()): string {
+  if (!due) return 'Sans échéance';
+  const n = diffDays(from, dayOf(due));
+  return n > 0 ? `J-${n}` : n === 0 ? 'Aujourd’hui' : `Dépassée de ${-n} j`;
+}
+
+const MONTHS: Record<string, number> = {
+  janvier: 1, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, aout: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12,
+};
+const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export interface FoundDate { day: Day; time?: string; index: number; text: string }
+/** Dates écrites en français dans un texte : « vendredi 22 janvier 2027 à 12h00 », « 22/01/2027 ». */
+export function findDates(text: string): FoundDate[] {
+  const s = strip(text), out: FoundDate[] = [];
+  const time = String.raw`(?:\s*(?:,|a|avant|-|–)?\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?)?`;
+  const push = (y: number, m: number, d: number, h: string | undefined, mn: string | undefined, index: number, len: number) => {
+    if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return;
+    const day = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (fromUtc(utc(day)) !== day) return;
+    out.push({ day, time: h !== undefined && +h < 24 ? `${h.padStart(2, '0')}:${mn ?? '00'}` : undefined, index, text: text.slice(index, index + len).trim() });
+  };
+  for (const m of s.matchAll(new RegExp(String.raw`(\d{1,2})(?:er)?\s+(${Object.keys(MONTHS).join('|')})\s+(\d{4})` + time, 'g'))) push(+m[3]!, MONTHS[m[2]!]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
+  for (const m of s.matchAll(new RegExp(String.raw`\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b` + time, 'g'))) push(+m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
+  return out.sort((a, b) => a.index - b.index);
+}
+/** Heure locale de Paris vers ISO UTC. Repose sur le fuseau de la plateforme, sans dépendance. */
+export function parisToIso(day: Day, time = '12:00'): string {
+  const guess = new Date(`${day}T${time}:00Z`);
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', day: '2-digit', hour12: false }).formatToParts(guess);
+  const get = (t: string) => +parts.find((p) => p.type === t)!.value;
+  let offset = get('hour') * 60 + get('minute') - (+time.slice(0, 2) * 60 + +time.slice(3, 5));
+  if (get('day') !== +day.slice(8, 10)) offset += 1440;
+  return new Date(guess.getTime() - offset * 60_000).toISOString();
+}

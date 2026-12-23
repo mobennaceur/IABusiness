@@ -1,0 +1,102 @@
+/** Lexiques du moteur de règles. Termes sur texte normalisé (minuscules sans accents) ; « * » laisse la fin du mot libre. */
+import type { Category } from '@shared/domain.ts';
+
+export type Topic =
+  | 'mobile' | 'applicatif' | 'ux' | 'integration' | 'data' | 'ia' | 'reprise' | 'cloud' | 'conteneurs' | 'infra' | 'reseau' | 'bdd' | 'continuite'
+  | 'securite' | 'identite' | 'conformite' | 'recette' | 'changement' | 'deploiement' | 'gouvernance' | 'supervision' | 'support' | 'exploitation'
+  | 'reversibilite' | 'transition' | 'performance' | 'environnement';
+
+/** Sujets reconnus, avec l'activité du cabinet qui les traite. */
+export const TOPICS: Record<Topic, { label: string; activity: string; terms: string[] }> = {
+  mobile: { label: 'Mobilité', activity: 'mobile', terms: ['mobile', 'smartphone', 'tablette', 'android', 'ios', 'terminal', 'terminaux', 'hors connexion', 'sans connexion', 'hors ligne', 'offline', 'qr code', 'nfc', 'notification push', 'mdm'] },
+  applicatif: { label: 'Développement applicatif', activity: 'developpement', terms: ['application', 'portail', 'interface web', 'module', 'fonctionnalite', 'saisie', 'ecran', 'formulaire', 'developpement', 'java', '.net', 'react', 'angular', 'php', 'python', 'microservice', 'export', 'workflow', 'planning des'] },
+  ux: { label: 'Expérience utilisateur', activity: 'amoa', terms: ['ergonomi*', 'experience utilisateur', 'ux', 'maquette', 'accessibilite', 'rgaa', 'glisser-deposer', 'parcours utilisateur'] },
+  integration: { label: 'Intégration', activity: 'architecture', terms: ['api', 'interface avec', 'interfaces', 'echanger avec', 'echanges', 'interoperab*', 'integration', 'esb', 'webservice', 'web service', 'connecteur', 'erp', 'sap', 'gmao', 'crm', 'edi', 'flux', 'systeme d\'information geographique', 'arcgis', 'servicenow', 'salesforce'] },
+  data: { label: 'Données et décisionnel', activity: 'data', terms: ['tableau de bord', 'tableaux de bord', 'decisionnel', 'reporting', 'donnees de', 'entrepot de donnees', 'infocentre', 'datalake', 'data lake', 'lakehouse', 'databricks', 'snowflake', 'power bi', 'etl', 'rapport reglementaire', 'rapports reglementaires', 'plateforme de donnees', 'qualite des donnees', 'analystes'] },
+  ia: { label: 'Intelligence artificielle', activity: 'data', terms: ['intelligence artificielle', 'machine learning', 'apprentissage automatique', 'predicti*', 'prediction', 'modele de prediction', 'fraude', 'llm', 'ia generative', 'reconnaissance vocale', 'commande vocale'] },
+  reprise: { label: 'Reprise et migration de données', activity: 'data', terms: ['reprise des donnees', 'reprise de donnees', 'reprise de', 'historique', 'migration', 'migrer', 'bascule'] },
+  cloud: { label: 'Cloud', activity: 'cloud', terms: ['cloud', 'aws', 'azure', 'gcp', 'oci', 'heberg*', 'saas', 'paas', 'iaas', 'centre de donnees', 'centres de donnees', 'datacenter', 'finops', 'infrastructure as code', 'terraform'] },
+  conteneurs: { label: 'Conteneurs et DevOps', activity: 'cloud', terms: ['kubernetes', 'openshift', 'conteneur', 'docker', 'devops', 'ci/cd', 'gitlab', 'jenkins', 'argocd', 'chaine de deploiement', 'chaines de deploiement', 'gitops'] },
+  infra: { label: 'Systèmes et virtualisation', activity: 'cloud', terms: ['serveur', 'vmware', 'vsphere', 'proxmox', 'hyper-v', 'virtualis*', 'windows server', 'linux', 'stockage', 'infrastructure'] },
+  reseau: { label: 'Réseau', activity: 'cloud', terms: ['infrastructure reseau', 'equipements reseau', 'architecture reseau', 'un reseau de', 'reseau local', 'vpn', 'firewall', 'pare-feu', 'lan', 'wan', 'sd-wan', 'wifi', 'bande passante'] },
+  bdd: { label: 'Bases de données', activity: 'exploitation', terms: ['base de donnees', 'bases de donnees', 'oracle', 'sql server', 'postgresql', 'mysql', 'mongodb', 'dba', 'dataguard'] },
+  continuite: { label: 'Continuité et reprise d’activité', activity: 'cloud', terms: ['reprise d\'activite', 'continuite', 'pra', 'pca', 'rto', 'rpo', 'haute disponibilite', 'sauvegarde', 'restauration', 'sinistre'] },
+  securite: { label: 'Sécurité', activity: 'cybersecurite', terms: ['securite', 'chiffrement', 'chiffree', 'vulnerabilite', 'intrusion', 'pentest', 'iso 27001', 'secnumcloud', 'siem', 'soc', 'journalisation', 'correctif', 'anssi', 'effacable', 'cybersecurite', 'confidentialite', 'plan d\'assurance securite'] },
+  identite: { label: 'Identités et accès', activity: 'cybersecurite', terms: ['authentification', 'multifacteur', 'mfa', 'sso', 'annuaire', 'entra id', 'active directory', 'habilitation', 'iam', 'saml', 'openid', 'gestion des acces'] },
+  conformite: { label: 'Conformité réglementaire', activity: 'cybersecurite', terms: ['rgpd', 'donnees personnelles', 'donnees de sante', 'hds', 'analyse d\'impact', 'cnil', 'nis2', 'nis 2', 'dora', 'pci', 'reglementaire', 'territoire francais', 'union europeenne', 'souverain*'] },
+  recette: { label: 'Recette et qualité', activity: 'qualite', terms: ['recette', 'test', 'anomalie', 'qualification', 'verification de service', 'vsr', 'plan d\'assurance qualite', 'proces-verb*', 'non-regression', 'performance et charge'] },
+  changement: { label: 'Accompagnement au changement', activity: 'amoa', terms: ['formation', 'accompagnement au changement', 'conduite du changement', 'support de formation', 'supports de formation', 'e-learning', 'prise en main', 'communication interne'] },
+  deploiement: { label: 'Déploiement', activity: 'amoa', terms: ['deploiement', 'pilote', 'mise en service', 'mise en production', 'generalisation', 'deux premieres semaines'] },
+  gouvernance: { label: 'Gouvernance', activity: 'amoa', terms: ['comite', 'gouvernance', 'comitologie', 'copil', 'coproj', 'rapport d\'activite', 'directeur de projet', 'chef de projet', 'interlocuteur unique', 'responsable de service', 'instance'] },
+  supervision: { label: 'Supervision', activity: 'exploitation', terms: ['supervision', 'monitoring', 'alerte', 'observabilite', 'metrologie', 'prometheus', 'grafana'] },
+  support: { label: 'Support et maintenance', activity: 'exploitation', terms: ['le support', 'support technique', 'support utilisateur', 'support applicatif', 'support de niveau', 'incident', 'astreinte', 'maintenance corrective', 'maintenance evolutive', 'centre de services', 'niveau 1', 'niveau 2', 'niveaux 2', 'niveau 3', 'garantie', 'tma', 'mco', 'plage de service', 'demande de service', 'demandes de service', 'demande de changement', 'demandes de changement'] },
+  exploitation: { label: 'Exploitation', activity: 'exploitation', terms: ['exploitation', 'infogerance', 'ordonnancement', 'correctifs de securite', 'administrer', 'patch', 'maintien en condition'] },
+  reversibilite: { label: 'Réversibilité', activity: 'exploitation', terms: ['reversibilite', 'transfert de competences', 'sortie de contrat'] },
+  transition: { label: 'Prise en charge', activity: 'exploitation', terms: ['prise en charge du service', 'periode de prise en charge', 'prestataire sortant', 'transition', 'transfert de connaissances', 'plan de prise en charge'] },
+  performance: { label: 'Performance', activity: 'architecture', terms: ['temps de reponse', 'performance', 'montee en charge', 'temps reel', 'scalab*', 'charge utilisateur', 'utilisateurs simultanes'] },
+  environnement: { label: 'Responsabilité environnementale', activity: 'amoa', terms: ['environnemental*', 'empreinte carbone', 'sobriete', 'rse', 'numerique responsable'] },
+};
+export const ACTIVITY_KEYS = ['architecture', 'developpement', 'mobile', 'cloud', 'data', 'cybersecurite', 'amoa', 'qualite', 'exploitation'] as const;
+
+/** Indices de catégorie : poids 2 pour un terme propre à la catégorie, 1 pour un terme partagé. */
+export const CATEGORY_TERMS: Partial<Record<Category, [string, number][]>> = {
+  securite: [['authentification', 2], ['multifacteur', 2], ['chiffrement', 2], ['chiffree', 2], ['intrusion', 2], ['vulnerabilite', 2], ['iso 27001', 2], ['secnumcloud', 2], ['habilitation', 2], ['securite', 2], ['correctifs de securite', 2], ['effacable', 2], ['confidentialite', 1], ['journalisation', 1], ['annuaire', 1]],
+  reglementaire: [['rgpd', 3], ['donnees personnelles', 3], ['analyse d\'impact', 2], ['hds', 3], ['donnees de sante', 2], ['nis2', 3], ['dora', 3], ['cnil', 3], ['rgaa', 3], ['territoire francais', 2], ['reglementaire', 1], ['norme', 1]],
+  sla: [['disponibilite mensuelle', 3], ['taux de disponibilite', 3], ['prise en charge d\'un incident', 3], ['pris en charge en moins', 3], ['retablissement', 2], ['penalite', 2], ['astreinte', 2], ['plage de service', 3], ['gti', 3], ['gtr', 3], ['rto', 2], ['rpo', 2], ['taux de respect', 2], ['prise en compte', 2], ['meilleurs delais', 1], ['7 jours sur 7', 2], ['24 heures sur 24', 2], ['support doit etre assure', 2], ['niveau de service', 2], ['garantie', 2]],
+  architecture: [['architecture', 2], ['heberg*', 2], ['kubernetes', 2], ['conteneur', 2], ['cloud', 2], ['infrastructure as code', 2], ['environnements', 1], ['on-premise', 2], ['union europeenne', 1], ['centre de donnees', 1], ['centres de donnees', 1], ['reprise d\'activite', 2], ['haute disponibilite', 2], ['microservice', 2]],
+  technique: [['api', 2], ['echanger avec', 2], ['echanges', 1], ['integration', 2], ['interface avec', 2], ['base de donnees', 1], ['bases de donnees', 1], ['serveur', 1], ['reprise de', 1], ['historique', 1], ['compatib*', 2], ['protocole', 2], ['format', 1], ['langage', 2], ['sauvegarde', 2], ['supervision', 2], ['administrer', 1], ['oracle', 1], ['temps de reponse', 2]],
+  fonctionnel: [['permettre', 2], ['consulter', 2], ['saisir', 2], ['saisie', 1], ['afficher', 2], ['visualiser', 2], ['notifier', 2], ['alerte', 1], ['tableaux de bord', 2], ['rechercher', 1], ['gerer', 1], ['joindre', 2], ['export', 1], ['utilisateur', 1], ['technicien', 1], ['portail', 2], ['application mobile', 2], ['sans connexion', 2], ['guider', 1], ['lecture des', 1], ['presenter un planning', 2], ['modele de prediction', 2], ['detecter', 1]],
+  planning: [['demarre le', 3], ['demarrage le', 3], ['calendrier', 2], ['au plus tard le', 3], ['mise en service', 1], ['jalon', 2], ['pilote est attendu', 3], ['duree du marche', 2], ['conclu pour', 2], ['mois', 1], ['date limite', 3], ['auditionnes', 3], ['soutenance', 3], ['periode de prise en charge dure', 3]],
+  organisation: [['comite', 3], ['gouvernance', 3], ['rapport d\'activite', 2], ['responsable de service', 3], ['interlocuteur', 2], ['directeur de projet', 1], ['designe un', 2], ['formation', 2], ['accompagnement au changement', 3], ['processus', 1], ['restitues dans', 1], ['present sur le site', 2]],
+  competence: [['competences', 3], ['cv', 2], ['experience minimale', 3], ['ans d\'experience', 3], ['certification attendue', 3], ['anglais', 2], ['certifie', 1], ['profil', 2], ['une experience du', 3], ['justifiant', 1]],
+  livrable: [['livrable', 3], ['dossier d\'architecture', 2], ['plan d\'assurance', 2], ['cahier de recette', 2], ['dossier d\'exploitation', 2], ['doit remettre', 2], ['supports de formation', 1], ['doit fournir', 1], ['memoire technique', 2], ['dpgf', 2], ['cadre de reponse', 2], ['plan de reversibilite', 2], ['bordereau', 2], ['chiffrer separement', 2], ['references de projets', 2]],
+};
+export const SECTION_HINTS: [RegExp, Category][] = [
+  [/livrable|documents? a remettre|presentation de l'offre|reponse attendue|contenu de (l'offre|la reponse)/, 'livrable'], [/critere|jugement|notation|attribution/, 'critere'], [/niveaux? de service|sla|engagements?|penalit|indicateurs/, 'sla'],
+  [/securite/, 'securite'], [/rgpd|reglement|conformite/, 'reglementaire'], [/objectif|enjeu|finalite/, 'objectif'], [/contexte|presentation (de|du) (la|l|client|groupe|entreprise)|introduction/, 'contexte'],
+  [/calendrier|planning|deroulement|delais?/, 'planning'], [/hebergement|architecture/, 'architecture'], [/integration|technique|interfaces?/, 'technique'], [/fonctionnel|application|portail|tableaux de bord/, 'fonctionnel'],
+  [/gouvernance|comitologie|pilotage|organisation/, 'organisation'], [/equipe|profil|competence|mission/, 'competence'],
+];
+
+export const MANDATORY = /\b(doit|doivent|devra|devront|est tenue? (de|d')|sont tenus|s'engage|obligatoire(ment|s)?|imperati(f|ve|vement|fs)|exigee?s?|est requise?|sont requis(es)?|est a la charge|est attendue?|sont attendu(e)?s|shall|must|il est demande|sera (hebergee?|realisee?|livree?|assuree?)|assurera|fait partie de la prestation|le prestataire (assure|remet|designe|organise|fournit|realise)|le titulaire (assure|remet|designe|organise|fournit|realise)|le candidat (presentera|fournit|remet))\b/;
+export const DESIRED = /\b(souhait(e|ee|es|able)|appreci(e|ee|es|erait|ees)|pourra|pourrait|idealement|serait un plus|un atout|de preference|optionnel(le)?s?|en option)\b/;
+export const ELIMINATORY = /\b(eliminatoires?|elimination|eliminee?s?|irrecevables?|sous peine de|rejet de l'offre|sera (ecartee?|rejetee?)|seront (ecartees?|rejetees?)|non conforme sera|entraine l'elimination)\b/;
+
+/** Formulations floues : ce qui manque pour s'engager, et la question à poser. */
+export const VAGUE: { re: RegExp; what: string; ask: string }[] = [
+  { re: /dans les meilleurs delais|dans un delai raisonnable|delai adapte|rapidement/, what: 'Délai non chiffré', ask: 'Quel délai maximal, en heures ou en jours ouvrés, est attendu ?' },
+  { re: /en temps reel/, what: '« Temps réel » non quantifié', ask: 'Quel délai maximal entre l’événement et son affichage est accepté ?' },
+  { re: /\b(etc\.?|et autres)\b|(?<!pas )\bnotamment\b/, what: 'Liste ouverte', ask: 'La liste est-elle exhaustive ? Sinon, quels éléments faut-il ajouter au périmètre ?' },
+  { re: /a definir|a preciser|sera precise ulterieurement|sera communique/, what: 'Point renvoyé à plus tard', ask: 'À quelle date ce point sera-t-il précisé, et sur quelle hypothèse chiffrer d’ici là ?' },
+  { re: /si necessaire|le cas echeant|en tant que de besoin|selon les besoins/, what: 'Prestation conditionnelle', ask: 'Dans quels cas et pour quel volume annuel cette prestation est-elle attendue ?' },
+  { re: /etat de l'art|performante?s?\b|intuiti(f|ve)|ergonomique|convivial|moderne\b|de qualite\b/, what: 'Critère subjectif', ask: 'Sur quel indicateur mesurable ce point sera-t-il vérifié en recette ?' },
+  { re: /ou equivalent/, what: 'Équivalence à démontrer', ask: 'Quels éléments seront acceptés comme preuve d’équivalence ?' },
+];
+
+/** Noms comptés dans les dossiers, ramenés à des inducteurs de charge. Ordre : du plus précis au plus général. */
+export const VOLUME_NOUNS: [RegExp, string, string][] = [
+  [/^applications? critiques?/, 'applications_critiques', 'Applications critiques'], [/^applications?/, 'applications', 'Applications'],
+  [/^(serveurs? virtuels?|serveurs?|vm\b|machines? virtuelles?)/, 'serveurs', 'Serveurs'], [/^bases? (de donnees )?oracle/, 'bases_oracle', 'Bases Oracle'], [/^bases? (de donnees )?sql server/, 'bases_sqlserver', 'Bases SQL Server'],
+  [/^bases? de donnees/, 'bases', 'Bases de données'], [/^bases? metier/, 'bases', 'Bases métier'], [/^environnements?/, 'environnements', 'Environnements'],
+  [/^incidents? (par|\/) mois/, 'incidents_mois', 'Incidents par mois'], [/^(demandes?( de service)?|tickets?) (par|\/) mois/, 'demandes_mois', 'Demandes par mois'],
+  [/^(utilisateurs?|techniciens?|collaborateurs?|agents?|salaries|analystes?|adherents?|personnes)/, 'utilisateurs', 'Utilisateurs'], [/^(sites?|depots?|agences?|etablissements?)/, 'sites', 'Sites'],
+  [/^(rapports?|tableaux de bord)( reglementaires?)?/, 'rapports', 'Rapports'], [/^(interfaces?|flux)/, 'interfaces', 'Interfaces'], [/^(comptes? rendus?|enregistrements?|documents?)/, 'enregistrements', 'Enregistrements à reprendre'],
+];
+
+/** Systèmes et technologies nommés, repris dans les intitulés de tâches et de lots. */
+export const SYSTEMS: [RegExp, string][] = [
+  [/carl source/, 'GMAO Carl Source'], [/arcgis/, 'SIG ArcGIS'], [/s\/4hana/, 'SAP S/4HANA'], [/\bsap\b(?! s\/4)/, 'SAP'], [/e-business suite|\bebs\b/, 'Oracle E-Business Suite'], [/peoplesoft/, 'PeopleSoft'], [/oracle (fusion|hcm)/, 'Oracle Fusion'],
+  [/salesforce/, 'Salesforce'], [/servicenow/, 'ServiceNow'], [/entra id|azure ad/, 'Entra ID'], [/active directory/, 'Active Directory'], [/dynamics/, 'Microsoft Dynamics'], [/workday/, 'Workday'], [/maximo/, 'IBM Maximo'], [/jira/, 'Jira'], [/sharepoint/, 'SharePoint'],
+];
+export const TECHNOLOGIES: [RegExp, string][] = [
+  [/\baws\b|amazon web/, 'AWS'], [/\bazure\b/, 'Azure'], [/\bgcp\b|google cloud/, 'Google Cloud'], [/\boci\b|oracle cloud/, 'OCI'], [/kubernetes|\bk8s\b/, 'Kubernetes'], [/openshift/, 'OpenShift'], [/docker/, 'Docker'], [/terraform/, 'Terraform'], [/ansible/, 'Ansible'],
+  [/gitlab/, 'GitLab CI'], [/jenkins/, 'Jenkins'], [/argo ?cd/, 'ArgoCD'], [/github actions/, 'GitHub Actions'], [/prometheus/, 'Prometheus'], [/grafana/, 'Grafana'], [/vmware|vsphere/, 'VMware'], [/proxmox/, 'Proxmox'], [/linux/, 'Linux'], [/windows server/, 'Windows Server'],
+  [/sql server/, 'SQL Server'], [/postgres/, 'PostgreSQL'], [/mysql/, 'MySQL'], [/mongodb/, 'MongoDB'], [/oracle(?! (e-business|fusion|hcm|cloud))/, 'Oracle Database'], [/databricks/, 'Databricks'], [/snowflake/, 'Snowflake'], [/power bi/, 'Power BI'], [/kafka/, 'Kafka'], [/spark/, 'Spark'],
+  [/\bjava\b/, 'Java'], [/\.net\b|c#/, '.NET'], [/python/, 'Python'], [/\breact\b/, 'React'], [/angular/, 'Angular'], [/\bphp\b/, 'PHP'], [/node\.?js/, 'Node.js'], [/flutter/, 'Flutter'], [/kotlin/, 'Kotlin'], [/swift\b/, 'Swift'], [/finops/, 'FinOps'], [/\bfortinet\b/, 'Fortinet'], [/\bcisco\b/, 'Cisco'],
+  [/architecture reseau/, 'Architecture réseau'], [/securite cloud/, 'Sécurité cloud'],
+];
+export const CERTIFICATIONS: [RegExp, string][] = [
+  [/iso ?27001/, 'ISO 27001'], [/iso ?20000/, 'ISO 20000'], [/iso ?9001/, 'ISO 9001'], [/\bhds\b/, 'HDS'], [/secnumcloud/, 'SecNumCloud'], [/solutions architect professional/, 'AWS Solutions Architect Professional'], [/solutions architect/, 'AWS Solutions Architect'],
+  [/\bcka\b/, 'CKA'], [/\bcissp\b/, 'CISSP'], [/\bitil\b/, 'ITIL'], [/\bpmp\b/, 'PMP'], [/prince ?2/, 'PRINCE2'], [/az-305|azure solutions architect/, 'Azure Solutions Architect'], [/togaf/, 'TOGAF'],
+];
+export const LANGUAGES: [RegExp, string][] = [[/anglais|english/, 'Anglais'], [/allemand/, 'Allemand'], [/espagnol/, 'Espagnol'], [/italien/, 'Italien'], [/portugais/, 'Portugais'], [/arabe/, 'Arabe'], [/francais/, 'Français']];

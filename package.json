@@ -1,0 +1,55 @@
+{
+  "name": "bidops",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Plateforme de pilotage des réponses aux RFI, RFP et RFQ",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx watch src/hosts/node/server.ts",
+    "build": "vite build",
+    "build:pages": "VITE_HOST=browser vite build --outDir dist-pages",
+    "build:server": "VITE_HOST=server vite build --outDir dist/web && esbuild src/hosts/node/server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "docs:api": "tsx scripts/generate-docs.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@electric-sql/pglite": "^0.6.4",
+    "@fontsource-variable/open-sans": "^5.3.1",
+    "@hono/node-server": "^2.1.13",
+    "@tanstack/react-query": "^5.108.9",
+    "@xmldom/xmldom": "^0.9.12",
+    "@xyflow/react": "^13.1.0",
+    "hono": "^5.0.5",
+    "jszip": "^3.10.2",
+    "lucide-react": "^1.96.0",
+    "pdfjs-dist": "^6.5.438",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

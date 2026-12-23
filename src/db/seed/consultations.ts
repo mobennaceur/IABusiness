@@ -1,0 +1,200 @@
+/** Dossiers de consultation fictifs. Organisations, chiffres et noms inventés ; les dates suivent le jour de chargement. */
+import type { Block } from '@engine/documents/docx-writer.ts';
+import { formatDay, type Day } from '@shared/dates.ts';
+
+export interface DemoDoc { fileName: string; name: string; kind: string; blocks?: Block[]; sheet?: { name: string; rows: (string | number)[][] } }
+const L = (d: Day) => formatDay(d, 'long');
+const p = (text: string): Block => ({ t: 'p', text });
+const h1 = (text: string): Block => ({ t: 'h1', text });
+/** Chapitre ouvrant une nouvelle page : la pagination est alors connue et citée par les sources. */
+const H1 = (text: string): Block[] => [{ t: 'break' }, h1(text)];
+const h2 = (text: string): Block => ({ t: 'h2', text });
+const li = (...items: string[]): Block[] => items.map((text) => ({ t: 'li', text }));
+
+export function vauclair(d: { questions: Day; due: Day; defense: Day; start: Day; live: Day }): DemoDoc[] {
+  return [
+    {
+      fileName: 'RTV-014_Cahier_des_charges.docx', name: 'Cahier des charges techniques', kind: 'cahier_charges', blocks: [
+        { t: 'title', text: 'Modernisation de la maintenance terrain' }, { t: 'subtitle', text: 'Régie des Transports de Vauclair. Consultation RTV-2027-014. Cahier des charges techniques' },
+        h1('Contexte et objectifs'), h2('La Régie'),
+        p('La Régie des Transports de Vauclair exploite 4 lignes de tramway et 61 lignes de bus. Son service Maintenance entretient 84 rames, 390 bus et 1 260 équipements de voie. 620 techniciens interviennent de jour comme de nuit, répartis sur 5 dépôts.'),
+        p('Les interventions sont aujourd’hui préparées sur papier puis ressaisies le lendemain dans la GMAO Carl Source. Ce double traitement mobilise 11 équivalents temps plein et retarde de 26 heures en moyenne la mise à jour de l’état du parc.'),
+        h2('Objectifs du projet'),
+        p('Le projet vise à supprimer la ressaisie, à fiabiliser l’historique des équipements et à réduire de 20 % le temps d’immobilisation du matériel roulant dans les 18 mois qui suivent la mise en service.'),
+        ...li('Donner au technicien, sur le terrain, toute l’information utile à son intervention.', 'Mettre à disposition des responsables de dépôt une vision à jour de l’avancement.', 'Exploiter les données de maintenance pour anticiper les défaillances.'),
+        ...H1('Exigences fonctionnelles'), h2('Application mobile des techniciens'),
+        p('L’application mobile doit permettre au technicien de consulter ses interventions du jour, classées par priorité et par localisation.'),
+        p('L’application devra fonctionner sans connexion pendant une vacation complète de 8 heures, puis synchroniser les saisies au retour du réseau sans perte ni doublon.'),
+        p('Le technicien doit pouvoir joindre des photos et une note vocale au compte rendu d’intervention.'),
+        p('L’application doit guider le technicien par des gammes de maintenance paramétrables, avec points de contrôle obligatoires et signature.'),
+        p('La lecture des QR codes et des étiquettes NFC posées sur les équipements est exigée.'),
+        p('Il serait apprécié que l’application propose une saisie par commande vocale en environnement bruyant.'),
+        h2('Portail des responsables de dépôt'),
+        p('Le portail web doit présenter un planning des interventions par équipe, modifiable par glisser-déposer.'),
+        p('Les responsables de dépôt doivent être alertés en temps réel lorsqu’une intervention critique prend du retard.'),
+        p('Le portail devra permettre l’export des comptes rendus au format PDF et tableur.'),
+        h2('Tableaux de bord et analyse prédictive'),
+        p('Le prestataire devra fournir des tableaux de bord sur la disponibilité du parc, le respect des gammes et le coût des interventions.'),
+        p('Un premier modèle de prédiction des pannes sur les portes de tramway doit être livré, entraîné sur les 6 dernières années d’historique de la GMAO.'),
+        ...H1('Exigences techniques'), h2('Intégration au système d’information'),
+        p('La solution doit échanger avec la GMAO Carl Source, le système d’information géographique ArcGIS et l’ERP SAP S/4HANA pour les pièces détachées.'),
+        p('Les échanges devront passer par la plateforme d’API de la Régie. Aucun accès direct aux bases de données ne sera accepté.'),
+        p('La reprise de 6 années d’historique d’interventions, soit environ 2,4 millions de comptes rendus, est à la charge du prestataire.'),
+        h2('Hébergement et architecture'),
+        p('La solution sera hébergée dans un cloud public dont les centres de données sont situés dans l’Union européenne. L’hébergeur doit être certifié ISO 27001.'),
+        p('L’architecture doit reposer sur des conteneurs orchestrés par Kubernetes et être décrite en infrastructure as code.'),
+        p('Quatre environnements sont attendus : développement, recette, préproduction et production.'),
+        p('Le plan de reprise d’activité doit garantir un délai de rétablissement (RTO) de 4 heures et une perte de données maximale (RPO) de 15 minutes.'),
+        h2('Sécurité'),
+        p('L’authentification doit s’appuyer sur l’annuaire Entra ID de la Régie, avec authentification multifacteur pour tout accès hors réseau interne.'),
+        p('Les données stockées sur les terminaux mobiles doivent être chiffrées et effaçables à distance.'),
+        p('Un test d’intrusion par un organisme indépendant est obligatoire avant la mise en production.'),
+        p('Le traitement des données personnelles des agents doit respecter le RGPD. Une analyse d’impact est à réaliser par le prestataire.'),
+        ...H1('Service attendu après mise en production'),
+        p('Le taux de disponibilité mensuel de la solution doit être d’au moins 99,5 %, hors maintenance planifiée.'),
+        p('Le support doit être assuré de 6h à 22h, 7 jours sur 7. Une incident bloquant doit être pris en charge en moins de 30 minutes.'),
+        p('Le prestataire assurera la garantie de la solution pendant 12 mois à compter de la vérification de service régulier.'),
+        p('Les anomalies mineures seront corrigées dans les meilleurs délais.'),
+        h1('Déroulement du projet'),
+        p(`Le projet démarre le ${L(d.start)}. Un pilote est attendu dans un dépôt au bout de 5 mois. La mise en service générale doit intervenir au plus tard le ${L(d.live)}.`),
+        p('L’accompagnement au changement des 620 techniciens fait partie de la prestation : formation, supports, présence sur site pendant les deux premières semaines dans chaque dépôt.'),
+        h2('Livrables attendus'),
+        ...li('Plan d’assurance qualité et plan d’assurance sécurité.', 'Dossier d’architecture technique.', 'Dossier de spécifications fonctionnelles détaillées.', 'Cahier de recette et procès-verbaux de tests.', 'Dossier d’exploitation et plan de réversibilité.', 'Supports de formation.'),
+        h2('Équipe attendue'),
+        p('Le candidat présentera les CV d’un directeur de projet justifiant d’au moins 10 ans d’expérience, d’un architecte cloud certifié et d’un référent sécurité.'),
+      ],
+    },
+    {
+      fileName: 'RTV-014_Reglement_de_consultation.docx', name: 'Règlement de consultation', kind: 'consultation', blocks: [
+        { t: 'title', text: 'Règlement de la consultation' }, { t: 'subtitle', text: 'Consultation RTV-2027-014' },
+        h1('Objet et calendrier'),
+        p('La consultation porte sur la conception, la réalisation, le déploiement et la garantie d’une solution de maintenance terrain. Elle donne lieu à un marché forfaitaire en un seul lot.'),
+        p(`Les questions sont à adresser par la plateforme de dématérialisation au plus tard le ${L(d.questions)} à 17h00.`),
+        p(`Date limite de remise des offres : ${L(d.due)} à 12h00. Toute offre reçue après cette date sera déclarée irrecevable.`),
+        p(`Les candidats retenus seront auditionnés le ${L(d.defense)}. L’audition dure 1h30.`),
+        h1('Présentation de l’offre'),
+        p('Le mémoire technique ne doit pas dépasser 60 pages, annexes non comprises. Il est rédigé en français.'),
+        p('L’absence du cadre de réponse technique complété entraîne l’élimination de l’offre.'),
+        p('Le candidat doit fournir au moins trois références de projets comparables réalisés depuis moins de 5 ans, dont une dans le transport.'),
+        p('La réponse comporte obligatoirement la décomposition du prix global et forfaitaire (DPGF) selon le modèle joint.'),
+        ...H1('Critères de jugement'),
+        { t: 'table', head: ['Critère', 'Pondération', 'Sous-critères'], widths: [3, 1, 5], rows: [
+          ['Valeur technique', '50 %', 'Compréhension du besoin (10), architecture et intégration (15), fonctionnement hors connexion (10), sécurité (15)'],
+          ['Méthode et organisation', '20 %', 'Équipe proposée, planning, accompagnement au changement'],
+          ['Prix', '25 %', 'Montant de la DPGF'],
+          ['Performance environnementale', '5 %', 'Sobriété de la solution et de l’hébergement'],
+        ] },
+        p('Une offre dont la note technique est inférieure à 25 sur 50 est éliminée.'),
+      ],
+    },
+    {
+      fileName: 'RTV-014_Annexe_3_Niveaux_de_service.docx', name: 'Annexe 3, niveaux de service', kind: 'sla', blocks: [
+        { t: 'title', text: 'Annexe 3. Niveaux de service' }, { t: 'subtitle', text: 'Consultation RTV-2027-014' },
+        h1('Indicateurs et pénalités'),
+        { t: 'table', head: ['Indicateur', 'Engagement', 'Pénalité'], widths: [4, 3, 3], rows: [
+          ['Disponibilité mensuelle', '99,9 %', '1 % du montant mensuel par tranche de 0,1 point'],
+          ['Prise en charge d’un incident bloquant', '30 minutes', '200 € par heure de retard'],
+          ['Rétablissement d’un incident bloquant', '4 heures', '500 € par heure de retard'],
+          ['Rétablissement d’un incident majeur', '8 heures ouvrées', '150 € par heure de retard'],
+          ['Perte de données maximale (RPO)', '15 minutes', 'Sans objet'],
+        ] },
+        p('Les pénalités sont plafonnées à 10 % du montant annuel des prestations de service.'),
+        p('Le délai de rétablissement (RTO) en cas de sinistre majeur du site d’hébergement est fixé à 8 heures.'),
+        ...H1('Comitologie'),
+        p('Le prestataire organise un comité de pilotage mensuel et un comité opérationnel hebdomadaire. Il remet un rapport d’activité cinq jours ouvrés avant chaque comité de pilotage.'),
+      ],
+    },
+  ];
+}
+
+export function brevanne(d: { questions: Day; due: Day; defense: Day; start: Day }): DemoDoc[] {
+  return [
+    {
+      fileName: 'AGB_MCO_Cahier_des_charges.docx', name: 'Cahier des charges MCO', kind: 'cahier_charges', blocks: [
+        { t: 'title', text: 'Maintien en condition opérationnelle du système d’information' }, { t: 'subtitle', text: 'Coopérative Agri-Brévanne. Consultation AGB-MCO-27' },
+        h1('Contexte'),
+        p('La Coopérative Agri-Brévanne regroupe 2 100 adhérents et emploie 1 450 salariés sur 9 sites de collecte et de transformation. Son système d’information est exploité depuis 2019 par un prestataire dont le contrat prend fin dans huit mois.'),
+        p('La direction informatique compte 14 personnes. Elle conserve la maîtrise d’ouvrage, l’architecture et la gestion des fournisseurs.'),
+        h1('Périmètre'), h2('Applications et infrastructures'),
+        p('Le périmètre comprend 38 applications, dont 7 critiques pour la collecte et la paie des adhérents. Les applications critiques sont l’ERP Oracle E-Business Suite, la supervision des silos, la traçabilité des lots, la pesée, la paie, le portail adhérents et l’échange de données informatisé.'),
+        p('L’infrastructure comprend 142 serveurs virtuels sous VMware vSphere, 11 bases de données Oracle, 9 bases SQL Server et un réseau de 9 sites.'),
+        p('Trois environnements sont maintenus pour les applications critiques : production, recette et développement.'),
+        p('Le volume constaté sur les douze derniers mois est de 410 incidents par mois. Le volume des demandes de service n’est pas suivi par l’outil actuel.'),
+        h2('Services attendus'),
+        ...li('Le prestataire doit assurer la supervision des infrastructures et des applications critiques 24 heures sur 24.', 'Le prestataire doit traiter les incidents de niveaux 2 et 3. Le niveau 1 reste assuré par le centre de services interne.', 'Le prestataire doit réaliser les sauvegardes et tester leur restauration chaque trimestre.', 'Le prestataire doit appliquer les correctifs de sécurité dans un délai de 15 jours après leur publication, 72 heures pour une vulnérabilité critique.', 'Le prestataire doit administrer les bases de données Oracle et SQL Server.', 'Le prestataire doit traiter les demandes de changement selon le processus de la coopérative.'),
+        ...H1('Niveaux de service'),
+        p('La plage de service est de 7h à 20h du lundi au samedi. Une astreinte est exigée en dehors de cette plage pour les 7 applications critiques. Pendant la campagne de collecte, du 15 juin au 30 août, la plage est étendue à 24 heures sur 24, 7 jours sur 7.'),
+        { t: 'table', head: ['Priorité', 'Prise en compte', 'Rétablissement', 'Taux de respect'], rows: [['P1, application critique arrêtée', '15 minutes', '4 heures', '95 %'], ['P2, fonction majeure dégradée', '30 minutes', '8 heures', '95 %'], ['P3, gêne localisée', '4 heures ouvrées', '3 jours ouvrés', '90 %']] },
+        p('La disponibilité mensuelle des applications critiques doit être de 99,7 %.'),
+        p('Les pénalités sont plafonnées à 12 % de la redevance mensuelle.'),
+        ...H1('Prise en charge et réversibilité'),
+        p('La période de prise en charge dure trois mois au plus. Elle se déroule en présence du prestataire sortant. La documentation d’exploitation existante est incomplète.'),
+        p('Le prestataire doit remettre un plan de réversibilité dans les six mois qui suivent le démarrage du service.'),
+        h1('Gouvernance'),
+        p('Le prestataire désigne un responsable de service unique, présent sur le site de Brévanne deux jours par semaine.'),
+        p('Un comité de pilotage trimestriel et un comité opérationnel mensuel sont exigés. Les indicateurs sont restitués dans l’outil ServiceNow de la coopérative.'),
+      ],
+    },
+    {
+      fileName: 'AGB_MCO_Reglement.docx', name: 'Règlement de consultation', kind: 'consultation', blocks: [
+        { t: 'title', text: 'Règlement de la consultation' }, { t: 'subtitle', text: 'Consultation AGB-MCO-27' },
+        h1('Calendrier'),
+        p(`Les questions sont reçues jusqu’au ${L(d.questions)}. Les offres sont à remettre au plus tard le ${L(d.due)} à 16h00 par courriel sécurisé.`),
+        p(`Les soutenances se tiendront le ${L(d.defense)} au siège de la coopérative. Le service démarre le ${L(d.start)}.`),
+        p('Le contrat est conclu pour 36 mois, renouvelable une fois 12 mois.'),
+        ...H1('Jugement des offres'),
+        p('Les offres sont classées selon les critères suivants : qualité du dispositif de service 40 %, prix 35 %, plan de prise en charge 15 %, engagement social et environnemental 10 %.'),
+        p('Le prestataire doit être certifié ISO 20000 ou équivalent, sous peine de rejet de l’offre.'),
+        p('Le candidat doit chiffrer séparément la prise en charge, la redevance récurrente et les unités d’œuvre à la demande.'),
+      ],
+    },
+    {
+      fileName: 'AGB_MCO_Inventaire.xlsx', name: 'Inventaire technique', kind: 'annexe', sheet: {
+        name: 'Applications critiques', rows: [
+          ['Application', 'Technologie', 'Criticité', 'Environnements', 'Utilisateurs', 'Incidents par mois'],
+          ['ERP', 'Oracle E-Business Suite 12.2', 'Critique', 3, 640, 96], ['Supervision des silos', '.NET, SQL Server', 'Critique', 3, 85, 41], ['Traçabilité des lots', 'Java, Oracle', 'Critique', 3, 310, 58],
+          ['Pesée', '.NET, SQL Server', 'Critique', 2, 140, 37], ['Paie', 'Progiciel, SQL Server', 'Critique', 3, 22, 12], ['Portail adhérents', 'PHP, MySQL', 'Critique', 3, 2100, 44], ['Échange de données informatisé', 'Progiciel', 'Critique', 2, 15, 19],
+        ],
+      },
+    },
+  ];
+}
+
+export function solenne(d: { due: Day; start: Day }): DemoDoc[] {
+  return [{
+    fileName: 'SOL_Missions_plateforme_cloud.docx', name: 'Expression de besoin, plateforme cloud', kind: 'cahier_charges', blocks: [
+      { t: 'title', text: 'Renfort de l’équipe plateforme cloud' }, { t: 'subtitle', text: 'Banque Solenne. Demande SOL-AT-118' },
+      h1('Contexte'),
+      p('La Banque Solenne migre ses applications de distribution vers une plateforme Kubernetes managée sur AWS. L’équipe plateforme compte 9 personnes. Elle doit accueillir 40 applications d’ici douze mois.'),
+      h1('Mission 1. Architecte cloud AWS'),
+      p('L’architecte définit les modèles d’architecture, accompagne les équipes applicatives et tient le référentiel de décisions techniques.'),
+      ...li('Compétences obligatoires : AWS, Kubernetes, Terraform, architecture réseau.', 'Compétences appréciées : FinOps, sécurité cloud.', 'Une expérience du secteur bancaire est exigée.', 'Expérience minimale : 10 ans.', 'Certification attendue : AWS Solutions Architect Professional.', 'Anglais courant.', `Démarrage le ${L(d.start)} pour 12 mois.`, 'Lieu : Lyon, trois jours sur site par semaine.', 'TJM maximum : 900 € HT.'),
+      ...H1('Mission 2. Ingénieurs DevOps'),
+      p('Deux ingénieurs industrialisent les chaînes de déploiement et automatisent l’exploitation de la plateforme.'),
+      ...li('Nombre de profils : 2.', 'Compétences obligatoires : Kubernetes, GitLab CI, Terraform, Python.', 'Compétences appréciées : Prometheus, Grafana, ArgoCD.', 'Expérience minimale : 5 ans.', `Démarrage le ${L(d.start)} pour 12 mois.`, 'Lieu : Lyon, deux jours sur site par semaine.', 'TJM maximum : 650 € HT.'),
+      h1('Modalités'),
+      p(`Les candidatures sont à transmettre avant le ${L(d.due)} à 18h00. Deux profils au plus peuvent être présentés par mission et par poste.`),
+      p('Les intervenants doivent signer la charte de confidentialité de la banque avant leur arrivée. Toute candidature sans disponibilité confirmée sera écartée.'),
+    ],
+  }];
+}
+
+export function concordance(d: { questions: Day; due: Day }): DemoDoc[] {
+  return [{
+    fileName: 'MCO_RFI_Plateforme_de_donnees.docx', name: 'Demande d’information, plateforme de données', kind: 'consultation', blocks: [
+      { t: 'title', text: 'Demande d’information. Plateforme de données de santé' }, { t: 'subtitle', text: 'Mutuelle Concordance. RFI-DATA-09' },
+      h1('Contexte'),
+      p('La Mutuelle Concordance protège 780 000 personnes. Ses données de prestations sont réparties entre un infocentre Oracle de 2011, 14 bases métier et des fichiers échangés avec les établissements de santé.'),
+      p('La mutuelle souhaite connaître les approches du marché avant d’engager un appel d’offres au second semestre.'),
+      ...H1('Attentes'),
+      p('La future plateforme doit être hébergée chez un hébergeur certifié HDS, les données de santé ne pouvant quitter le territoire français.'),
+      p('Elle doit remplacer l’infocentre Oracle et alimenter les 60 rapports réglementaires existants.'),
+      p('Les données doivent être disponibles pour les analystes au plus tard à 7h00 chaque matin.'),
+      p('La plateforme devra permettre de détecter les fraudes aux prestations avec un délai adapté.'),
+      p('La mutuelle apprécierait une démarche progressive par domaine de données.'),
+      h1('Réponse attendue'),
+      ...li('Présentation de deux références dans la santé ou l’assurance.', 'Architecture envisagée et principes de gouvernance des données.', 'Ordres de grandeur de délai et de charge, sans engagement.', 'Risques identifiés et prérequis côté mutuelle.'),
+      p(`Les réponses, limitées à 25 pages, sont attendues pour le ${L(d.due)} à 12h00. Les questions peuvent être posées jusqu’au ${L(d.questions)}.`),
+    ],
+  }];
+}

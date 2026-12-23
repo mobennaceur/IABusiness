@@ -1,0 +1,115 @@
+/** Catalogue des permissions. Un rôle est un ensemble de permissions ; la portée (mes affaires, ma division…) en fait partie. */
+
+export const PERMISSIONS = {
+  'affaire.creer': 'Créer une affaire',
+  'affaire.voir.division': 'Voir les affaires de sa division',
+  'affaire.voir.activite': 'Voir les affaires qui mobilisent son activité',
+  'affaire.voir.toutes': 'Voir toutes les affaires',
+  'affaire.voir.restreintes': 'Voir les affaires à diffusion restreinte sans en être membre',
+  'affaire.modifier': 'Modifier ses affaires',
+  'affaire.modifier.toutes': 'Modifier toute affaire visible',
+  'affaire.deroger': 'Franchir une étape par dérogation motivée',
+  'affaire.cloturer': 'Clôturer une affaire',
+  'client.voir': 'Consulter le référentiel clients',
+  'client.gerer': 'Créer et modifier des clients',
+  'client.logo.valider': 'Valider un logo client',
+  'document.importer': 'Importer des documents',
+  'document.supprimer': 'Retirer un document',
+  'analyse.lancer': 'Lancer une analyse',
+  'analyse.revoir': 'Corriger et valider l’analyse',
+  'tache.creer': 'Créer et planifier des tâches',
+  'tache.affecter': 'Affecter des tâches',
+  'tache.affecter.activite': 'Répartir les tâches de son activité',
+  'tache.contribuer': 'Produire sur les tâches qui lui sont confiées',
+  'tache.valider': 'Valider les contributions',
+  'staffing.voir': 'Consulter le vivier et les missions',
+  'staffing.tjm.voir': 'Voir les TJM des consultants',
+  'staffing.gerer': 'Gérer missions, matching et shortlist',
+  'staffing.disponibilite': 'Confirmer une disponibilité',
+  'chiffrage.voir': 'Voir les chiffrages',
+  'chiffrage.couts.voir': 'Voir les coûts internes et la marge',
+  'chiffrage.modifier': 'Construire et modifier un chiffrage',
+  'chiffrage.valider': 'Valider un chiffrage',
+  'audit.lancer': 'Lancer un audit qualité',
+  'audit.decider': 'Décider des recommandations d’audit',
+  'deck.voir': 'Consulter la proposition',
+  'deck.modifier': 'Composer la proposition',
+  'deck.valider': 'Valider la proposition',
+  'modele.gerer': 'Gérer les modèles PowerPoint',
+  'rex.saisir': 'Saisir un retour d’expérience',
+  'connaissance.voir': 'Consulter la base de connaissance',
+  'connaissance.gerer': 'Gérer la base de connaissance',
+  'pilotage.personnel': 'Voir ses propres indicateurs',
+  'pilotage.activite': 'Voir les indicateurs de son activité',
+  'pilotage.division': 'Voir les indicateurs de sa division',
+  'pilotage.global': 'Voir les indicateurs du portefeuille',
+  'admin.utilisateurs': 'Gérer les utilisateurs',
+  'admin.roles': 'Gérer les rôles et permissions',
+  'admin.organisation': 'Configurer divisions et activités',
+  'admin.referentiels': 'Gérer les référentiels de chiffrage et de service',
+  'admin.workflows': 'Configurer les circuits de validation',
+  'admin.integrations': 'Paramétrer les intégrations',
+  'admin.ia': 'Administrer les modèles d’IA',
+  'admin.journaux': 'Consulter les journaux',
+  'admin.donnees': 'Sauvegarder, restaurer et réinitialiser les données',
+} as const;
+export type Permission = keyof typeof PERMISSIONS;
+
+export const PERMISSION_GROUPS: { label: string; prefix: string }[] = [
+  { label: 'Affaires', prefix: 'affaire.' }, { label: 'Clients', prefix: 'client.' }, { label: 'Documents', prefix: 'document.' },
+  { label: 'Analyse', prefix: 'analyse.' }, { label: 'Tâches', prefix: 'tache.' }, { label: 'Staffing', prefix: 'staffing.' },
+  { label: 'Chiffrage', prefix: 'chiffrage.' }, { label: 'Audit qualité', prefix: 'audit.' }, { label: 'Proposition', prefix: 'deck.' },
+  { label: 'Modèles', prefix: 'modele.' }, { label: 'REX', prefix: 'rex.' }, { label: 'Connaissance', prefix: 'connaissance.' },
+  { label: 'Pilotage', prefix: 'pilotage.' }, { label: 'Administration', prefix: 'admin.' },
+];
+
+export type RoleKey = 'commercial' | 'contributeur' | 'responsable_activite' | 'directeur_division' | 'direction_commerciale' | 'autorite_financiere' | 'administrateur';
+
+const all = (prefix: string) => (Object.keys(PERMISSIONS) as Permission[]).filter((p) => p.startsWith(prefix));
+
+export const DEFAULT_ROLES: Record<RoleKey, { name: string; description: string; permissions: Permission[] }> = {
+  commercial: {
+    name: 'Commercial',
+    description: 'Porte ses affaires de la réception à la clôture.',
+    permissions: ['affaire.creer', 'affaire.modifier', 'affaire.cloturer', 'client.voir', 'client.gerer', 'document.importer', 'document.supprimer',
+      'analyse.lancer', 'analyse.revoir', 'tache.creer', 'tache.affecter', 'tache.contribuer', 'staffing.voir', 'staffing.tjm.voir', 'staffing.gerer',
+      'chiffrage.voir', 'chiffrage.modifier', 'audit.lancer', 'audit.decider', 'deck.voir', 'deck.modifier', 'rex.saisir', 'connaissance.voir', 'pilotage.personnel'],
+  },
+  contributeur: {
+    name: 'Contributeur',
+    description: 'Produit les livrables des tâches qui lui sont confiées.',
+    permissions: ['tache.contribuer', 'connaissance.voir', 'pilotage.personnel'],
+  },
+  responsable_activite: {
+    name: 'Responsable d’activité',
+    description: 'Répartit le travail de son expertise et valide les contributions.',
+    permissions: ['affaire.voir.activite', 'client.voir', 'document.importer', 'analyse.revoir', 'tache.creer', 'tache.affecter.activite', 'tache.contribuer', 'tache.valider',
+      'staffing.voir', 'staffing.tjm.voir', 'staffing.disponibilite', 'chiffrage.voir', 'chiffrage.modifier', 'chiffrage.valider', 'audit.decider', 'deck.voir',
+      'rex.saisir', 'connaissance.voir', 'pilotage.personnel', 'pilotage.activite'],
+  },
+  directeur_division: {
+    name: 'Directeur de division',
+    description: 'Arbitre les priorités de sa division et valide les chiffrages.',
+    permissions: ['affaire.voir.division', 'affaire.creer', 'affaire.modifier', 'affaire.modifier.toutes', 'affaire.deroger', 'affaire.cloturer', 'client.voir', 'client.gerer', 'client.logo.valider',
+      'document.importer', 'document.supprimer', 'analyse.lancer', 'analyse.revoir', 'tache.creer', 'tache.affecter', 'tache.contribuer', 'tache.valider', ...all('staffing.'), ...all('chiffrage.'),
+      ...all('audit.'), 'deck.voir', 'deck.modifier', 'deck.valider', 'rex.saisir', 'connaissance.voir', 'connaissance.gerer', 'pilotage.personnel', 'pilotage.activite', 'pilotage.division'],
+  },
+  direction_commerciale: {
+    name: 'Direction commerciale',
+    description: 'Supervise le portefeuille et prononce la validation commerciale.',
+    permissions: ['affaire.voir.toutes', 'affaire.voir.restreintes', 'affaire.creer', 'affaire.modifier', 'affaire.modifier.toutes', 'affaire.deroger', 'affaire.cloturer',
+      ...all('client.'), 'document.importer', 'analyse.lancer', 'analyse.revoir', 'tache.creer', 'tache.affecter', 'tache.contribuer', 'staffing.voir', 'staffing.tjm.voir', 'staffing.gerer',
+      ...all('chiffrage.'), ...all('audit.'), ...all('deck.'), 'modele.gerer', 'rex.saisir', 'connaissance.voir', 'connaissance.gerer',
+      'pilotage.personnel', 'pilotage.division', 'pilotage.global'],
+  },
+  autorite_financiere: {
+    name: 'Autorité financière',
+    description: 'Prononce la validation financière au-delà des seuils fixés.',
+    permissions: ['affaire.voir.toutes', 'client.voir', 'chiffrage.voir', 'chiffrage.couts.voir', 'chiffrage.valider', 'pilotage.personnel', 'pilotage.global'],
+  },
+  administrateur: {
+    name: 'Administrateur global',
+    description: 'Configure la plateforme. N’accède pas au contenu des affaires par défaut.',
+    permissions: [...all('admin.'), 'modele.gerer', 'connaissance.voir', 'connaissance.gerer', 'client.voir', 'client.gerer', 'client.logo.valider', 'pilotage.personnel'],
+  },
+};

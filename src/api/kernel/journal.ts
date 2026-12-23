@@ -1,0 +1,47 @@
+import type { Principal } from './access.ts';
+import { sha256 } from './crypto.ts';
+import type { Db } from './db.ts';
+
+export interface JournalEntry {
+  action: string;
+  objectType: string;
+  objectId?: string | null;
+  affairId?: string | null;
+  summary: string;
+  details?: unknown;
+}
+type Actor = Pick<Principal, 'id' | 'firstName' | 'lastName'> | { id: null; label: string };
+export const SYSTEM: Actor = { id: null, label: 'BidOps' };
+
+const canonical = (v: unknown): string => {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v ?? null);
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  return `{${Object.keys(v).sort().filter((k) => (v as any)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical((v as any)[k])}`).join(',')}}`;
+};
+const seal = (prev: string | null, e: JournalEntry, actorId: string | null, at: string) =>
+  sha256([prev ?? '', at, actorId ?? '', e.action, e.objectType, e.objectId ?? '', e.affairId ?? '', e.summary, canonical(e.details ?? null)].join('\u001f'));
+
+/** Journal en ajout seul. Chaque entrée porte l'empreinte de la précédente : une ligne modifiée ou retirée se voit. */
+export async function journal(db: Db, actor: Actor, e: JournalEntry, requestId?: string): Promise<void> {
+  await db.q(`select pg_advisory_xact_lock(712026)`);
+  const prev = (await db.one<{ hash: string }>(`select hash from audit_log order by seq desc limit 1`))?.hash ?? null;
+  const at = new Date().toISOString(), details = e.details === undefined ? null : JSON.parse(JSON.stringify(e.details));
+  await db.insert('audit_log', {
+    at, actorId: actor.id, actorLabel: 'label' in actor ? actor.label : `${actor.firstName} ${actor.lastName}`,
+    action: e.action, objectType: e.objectType, objectId: e.objectId ?? null, affairId: e.affairId ?? null, summary: e.summary, details,
+    requestId: requestId ?? null, prevHash: prev, hash: await seal(prev, { ...e, details }, actor.id, at),
+  });
+}
+/** Rejoue la chaîne d'empreintes et renvoie la première rupture éventuelle. */
+export async function verifyJournal(db: Db): Promise<{ entries: number; valid: boolean; brokenAt: number | null }> {
+  let prev: string | null = null, entries = 0, last = 0;
+  for (;;) {
+    const rows: any[] = await db.q(`select * from audit_log where seq > $1 order by seq limit 500`, [last]);
+    if (!rows.length) return { entries, valid: true, brokenAt: null };
+    for (const r of rows) {
+      const hash: string = await seal(prev, r as JournalEntry, r.actorId, r.at);
+      if (r.prevHash !== prev || r.hash !== hash) return { entries, valid: false, brokenAt: r.seq };
+      prev = r.hash; last = r.seq; entries++;
+    }
+  }
+}
