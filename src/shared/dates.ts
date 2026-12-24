@@ -122,6 +122,12 @@ export function findDates(text: string): FoundDate[] {
   // « Du 10 au 12 février 2027 », « entre le 28 février et le 3 mars 2027 » : le premier jour emprunte à la seconde date ce qu'il ne dit pas.
   const names = Object.keys(MONTHS).join('|'), week = '(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+)?';
   for (const m of s.matchAll(new RegExp(String.raw`\b(?:du|entre le)\s+${week}(\d{1,2})(?:er)?(?:\s+(${names}))?\s+(?:au|et le)\s+${week}\d{1,2}(?:er)?\s+(${names})\s+(\d{4})`, 'g'))) { const to = MONTHS[m[3]!]!, from = m[2] ? MONTHS[m[2]]! : to; push(+m[4]! - (from > to ? 1 : 0), from, +m[1]!, undefined, undefined, m.index! + m[0].search(/\d/), m[2] ? m[0].indexOf(m[2]) + m[2].length - m[0].search(/\d/) : m[1]!.length); opened.push(m.index! + m[0].length); }
+  // « Soutenances : 17 et 18 février 2027 », « les 3, 4 et 5 mars 2027 » : le premier jour emprunte aussi à la date qui ferme la suite.
+  for (const m of s.matchAll(new RegExp(String.raw`(?<![\d/,.]|page |p\. |lot |lots |article )(\d{1,2})(?:er)?((?:\s*,\s*\d{1,2}(?:er)?)*)\s*(?:et|ou|-|–)\s*(\d{1,2})(?:er)?\s+(${names})\s+(\d{4})`, 'g'))) {
+    if (+m[1]! >= +m[3]!) continue;
+    push(+m[5]!, MONTHS[m[4]!]!, +m[1]!, undefined, undefined, m.index!, m[1]!.length);
+    if (!/\bou\b/.test(m[0])) opened.push(m.index! + m[0].length);
+  }
   for (const m of s.matchAll(new RegExp(String.raw`\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b` + time, 'g'))) push(+m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
   // « 12/03/27 » : une année sur deux chiffres, admise seulement avec des barres obliques.
   for (const m of s.matchAll(new RegExp(String.raw`(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{2})(?![\d/])` + time, 'g'))) push(2000 + +m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);

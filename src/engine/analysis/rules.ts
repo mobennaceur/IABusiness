@@ -7,15 +7,21 @@ import type { Category, Priority, ServiceType } from '@shared/domain.ts';
 import { findDates, formatDay, formatTime } from '@shared/dates.ts';
 import { capitalize, euros, lcFirst, listFr, phrase, plural } from '@shared/format.ts';
 import { has, jaccard, normalize, sentences, stems, truncate } from '../text.ts';
-import { ASSISTED, BUYER_ACTION, CAPABILITY, CATEGORY_TERMS, CERTIFICATIONS, CODED, DELAY, DESIRED, DUTY, ELIMINATORY, ENGAGED, EXCLUDED, FIRM_CHAPTER, FUTURE_PASSIVE, FUTURE_VERB, HOSTILE, LEGACY, MANDATORY, NORMATIVE, NOWADAYS, OWED, PERMISSIVE, POSTPONED, PRESENT_STATE, PROVIDER, SECTION_HINTS, SYSTEMS, TECHNOLOGIES, TIMED, TOPICS, USER_CAN, VAGUE, WORK_CHAPTER, type Topic } from './lexicon.ts';
+import { ASKED, ASSISTED, BUYER_ACTION, CAPABILITY, CATEGORY_TERMS, CERTIFICATIONS, CHATTER, CODED, DELAY, DESIRED, DUTY, ELIMINATORY, ENGAGED, EXCLUDED, FIRM_CHAPTER, FORMAL, FUTURE_PASSIVE, FUTURE_VERB, GIVES, HOSTILE, LEGACY, MAIL_HEADER, MANDATORY, NORMATIVE, NOWADAYS, OWED, PERMISSIVE, POSTPONED, PRESENT_STATE, PROVIDER, SEEKS, SYSTEMS, TECHNOLOGIES, TIMED, TOPICS, USER_CAN, VAGUE, type Topic } from './lexicon.ts';
+import { Outline } from './chapters.ts';
+import { criteriaIn, nested, type Criterion } from './criteria.ts';
+import { buyerIn, subjectIn } from './identity.ts';
+import { datesIn, INFORMATIVE, PROCEDURE, ROLE_LABEL, type ReadDate } from './schedule.ts';
 import type { AffairHints, AnalysisContext, AnalysisResult, BriefSection, DraftFinding, FindingValue, SourcePassage } from './types.ts';
-import { budgetIn, clientHours, contractLength, coverage, durations, NUM, slaValues, toNumber, UNIT_LABEL, VAT, volumesIn, weaker, type Length, type Money, type SlaValue, type Volume } from './values.ts';
+import { budgetIn, clientHours, contractLength, coverage, durations, NUM, slaValues, toNumber, UNIT_LABEL, VAT, measuresIn, volumesIn, weaker, type Length, type Money, type SlaValue, type Volume } from './values.ts';
+import { binds, isBuyer, isJob, isMission, voiceOf } from './voice.ts';
 
 export const topicsOf = (norm: string): Topic[] => (Object.keys(TOPICS) as Topic[]).map((t) => ({ t, n: has(norm, TOPICS[t].terms).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.t);
 const found = (list: [RegExp, string][], norm: string): string[] => list.filter(([re]) => re.test(norm)).map(([, l]) => l);
 export const systemsIn = (norm: string): string[] => found(SYSTEMS, norm);
 export const technologiesIn = (norm: string): string[] => found(TECHNOLOGIES, norm);
 export { slaValues, toNumber, UNIT_LABEL, volumesIn } from './values.ts';
+export { organisationIn } from './identity.ts';
 export const certificationsIn = (norm: string): string[] => { const c = found(CERTIFICATIONS, norm); return c.includes('AWS Solutions Architect Professional') ? c.filter((x) => x !== 'AWS Solutions Architect') : c; };
 
 const PEOPLE = /(\d[\d ]*?)\s+(techniciens?|agents?|utilisateurs?|collaborateurs?|salaries?|employes?|personnes|conseillers?|operateurs?|exploitants?|officiers?|pilotes?|gestionnaires?|enseignants?|soignants?|vendeurs?|chauffeurs?|conducteurs?|administrateurs?|responsables?)\b/, PEOPLE_FR: Record<string, string> = { salaries: 'salariés', salarie: 'salarié', employes: 'employés', employe: 'employé', operateurs: 'opérateurs', operateur: 'opérateur' };
@@ -131,9 +137,14 @@ export function exclusionTitle(text: string): string {
 const SPLIT = /\s*;\s+|,?\s+(?:mais|en revanche|tandis que|alors que)\s+|\set\s(?=(?:la|le|les|une?|des)\s[^.;,]{3,60}?\s(?:est|sont|doit|doivent|sera|seront)\s)/i;
 const refuses = (norm: string): boolean => EXCLUDED.test(norm) && !ASSISTED.test(norm) && !OWED.test(norm) && !(DESIRED.test(norm) && !/pas (?:[a-z]+ )?(?:souhait|appreci)|\bne souhait\w* (?:pas|aucune?)\b/.test(norm)) && !/\bvisites?\b/.test(norm);
 function clauses(s: string): string[] {
-  if (!EXCLUDED.test(normalize(s))) return [s];
-  const parts = s.split(SPLIT).map((x) => x.trim()).filter((x) => x.length > 12);
-  return parts.length > 1 && parts.some((x) => refuses(normalize(x))) && parts.some((x) => !refuses(normalize(x))) ? parts : [s];
+  if (EXCLUDED.test(normalize(s))) {
+    const parts = s.split(SPLIT).map((x) => x.trim()).filter((x) => x.length > 12);
+    return parts.length > 1 && parts.some((x) => refuses(normalize(x))) && parts.some((x) => !refuses(normalize(x))) ? parts : [s];
+  }
+  // « Java et Angular sont obligatoires ; avoir travaillé avec Kafka est apprécié » : deux demandes de force différente, ou deux phrases que seul un point-virgule sépare.
+  const parts = s.split(/\s*;\s+|,?\s+(?=mais\s)/).map((x) => x.trim()); if (parts.length < 2 || parts.some((x) => x.length < 22)) return [s];
+  const read = parts.map((x) => { const n = normalize(x); return { n, voice: voiceOf(n), wish: DESIRED.test(n), must: MANDATORY.test(n) }; }), alone = read.slice(1).every((x) => x.voice && x.voice.who.length > 3 && !/^(?:mais |et )?(?:il|elle|ils|elles|celui|celle|ceux|celles|les autres|l'autre|leur|leurs|son|sa|ses|cela|ceci|ce dernier|cette derniere)\b/.test(x.n));
+  return (read.some((x) => x.wish && !x.must) && read.some((x) => x.must || !x.wish) && read[0]!.voice) || (alone && read[0]!.voice) ? parts : [s];
 }
 /** Une puce ou une cellule peut demander une chose et en écarter une autre : le refus ne vaut que pour la phrase qui le porte. */
 function mixed(text: string): string[] {
@@ -150,7 +161,10 @@ const WISH = /^(?:la|le|l'|les)\s?[a-z' -]{2,50}?\s(?:souhaite|veut|entend|cherc
 const PAYMENT = /^(?:la |le |l'|les |des |toute |chaque )?\s?(?:factures?|paiements?|acomptes?|avances?|reglements?|sommes?|prix|penalites?|indemnites?)\b/;
 /** Une interdiction engage autant qu'une demande : « aucun accès direct ne sera accepté ». */
 const PROHIBITED = /\b(aucune?|nul|nulle)\b[^.]*\b(accepte|autorise|tolere|admis|permis)|\b(interdite?s?|proscrite?s?|exclue?s?)\b|\bne (peut|peuvent|pourra|pourront|pouvant) (pas|en aucun cas|quitter|etre)|\bne (?:sort|sortent|quitte|quittent|transite|transitent|circule|circulent) (?:pas|jamais|en aucun cas)\b|\bne sont (?:pas|jamais) (?:transfere|heberge|stocke|exporte|communique|copie)e?s?\b/;
-function classify(norm: string, hint: Category | null): Category {
+function classify(said: string, hint: Category | null): Category {
+  // « Pendant toute la durée du marché » date une obligation, elle ne fixe pas une clause.
+  const norm = said.replace(/\b(?:pendant|durant|sur|tout au long de) (?:toute )?(?:la duree )?(?:d'execution )?(?:du |de la |de l')\s?(?:marche|contrat|mission|prestation|accord-cadre)\b/g, '');
+  if (/\b(?:est|sont|sera|seront) (?:jointe?s?|annexee?s?|insere?e?s?) (?:a |au |aux |dans )/.test(norm)) return 'livrable';
   if (/\breferences?\b[^.]*(de |d')/.test(norm) && /fourn\w+|present\w+|join\w+|justifi\w+/.test(norm)) return 'livrable';
   if (DELAY.test(norm) && durations(norm).length) return 'sla';
   // « Trois environnements sont attendus : recette, préproduction et production » dimensionne l'hébergement : ce n'est pas une fonction du logiciel.
@@ -166,33 +180,6 @@ function classify(norm: string, hint: Category | null): Category {
   return best;
 }
 
-/** Le rôle d'une date se lit au mot clé qui la précède de plus près : une même phrase peut en porter deux. */
-type Role = Extract<FindingValue, { kind: 'date' }>['role'];
-const ROLES: [Role, RegExp][] = [
-  ['reponses', /reponses? (?:aux questions|de l'acheteur|du client|du pouvoir adjudicateur)|recoivent une reponse|(?:transmettra|apportera|publiera|repondra)(?: a? ?(?:ses|les|aux) (?:reponses?|questions?))?(?: aux questions)?/g],
-  ['questions', /questions?|demandes? de (?:renseignements?|precisions?)/g], ['candidature', /candidatures?|manifestations? d'interet/g], ['visite', /visites?\b/g],
-  ['remise', /remise des (?:offres|plis|propositions|reponses)|remis\w* au plus tard|(?:offres?|plis?|propositions?|dossiers?) (?:sont |est |seront |sera |doivent etre |doit etre )?(?:remis\w*|attendu\w*|recu\w*|depos\w*|transmis\w*)|remettre|parvenir|parviendr\w*|remis(?:es?)?\b|recues?|transmettre|transmis(?:es?)?\b|attendue?s? (?:pour|le|avant)|(?:depot|reception|envoi|cloture) des (?:offres|plis|propositions|reponses|dossiers)|limites? de (?:reception|depot|remise|reponse)|cloture (?:de la consultation|du depot)|\bdlro\b|echeance de (?:reponse|remise|depot)|depos\w*|deposee?s?|reponses?|date limite/g],
-  ['soutenance', /auditionn\w*|soutenance|audition|presentations? orales?|entretiens?(?= (?:se |sont |ont |auront |avec les candidats))/g], ['demarrage', /demarre\w*|demarrage|debut(?:e|era|ent)?\b|commence\w*|prestations? se deroul\w* du/g], ['mise_en_service', /mise en (?:service|production|ligne)|ouverture(?! des (?:plis|offres|candidatures|enveloppes))|generalisation|lancement(?! de la (?:consultation|procedure))/g],
-];
-/** « Remettre » vaut pour des offres comme pour des échantillons : c'est ce qui est remis qui fixe le rôle. */
-const HANDED: [Role | null, RegExp][] = [['questions', /questions?|demandes? de (?:renseignements?|precisions?)/g], ['candidature', /candidatures?|manifestations? d'interet/g], [null, /echantillons?|maquettes?|prototypes?|demonstrateurs?/g], ['remise', /offres?|plis?\b|propositions?|memoires?|reponses?|devis|cotations?|pieces\b|dossiers? (?:complets?|de (?:reponse|consultation))|dossier(?= (?:est|doit|sera))/g]];
-const ends = <T>(list: [T, RegExp][], text: string) => list.flatMap(([role, re]) => [...text.matchAll(re)].map((m) => ({ role, at: m.index, end: m.index + m[0].length, said: m[0] }))).sort((a, b) => b.end - a.end || a.at - b.at);
-function roleOf(before: string, after: string): Role | null {
-  const near = ends(ROLES, before)[0];
-  // « Du 3 mai 2027 au 30 avril 2031 » : la seconde date ferme la période, elle n'ouvre rien.
-  if (/\bdu \d[^.;]*\bau $/.test(before.slice(-60))) return null;
-  if (near && before.length - near.end < 150) {
-    if (near.role !== 'remise' || /offres?|plis?\b|propositions?|dossiers?/.test(near.said)) return near.role;
-    // « Attendue le » ne dit pas quoi : l'objet cité dans la phrase le dit.
-    const thing = [...ends(HANDED, before), ...ends(ROLES.filter(([r]) => r !== 'remise' && r !== 'questions' && r !== 'candidature'), before)].sort((a, b) => b.end - a.end)[0];
-    if (thing) return thing.role;
-    // « Le rapport annuel est remis le 31 janvier 2028 », « date limite de validité des certificats » : une autre échéance que celle des offres.
-    const clause = before.slice(0, near.at).split(/[.;:]/).at(-1)!, rest = before.slice(near.end);
-    return /^attendue?s?/.test(near.said) || /^\s?(?:de|du|des|d')\s?[a-z]{3,}/.test(rest) || (near.said !== 'date limite' && /(?:^|\s)(?:le|la|les|l'|une?|des|ce|cette|ces|chaque|tout|toute)\s?[a-z'-]{3,}/.test(clause)) ? null : 'remise';
-  }
-  return ROLES.flatMap(([role, re]) => { const at = after.search(new RegExp(re.source)); return at < 0 ? [] : [{ role, at }]; }).sort((a, b) => a.at - b.at)[0]?.role ?? null;
-}
-const PROCEDURE = new Set<Role>(['questions', 'reponses', 'candidature', 'visite', 'remise', 'soutenance']);
 /** Ligne d'un tableau d'engagements : « Bloquante : prise en charge 30 minutes, rétablissement 4 heures ». */
 function serviceTitle(row: string): string {
   const cells = row.split(' | ').map((c) => { const k = c.indexOf(' : '); return k > 0 && k < 40 ? { head: c.slice(0, k), value: c.slice(k + 3) } : { head: '', value: c }; }), measured = cells.slice(1).filter((c) => durations(normalize(c.value)).length || /\d\s*%/.test(c.value));
@@ -233,31 +220,6 @@ export function requirementRow(row: string): Sheet | null {
   return { ref: ref?.value ?? null, what: said.value, text: more.length ? row : said.value, level: mark?.level ?? null, priority: mark && /^(?:p ?1|1|critique|bloquant\w*|haute?|elevee?)$/.test(normalize(mark.c.value)) ? 'P2' : null };
 }
 
-/* ---------- Critères ---------- */
-interface Criterion { label: string; weight: number; /** Noté en points : ramené à cent une fois le barème connu. */ points: boolean; p: SourcePassage; written?: number; parent?: string }
-/** Poids écrit sur une ligne de tableau : « 40 % », « 40 points », « Pondération : 40 ». */
-function scoreIn(row: string): [string | undefined, boolean] {
-  const pc = row.match(/(\d{1,3}(?:[.,]\d+)?)\s*%/); if (pc) return [pc[1], false];
-  const pt = row.match(/(\d{1,3}(?:[.,]\d+)?)\s*(?:points?|pts?)\b/i) ?? row.match(/(?:^| \| )(?:points?|note|pondération|ponderation|poids|coefficient|coef\.?|barème|bareme)[^:|]{0,20} : (\d{1,3}(?:[.,]\d+)?)(?= \||$)/i); return [pt?.[1], !!pt];
-}
-/** « Le prix compte pour », « Critère 1 - Prix », « valeur technique pondérée à » : le nom du critère, seul. */
-const criterionLabel = (s: string): string => s.replace(/^[\s,;]+/, '').replace(/^(?:et|puis|ainsi que)\s+/i, '').replace(/^crit[èe]re\s*(?:n°\s*)?\d+\s*[-–:.]?\s*/i, '').replace(/^(?:les?|la|l['’])\s*(?=\p{L}{3})/iu, '').replace(/\s+(?:compte(?:nt|ra|ront)?|(?:est|sont|sera|seront)?\s*(?:pondérée?s?|notée?s?|évaluée?s?)|représentent?|valent|vaut|interviennent|intervient)(?:\s+(?:pour|à|sur|à hauteur de))?$/i, '').replace(/\s+(?:pour|à|sur|:)$/i, '').trim();
-/** Critères et poids d'une phrase : « prix (35 points) », « Prix : 40 points », « Critère 2 - Valeur technique : coefficient 6 ». */
-function scoresIn(s: string): [string, string, boolean][] {
-  const one = s.match(/^([^:]{3,80}?)\s*:\s*(?:(coef\p{L}*\.?)\s*(?:de\s*)?)?(\d{1,3}(?:[.,]\d+)?)\s*(%|points?\b|pts?\b)?\s*\.?$/iu);
-  const found: [string, string, boolean][] = one && (one[2] || one[4]) ? [[one[1]!, one[3]!, one[4] !== '%']] : [...s.replace(/^[^:]*:\s*/, '').matchAll(/([A-Za-zÀ-ÿ’' -]{4,60}?)\s*(?:\(|:|,)?\s*(?:(coef[a-z]*\.?)\s*(?:de\s*)?)?(\d{1,3}(?:[.,]\d+)?)\s*(%|points?\b|pts?\b)?/gi)].flatMap((m) => (m[2] || m[4] ? [[m[1]!, m[3]!, m[4] !== '%'] as [string, string, boolean]] : []));
-  return found.map(([l, w, p]): [string, string, boolean] => [criterionLabel(l), w, p]);
-}
-/** Ramène un barème à cent, et range les sous-critères sous leur critère : ils y sont déjà comptés. */
-function nested(list: Criterion[]): { main: Criterion[]; under: Criterion[] } {
-  const main: Criterion[] = [], under: Criterion[] = [];
-  for (const c of list) if (/^dont\s/i.test(c.label) && main.length) under.push({ ...c, label: capitalize(c.label.replace(/^dont\s+(?:les? |la |l['’])?/i, '')), parent: main.at(-1)!.label }); else main.push({ ...c });
-  const sum = () => main.reduce((n, c) => n + c.weight, 0);
-  // Sans « dont », un critère suivi de lignes dont la somme égale son poids est détaillé par elles.
-  if (sum() > 100.5) for (let i = 0; i < main.length && sum() > 100.5; i++) { let n = 0, j = i + 1; while (j < main.length && n < main[i]!.weight - 0.05) n += main[j++]!.weight; if (j - i > 2 && Math.abs(n - main[i]!.weight) < 0.05) under.push(...main.splice(i + 1, j - i - 1).map((c) => ({ ...c, parent: main[i]!.label }))); }
-  const total = sum(); if (total > 0 && main.every((c) => c.points) && Math.abs(total - 100) > 0.05) for (const c of [...main, ...under]) { c.written = c.weight; c.weight = Math.round((c.weight * 1000) / total) / 10; }
-  return { main, under };
-}
 interface Raw { f: DraftFinding; norm: string; doc: string }
 /** « 48 mois » se dit « 4 ans », « 18 mois » reste « 18 mois ». */
 export const span = (months: number): string => (months >= 12 && months % 12 === 0 ? plural(months / 12, 'an') : `${months} mois`);
@@ -270,61 +232,63 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
     return out.length - 1;
   };
   const slaSeen: { v: SlaValue; p: SourcePassage; s: string }[] = [];
-  const dates: { role: Role; day: string; until?: string; time?: string; p: SourcePassage; s: string }[] = [];
+  const dates: (ReadDate & { p: SourcePassage; s: string })[] = [];
   const volumes: (Volume & { p: SourcePassage; s: string })[] = [], lengths: Length[] = [], budgets: Money[] = [];
   let criteria: Criterion[] = []; const missed: SourcePassage[] = [];
-  let lead: { section: string | null; mandatory: boolean; excluded: boolean } = { section: null, mandatory: false, excluded: false }, chapter = '';
-  const hintOf = (t: string) => SECTION_HINTS.find(([re]) => re.test(t))?.[1] ?? null;
+  let lead: { section: string | null; mandatory: boolean; excluded: boolean } = { section: null, mandatory: false, excluded: false };
+  const buyerSeen = buyerIn(passages, ctx.clientName), names = buyerSeen.aliases, outline = new Outline(passages);
 
-  for (const p of passages) {
-    if (p.kind === 'titre') { lead = { section: p.section, mandatory: false, excluded: false }; if (!/^\d+\.\d/.test(p.text)) chapter = normalize(p.text); continue; }
+  for (const [rank, p] of passages.entries()) {
+    outline.at(p); if (p.kind === 'titre') { lead = { section: p.section, mandatory: false, excluded: false }; continue; }
     if (p.kind === 'tableau' && !/\d/.test(p.text) && !p.text.includes(' : ')) continue; // ligne d'en-tête
-    const sec = normalize(p.section ?? ''), hint = hintOf(sec) ?? hintOf(chapter);
-    const sheet = p.kind === 'tableau' ? requirementRow(p.text) : null, strong = FIRM_CHAPTER.test(`${sec} ${chapter}`), mark = [out.length, volumes.length, criteria.length, dates.length].join();
+    const sec = normalize(p.section ?? ''), { hint, place, trail } = outline, working = place === 'travail', asking = ctx.serviceType === 'regie' && place === null;
+    const sheet = p.kind === 'tableau' ? requirementRow(p.text) : null, strong = FIRM_CHAPTER.test(trail.join(' ')), mark = [out.length, volumes.length, criteria.length, dates.length].join();
     const units = (p.kind === 'texte' ? sentences(p.text) : sheet ? mixed(sheet.text) : mixed(p.text)).flatMap(clauses);
     for (const [at, s] of units.entries()) {
       const norm = normalize(s), noun = /^cel(?:le|ui)s? (?:de|des|du) /.test(norm) && units[at - 1]?.match(/^(?:L['’]|La |Le |Les |Une? )[\p{L}-]{4,}/iu)?.[0], named = noun ? `${noun}${s.slice(s.indexOf(' '))}` : s;
-      if (norm.length < (sheet ? 3 : 12)) continue;
+      if (norm.length < (sheet ? 3 : 12) || (p.kind === 'texte' && (MAIL_HEADER.test(norm) || (CHATTER.test(norm) && !findDates(s).length)))) continue;
       if (HOSTILE.test(norm)) { add(p, s, { category: 'risque', nature: 'deduction', priority: 'P2', title: 'Passage adressé à un outil de lecture automatique', statement: `« ${truncate(s, 240)} » Cette consigne s’adresse à un logiciel. Elle n’est pas suivie et ne compte pas comme une exigence.` }); continue; }
       const inList = p.kind === 'liste' && lead.section === p.section && lead.mandatory, announced = /\b(?:sont|est) (?:hors|exclue?s?|a la charge)[^:]*:$|\bne sont pas (?:compris|inclus|demande|prevu|concerne)\w*[^:]*:$/.test(norm);
       // Ce que le client écarte : ni exigence, ni volume, ni travail à chiffrer.
       // Au présent, dans le contexte, « géré par la direction informatique » décrit l'existant : le volume cité reste à chiffrer.
       const existing = PRESENT_STATE.test(norm) && (hint === 'contexte' || NOWADAYS.test(norm));
-      if ((refuses(norm) && !existing) || announced || (p.kind === 'liste' && lead.section === p.section && lead.excluded) || (hint === 'exclusion' && !MANDATORY.test(norm)) || sheet?.level === 'exclu') {
+      const voice = voiceOf(norm, names), asked = ASKED.test(norm) && !SEEKS.test(norm), chat = CHATTER.test(norm);
+      // « Nous fournissons l'ordinateur et les accès » : le client s'en charge, rien n'est à chiffrer.
+      const theirs = !!voice && voice.subject === 'client' && isBuyer(voice.who, names) && !['pouvoir', 'passe', 'conditionnel'].includes(voice.tense) && place !== 'contexte' && GIVES.test(norm) && !asked;
+      if ((refuses(norm) && !existing) || theirs || announced || (p.kind === 'liste' && lead.section === p.section && lead.excluded) || (hint === 'exclusion' && !MANDATORY.test(norm)) || sheet?.level === 'exclu') {
         if (p.kind !== 'liste') lead = { section: p.section, mandatory: false, excluded: announced };
         if (!announced) add(p, s, { category: 'exclusion', priority: 'P3', title: exclusionTitle(s), statement: s, ...(PRESENT_STATE.test(norm) && volumesIn(s).length ? { question: `« ${truncate(s, 200)} » Cette prestation reste-t-elle au client pendant le marché, ou s’agit-il de la situation actuelle ?` } : {}) });
         continue;
       }
       const eliminatory = ELIMINATORY.test(norm) || sheet?.level === 'eliminatoire', userCan = USER_CAN.test(norm) && hint !== 'contexte', desired = sheet?.level === 'souhaite' || (sheet?.level !== 'obligatoire' && !userCan && (DESIRED.test(norm) && !/\b(doit|doivent|devra|devront)\b/.test(norm) || /competences? appreciees?/.test(norm)));
-      const spans = durations(norm), found = findDates(s), buyer = BUYER_ACTION.test(norm), dated = found.length > 0, future = FUTURE_VERB.test(norm) && !buyer && !dated && hint !== 'contexte', working = WORK_CHAPTER.test(`${sec} ${chapter}`);
+      const spans = durations(norm), found = findDates(s), buyer = BUYER_ACTION.test(norm), dated = found.length > 0, acts = voice?.subject === 'client' && voice.tense !== 'pouvoir' && !/\b(?:doit|doivent|devra|devront) (?:pouvoir|etre|disposer|avoir)\b/.test(norm);
+      const future = FUTURE_VERB.test(norm) && !buyer && !dated && hint !== 'contexte' && !(acts && !DUTY.test(norm)) && voice?.subject !== 'document';
       const duty = hint !== 'contexte' && hint !== 'critere' && (DUTY.test(norm) || (PROVIDER.test(norm) && !PERMISSIVE.test(norm)) || (DELAY.test(norm) && spans.length > 0 && !dated) || (/plage|horaires?|heures? (?:de service|d'ouverture)|couverture|\b(?:support|assistance|centre de services?|hotline|supervision|astreinte)\b/.test(norm) && !!coverage(norm)) || (working && !buyer && FUTURE_PASSIVE.test(norm)) || (working && !buyer && ((CAPABILITY.test(norm) && !LEGACY.test(norm)) || userCan || (TIMED.test(norm) && !PAYMENT.test(norm)))));
       // Écrit au présent dans un chapitre d'exigences, numéroté, ou propre à l'exécution du contrat : cela engage, avec une confiance moyenne.
-      const facts = LEGACY.test(norm) || NOWADAYS.test(norm) || PRESENT_STATE.test(norm), stated = hint !== 'contexte' && hint !== 'critere' && !facts && (CODED.test(s) || (strong && NORMATIVE.test(norm)) || ENGAGED.test(norm) || (p.kind === 'liste' && hint === 'livrable') || PAGES.test(norm) || (ctx.serviceType === 'regie' && PROFILE_LINE.test(norm)));
-      const mandatory = !desired && !(buyer && !/\b(doit|doivent|devra|devront|obligatoire)/.test(norm) && FUTURE_VERB.test(norm)) && (!!sheet || stated || MANDATORY.test(norm) || future || PROHIBITED.test(norm) || duty || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
+      const facts = LEGACY.test(norm) || NOWADAYS.test(norm) || PRESENT_STATE.test(norm);
+      const bound = hint !== 'critere' && place !== 'contexte' && !LEGACY.test(norm) && !NOWADAYS.test(norm) && !desired && binds(voice, norm) && (working || (hint === 'livrable' && place === 'procedure') || (place !== 'procedure' && ((asking && isMission(voice!.who)) || voice!.subject === 'prestataire' || isJob(voice!.who))));
+      const stated = hint !== 'contexte' && hint !== 'critere' && !facts && (CODED.test(s) || (strong && NORMATIVE.test(norm)) || ENGAGED.test(norm) || (p.kind === 'liste' && hint === 'livrable') || PAGES.test(norm) || (ctx.serviceType === 'regie' && PROFILE_LINE.test(norm)) ), formal = place !== 'contexte' && !dated && voice?.subject === 'procedure' && FORMAL.test(norm);
+      const mandatory = !desired && !chat && !(acts && !asked && !sheet && !inList) && !(buyer && !/\b(doit|doivent|devra|devront|obligatoire)/.test(norm) && FUTURE_VERB.test(norm)) && (!!sheet || stated || formal || asked || bound || MANDATORY.test(norm) || future || PROHIBITED.test(norm) || duty || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
       if (p.kind !== 'liste') lead = { section: p.section, mandatory: /:$/.test(s) && (mandatory || /suivant/.test(norm)), excluded: false };
 
-      // Dates porteuses d'un rôle. Une échéance de la procédure devient un jalon, pas une exigence.
-      let procedural = false;
+      // Dates porteuses d'un rôle. Une échéance de la procédure devient un jalon de l'affaire, pas une exigence.
+      let procedural = false, milestone: FindingValue | null = null;
       // « Une visite est obligatoire. Elle aura lieu le 9 février » : le pronom reprend le sujet de la phrase d'avant.
       const subject = /^(?:elles?|ils?|celles?-ci|ceux-ci|celui-ci)\b/.test(norm) && at ? `${units[at - 1]} ` : '';
-      for (const [i, d] of found.entries()) {
-        if (found[i - 1]?.until === d.day) continue;
-        const role = roleOf(normalize(subject + s.slice(0, d.index)), normalize(s.slice(d.index + d.text.length, d.index + d.text.length + 60)));
-        if (role) { dates.push({ role, day: d.day, until: d.until, time: d.time, p, s }); if (PROCEDURE.has(role)) procedural = true; }
+      if (!LEGACY.test(norm)) for (const d of datesIn(s, place, subject)) {
+        // Une échéance de travail complète l'exigence qui la porte : « une version pilote est livrée au plus tard le 15 novembre ».
+        if (d.role === 'jalon' && !d.label) { milestone = { kind: 'date', role: 'jalon', day: d.day, time: d.time }; continue; }
+        dates.push({ ...d, p, s }); if (PROCEDURE.has(d.role)) procedural = true;
       }
       // Critères de notation
-      if (hint === 'critere' || /criteres? (suivants|de jugement|d'attribution|de notation)|\bnotee?s? sur \d{2,3} points/.test(norm)) {
-        const pairs = p.kind === 'tableau' && !s.includes(' | ') && s.includes(' : ') ? [[s.slice(0, s.indexOf(' : ')), ...scoreIn(s)] as const] : s.includes(' | ')
-          ? [[s.split(' | ')[0]!.replace(/^[^:]+ : /, ''), ...scoreIn(s)] as const]
-          : scoresIn(s);
-        for (const [label, w, points] of pairs) if (w && label.trim().length > 2 && !/^(?:sous-)?total\b/i.test(label.trim())) criteria.push({ label: capitalize(label.trim()), weight: +w.replace(',', '.'), points: !!points, p });
-        if (pairs.some(([, w]) => w)) continue;
-      }
+      const marks = criteriaIn(s, p, hint === 'critere'); criteria.push(...marks); if (marks.length) continue;
       // Valeurs de service et volumes
       const slas = slaValues(norm);
       for (const v of slas) slaSeen.push({ v, p, s });
       const wide = p.kind === 'tableau' && /\| .* \|/.test(s), known = volumes.length;
-      for (const v of volumesIn(wide ? s.split(' | ').filter((c, k) => k === 0 || new RegExp(`^(?:[^:|]{2,40} ?: )?${NUM}$`).test(normalize(c))).join(' | ') : s)) if (!(v.driver === 'utilisateurs' && v.value < 15) && !ELSEWHERE.test(norm)) volumes.push({ ...v, p, s });
+      const counted = volumesIn(wide ? s.split(' | ').filter((c, k) => k === 0 || new RegExp(`^(?:[^:|]{2,40} ?: )?${NUM}$`).test(normalize(c))).join(' | ') : s);
+      if (wide) counted.push(...measuresIn(s).filter((m) => !counted.length || !m.driver.startsWith('autre:')));
+      if (!chat && place !== 'procedure') for (const v of counted) if (!(v.driver === 'utilisateurs' && v.value < 15) && !ELSEWHERE.test(norm)) volumes.push({ ...v, p, s });
 
       // « Le périmètre comprend 26 applications » : le volume dit tout, la phrase n'ajoute pas un second constat.
       const onlyVolume = volumes.length > known && !technologiesIn(norm).length;
@@ -351,15 +315,18 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
       const valid = /\b(?:offres?|propositions?)\b/.test(norm) && /\bvalab\w+|\bvalidite\b|\bvalides?\b/.test(norm) ? s.match(/\b\d{2,3}\s(?:jours|mois)(?:\s(?:calendaires|ouvrés|francs))?/)?.[0] : null;
       if (valid) { add(p, s, { category: 'contractuel', title: `Validité de l’offre : ${valid}`, statement: s }); continue; }
       if (desired && WISH.test(norm) && !/\b(candidat|titulaire|prestataire|option)/.test(norm)) { add(p, s, { category: 'objectif', priority: 'P2', title: headline(s.replace(/^.{2,60}?\s(?:souhaite|veut|entend|cherche à|attend)\s+/i, '')), statement: s }); continue; }
+      // « Au titre de l'offre, il remet : » annonce la liste qui suit, où chaque ligne est relevée pour elle-même.
+      const after = passages[rank + 1]; if (/:$/.test(s) && !slas.length && after?.versionId === p.versionId && (after.kind === 'liste' || after.kind === 'tableau')) continue;
       if (mandatory || desired) {
-        const kind = p.kind === 'liste' && hint === 'livrable' ? 'livrable' : classify(norm, hint), plage = coverage(norm), category = (slas.length || (plage && !plage.full)) && ['fonctionnel', 'technique', 'planning'].includes(kind) ? 'sla' : kind;
+        const kind = formal || (p.kind === 'liste' && hint === 'livrable') ? 'livrable' : classify(norm, hint), plage = coverage(norm), category = (slas.length || (plage && !plage.full)) && ['fonctionnel', 'technique', 'planning'].includes(kind) ? 'sla' : kind;
         const priority: Priority = desired ? 'P4' : category === 'sla' || category === 'reglementaire' ? 'P2' : 'P3';
-        const value = slas[0] ?? (category === 'sla' ? plage : null);
+        const value = slas[0] ?? (category === 'sla' ? plage : null) ?? milestone;
         const title = p.kind === 'tableau' && slas.length && !sheet ? serviceTitle(s) : headline(sheet && s === p.text ? sheet.what : named);
-        add(p, s, { category, obligation: desired ? 'souhaite' : 'obligatoire', priority: sheet?.priority ?? priority, title, statement: sheet?.ref ? `${sheet.ref} : ${s === p.text ? sheet.what : s}` : s, value, confidence: sheet?.level || MANDATORY.test(norm) || PROHIBITED.test(norm) || future || desired ? 'haute' : 'moyenne' });
+        add(p, s, { category, obligation: desired ? 'souhaite' : 'obligatoire', priority: sheet?.priority ?? priority, title, statement: sheet?.ref ? `${sheet.ref} : ${s === p.text ? sheet.what : s}` : s, value, confidence: sheet?.level || asked || MANDATORY.test(norm) || PROHIBITED.test(norm) || future || desired ? 'haute' : 'moyenne' });
         continue;
       }
-      if (/(vise a|objectif (est|du)|ambition|afin de reduire|a pour but)/.test(norm) || (hint === 'objectif' && p.kind === 'liste')) add(p, s, { category: 'objectif', title: headline(named), statement: s });
+      if (chat) continue;
+      if (SEEKS.test(norm) || /(vise a|objectif (est|du)|ambition|afin de reduire|a pour but)/.test(norm) || (hint === 'objectif' && p.kind === 'liste')) add(p, s, { category: 'objectif', title: headline(named), statement: s });
       else if (slas.length || /penalit/.test(norm)) add(p, s, { category: 'sla', obligation: 'obligatoire', priority: 'P2', title: headline(named), statement: s, value: slas[0] ?? null });
       else if (hint === 'contexte' && p.kind === 'texte' && out.filter((x) => x.f.category === 'contexte').length < 8) add(p, s, { category: 'contexte', title: truncate(headline(named), 80), statement: s });
       else if (/(tjm|taux journalier)[^.]*\d/.test(norm)) { const m = norm.match(new RegExp(`(${NUM})\\s*€`)); add(p, s, { category: 'budget', title: headline(named), statement: s, obligation: 'obligatoire', priority: 'P2', value: m ? { kind: 'montant', value: toNumber(m[1]!) } : null }); }
@@ -393,30 +360,31 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
   const areaOf = (s: string): string | null => { const n = normalize(s), cell = n.match(/(?:^|\| )(?:perimetres?|applications?|services?|domaines?|sites?|environnements?|composants?|produits?|modules?|briques?|populations?) : ([^|]+?)(?: \||$)/)?.[1]; return cell ?? n.match(/\bautres (?:applications?|services?|serveurs?|environnements?|sites?)\b|\b(?:applications?|services?|serveurs?|environnements?|sites?) (?:non critiques?|critiques?|standards?|courante?s?|sensibles?|vitale?s?|importante?s?|secondaires?|de production|hors production|de recette|de developpement|de test)\b/)?.[0].replace(/s\b/g, '') ?? null; };
   // Deux lots, deux profils : chacun a ses valeurs. Elles ne se contredisent que si le dossier parle du même.
   const LOT = /\b(?:lots?|tranches?|profils?|postes?|missions?) ?(?:n° ?)?(\d+|[a-d]\b)/, lotOf = (p: SourcePassage, s: string) => (normalize(s).match(LOT) ?? normalize(p.section ?? '').match(LOT))?.[0] ?? null, together = (a: { p: SourcePassage; s: string }, x: { p: SourcePassage; s: string }) => { const i = lotOf(a.p, a.s), j = lotOf(x.p, x.s), m = areaOf(a.s), n = areaOf(x.s); return (i === null || j === null || i === j) && (m === null || n === null || m === n); };
-  const rival = (a: (typeof volumes)[number], x: (typeof volumes)[number]) => together(a, x) && Math.abs(x.value - a.value) / a.value > 0.02 && (x.p.versionId !== a.p.versionId || (x.p.id !== a.p.id && WHOLE.test(normalize(x.s)) && WHOLE.test(normalize(a.s))));
+  const rival = (a: (typeof volumes)[number], x: (typeof volumes)[number]) => together(a, x) && a.unit === x.unit && !(a.driver.startsWith('autre:') && x.p.versionId === a.p.versionId) && Math.abs(x.value - a.value) / a.value > 0.02 && (x.p.versionId !== a.p.versionId || (x.p.id !== a.p.id && WHOLE.test(normalize(x.s)) && WHOLE.test(normalize(a.s))));
   const byDriver = Map.groupBy(volumes, (v) => v.driver);
   for (const [driver, list] of byDriver) {
     if (driver === 'utilisateurs' && list.length > 1) list.sort((a, b) => b.value - a.value);
     // Deux documents, deux valeurs : chacune reste un fait sourcé. Le chiffrage retient la plus exigeante, la contradiction est signalée plus bas.
     const first = list[0]!, others = driver === 'utilisateurs' ? [] : [...new Map(list.filter((x) => rival(first, x)).map((x) => [x.value, x])).values()].slice(0, 2);
-    for (const v of [first, ...others]) push({ ...base(v.p, v.s), category: 'volumetrie', nature: 'fait', title: `${v.label} : ${v.min ? `de ${fr(v.min)} à ` : ''}${fr(v.value)}`, statement: v.s, priority: 'P3', topics: topicsOf(normalize(v.s)), value: { kind: 'volume', driver, label: v.label, value: v.value, ...(v.min ? { min: v.min } : {}) }, confidence: 'haute' });
+    for (const v of [first, ...others]) push({ ...base(v.p, v.s), category: 'volumetrie', nature: 'fait', title: `${v.label} : ${v.min ? `de ${fr(v.min)} à ` : ''}${fr(v.value)}${v.unit ? ` ${v.unit}` : ''}`, statement: v.s, priority: 'P3', topics: topicsOf(normalize(v.s)), value: { kind: 'volume', driver, label: v.label, value: v.value, ...(v.min ? { min: v.min } : {}), ...(v.unit ? { unit: v.unit } : {}) }, confidence: 'haute' });
   }
   // Critères
   const hints: AffairHints = {};
   if (criteria.length) {
     const { main, under } = nested(criteria); criteria = main;
-    for (const c of under) push({ ...base(c.p, c.p.text), category: 'critere', nature: 'fait', title: truncate(`${c.parent}, dont ${lcFirst(c.label)}`, 110), statement: `${c.label} : ${fr(c.weight)} % de la note, compris dans « ${c.parent} ».`, priority: 'P3', topics: topicsOf(normalize(c.p.text)), confidence: 'haute' });
+    for (const c of under) push({ ...base(c.p, c.s), category: 'critere', nature: 'fait', title: truncate(`${c.parent}, dont ${lcFirst(c.label)}`, 110), statement: `${c.label} : ${fr(c.weight)} % de la note, compris dans « ${c.parent} ».`, priority: 'P3', topics: topicsOf(normalize(c.p.text)), confidence: 'haute' });
     const sum = criteria.reduce((n, c) => n + c.weight, 0);
-    for (const c of criteria) push({ ...base(c.p, c.p.text), category: 'critere', nature: 'fait', title: c.label, statement: `${c.label} : ${fr(c.weight)} % de la note${c.written ? ` (${fr(c.written)} points)` : ''}`, priority: c.weight >= 30 ? 'P1' : c.weight >= 15 ? 'P2' : 'P3', weight: c.weight, topics: topicsOf(normalize(c.p.text)), confidence: 'haute', value: { kind: 'critere', items: [{ label: c.label, weight: c.weight }] } });
+    for (const c of criteria) push({ ...base(c.p, c.s), category: 'critere', nature: 'fait', title: c.label, statement: `${c.label} : ${fr(c.weight)} % de la note${c.written ? ` (${fr(c.written)} points)` : ''}`, priority: c.weight >= 30 ? 'P1' : c.weight >= 15 ? 'P2' : 'P3', weight: c.weight, topics: topicsOf(normalize(c.p.text)), confidence: 'haute', value: { kind: 'critere', items: [{ label: c.label, weight: c.weight }] } });
     if (Math.abs(sum - 100) > 0.5) push({ ...base(criteria[0]!.p, criteria[0]!.p.text), category: 'contradiction', nature: 'a_confirmer', title: `Pondération des critères : total de ${sum} %`, statement: `Les critères relevés totalisent ${sum} % au lieu de 100 %. Un critère manque ou une pondération est erronée.`, priority: 'P2', topics: [], confidence: 'moyenne', question: `Le total des pondérations relevées est de ${sum} %. Pouvez-vous confirmer la grille de notation complète ?` });
   }
   // Dates
-  const ROLE: Record<Role, string> = { candidature: 'Dépôt des candidatures', remise: 'Remise des offres', questions: 'Limite des questions', reponses: 'Réponses du client aux questions', visite: 'Visite', soutenance: 'Soutenance', demarrage: 'Démarrage', mise_en_service: 'Mise en service' };
-  for (const [role, all] of Map.groupBy(dates, (d) => d.role)) {
+  const written = (x: ReadDate) => `${x.until ? `du ${formatDay(x.day, 'long')} au ${formatDay(x.until, 'long')}` : formatDay(x.day, 'long')}${x.time ? ` à ${formatTime(x.time)}` : ''}`;
+  for (const x of dates.filter((d) => d.role === 'jalon')) push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: 'obligatoire', title: `${capitalize(truncate(x.label ?? headline(x.s), 70))} : ${written(x)}`, statement: x.s, priority: 'P2', topics: [], value: { kind: 'date', role: 'jalon', day: x.day, time: x.time }, confidence: 'moyenne' });
+  for (const [role, all] of Map.groupBy(dates.filter((d) => d.role !== 'jalon'), (d) => d.role)) {
     // « Initialement fixée au 12 mars, la remise est reportée au 19 mars » : la date abandonnée ne compte plus.
     const moved = all.filter((x) => POSTPONED.test(normalize(x.s))), list = all.filter((x) => !moved.includes(x) || x.day === moved.filter((y) => y.s === x.s).at(-1)!.day), d = list.find((x) => moved.includes(x)) ?? list[0]!;
     const note = (x: typeof d) => {
-      push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: role === 'reponses' ? 'information' : 'obligatoire', title: `${ROLE[role]} : ${x.until ? `du ${formatDay(x.day, 'long')} au ${formatDay(x.until, 'long')}` : formatDay(x.day, 'long')}${x.time ? ` à ${formatTime(x.time)}` : ''}`, statement: x.s, priority: role === 'remise' || role === 'candidature' ? 'P1' : role === 'reponses' ? 'P3' : 'P2', topics: [], value: { kind: 'date', role, day: x.day, time: x.time }, confidence: 'haute' });
+      push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: INFORMATIVE.has(role) || x.optional ? 'information' : 'obligatoire', title: `${role === 'notification' && x.label ? x.label : ROLE_LABEL[role]}${x.optional ? ' facultative' : ''} : ${written(x)}`, statement: x.s, priority: role === 'remise' || role === 'candidature' ? 'P1' : INFORMATIVE.has(role) || x.optional ? 'P3' : 'P2', topics: [], value: { kind: 'date', role, day: x.day, time: x.time }, confidence: 'haute' });
       // La phrase a déjà pu être relevée comme exigence de planning : la date qualifiée la remplace.
       for (let i = findings.length - 2; i >= 0; i--) if (findings[i]!.category === 'planning' && findings[i]!.statement === x.s && findings[i]!.value?.kind !== 'date') findings.splice(i, 1);
     };
@@ -424,7 +392,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
     if (role === 'remise') { hints.dueDay = d.day; hints.dueTime = d.time; } else if (role === 'questions') hints.questionsDay = d.day; else if (role === 'soutenance') hints.defenseDay = d.day; else if (role === 'candidature') { hints.applicationDay = d.day; hints.applicationTime = d.time; }
     if (moved.includes(d)) continue;
     const others = [...new Map(list.filter((x) => x.day !== d.day).map((x) => [x.day, x])).values()], strictly = ['remise', 'questions', 'candidature'].includes(role), other = others.find((x) => strictly || x.p.versionId !== d.p.versionId);
-    if (other) push({ ...base(other.p, other.s), category: 'contradiction', nature: 'a_confirmer', title: `${ROLE[role]} : deux dates différentes`, statement: other.p.versionId === d.p.versionId ? `${d.p.document} indique le ${formatDay(d.day)}, puis le ${formatDay(other.day)}.` : `${d.p.document} indique le ${formatDay(d.day)} ; ${other.p.document} indique le ${formatDay(other.day)}.`, priority: 'P1', topics: [], confidence: 'haute', question: `Deux dates sont indiquées pour « ${ROLE[role].toLowerCase()} » : ${formatDay(d.day)} et ${formatDay(other.day)}. Laquelle fait foi ?` });
+    if (other) push({ ...base(other.p, other.s), category: 'contradiction', nature: 'a_confirmer', title: `${ROLE_LABEL[role]} : deux dates différentes`, statement: other.p.versionId === d.p.versionId ? `${d.p.document} indique le ${formatDay(d.day)}, puis le ${formatDay(other.day)}.` : `${d.p.document} indique le ${formatDay(d.day)} ; ${other.p.document} indique le ${formatDay(other.day)}.`, priority: 'P1', topics: [], confidence: 'haute', question: `Deux dates sont indiquées pour « ${ROLE_LABEL[role].toLowerCase()} » : ${formatDay(d.day)} et ${formatDay(other.day)}. Laquelle fait foi ?` });
     // Un pilote puis une généralisation : plusieurs jalons peuvent porter le même nom.
     if (!strictly) for (const x of others.filter((y) => y !== other).slice(0, 3)) note(x);
   }
@@ -467,11 +435,11 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
   const money = budgets.find((x) => x.value > 5000);
   hints.budget = money && (money.yearly ? (lengths[0] ? Math.round((money.value * lengths[0].months) / 12) : undefined) : money.value);
   hints.reference = passages.map((p) => p.text.match(/\b(?:[Cc]onsultation|[Mm]arch[ée]|[Dd]ossier|[Dd]emande|[Rr][ée]f[ée]rence|AO)\s*(?:n°|:)?\s*((?=[A-Z0-9/-]*\d)(?=[A-Z0-9/-]*[A-Z])[A-Z0-9]{2,}(?:[-/][A-Z0-9]+)*)(?![\w-])/)?.[1] ?? p.text.match(/\b(RF[IPQ]-[A-Z0-9-]+)/)?.[1]).find(Boolean);
-  hints.clientName = organisationIn(passages.map((p) => p.text));
+  hints.clientName = buyerSeen.name;
   hints.serviceType = guessService(text);
   // Une demande de profils sans mémoire à remettre est une demande de prix.
   hints.consultationType = /demande d'information|\brfi\b|sourcing/.test(text) ? 'RFI' : /demande de prix|\brfq\b/.test(text) || (hints.serviceType === 'regie' && !/memoire technique|appel d'offres|reglement de (?:la )?consultation/.test(text)) ? 'RFQ' : 'RFP';
-  hints.name = passages.find((p) => p.kind !== 'tableau' && p.text.length > 8 && p.text.length < 120)?.text;
+  hints.name = subjectIn(passages, buyerSeen.name);
   return { findings, brief: briefFrom(findings), hints, missed: missed.map((p) => ({ passageId: p.id, versionId: p.versionId, document: p.document, page: p.page, section: p.section, text: truncate(p.text, 200) })) };
 }
 
@@ -538,13 +506,6 @@ function risksFrom(f: DraftFinding[], h: AffairHints, t: string, passages: Sourc
 }
 
 /** Synthèse exécutive composée à partir des constats, chaque ligne renvoyant à ses sources. */
-/** Nom d'organisation le plus cité : une tête reconnue (ville, régie, banque…) suivie d'un nom propre. */
-const ORGANISATION = /(?:Ville|Commune|Mairie|Communauté (?:d[’']agglomération|urbaine|de communes)|Métropole|Région|Département|Régie|Syndicat|Banque|Mutuelle|Coopérative|Groupe|Société|Agence|Office|Centre hospitalier|Hôpitaux|Université|Chambre|Caisse|Port|Ateliers|Laiteries|Assurances|Habitat|Énergies)(?:(?: (?:de la|de l[’']|des|du|de|d[’']))? ?[A-ZÀ-ÖØ-Ý][\p{L}’'-]+)+/gu;
-export function organisationIn(texts: string[]): string | undefined {
-  const count = new Map<string, number>();
-  for (const t of texts) for (const m of t.matchAll(ORGANISATION)) { const k = m[0].replace(/[’'-]+$/, ''); count.set(k, (count.get(k) ?? 0) + 1); }
-  return [...count].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0]?.[0];
-}
 export function briefFrom(f: DraftFinding[]): BriefSection[] {
   const idx = (test: (x: DraftFinding) => boolean, max: number) => f.map((x, i) => ({ x, i })).filter(({ x }) => test(x)).slice(0, max);
   const order = { P1: 0, P2: 1, P3: 2, P4: 3 }, sorted = (l: { x: DraftFinding; i: number }[]) => l.sort((a, b) => order[a.x.priority] - order[b.x.priority]);

@@ -58,9 +58,12 @@ function portions(p: Passage): Passage[] {
   return out;
 }
 
-const NUMBERED = /^((?:\d+\.)*\d+|[A-Z]\.\d+(?:\.\d+)*|[IVX]+)[.)]?\s+(\S.*)$/;
+const NUMBERED = /^((?:\d+\.)*\d+|[A-Z]\.\d+(?:\.\d+)*|[IVXLC]+(?:\.\d+)+|[IVX]+)[.)]?\s+(\S.*)$/;
 const ARTICLE = /^(article|chapitre|section|annexe|partie|lot)\s+[\dA-Z][\d.A-Z]*\b/i;
-const BULLET = /^\s*(?:[-–•▪●◦○*✓➢►→·o])\s+/;
+/** Puces, y compris celles des polices de symboles de Word, que l'export PDF range dans la zone à usage privé d'Unicode. */
+const BULLET = /^\s*(?:[-–—•▪■□●◦○◆❖*✓✔➢➔►▶→·‣⁃o]\s+|[\uE000-\uF8FF]\s*)/;
+/** Lignes d'en-tête d'un message électronique. */
+const MAIL = /^(?:De|À|A|Cc|Cci|Envoyé(?: le)?|Date|Objet|From|To|Sent|Subject) ?: ?\S/;
 const looksLikeHeading = (t: string): boolean => {
   if (t.length > 130 || /[;:,]$/.test(t)) return false;
   if (ARTICLE.test(t)) return !/[.!?]$/.test(t) || t.length < 70;
@@ -228,16 +231,16 @@ async function pdfjs() {
 }
 const isMargin = (y: number, view: number[]) => y < view[1]! + (view[3]! - view[1]!) * 0.07 || y > view[3]! - (view[3]! - view[1]!) * 0.06;
 interface Bit { s: string; x: number; end: number }
-interface Line { text: string; y: number; x: number; size: number; bold: boolean; page: number; bits: Bit[]; cells: number[] }
+interface Line { text: string; y: number; x: number; size: number; /** Police de la ligne quand elle n'en a qu'une. */ font: string | null; page: number; bits: Bit[]; cells: number[] }
 
 /**
  * Tableau d'un PDF : les colonnes viennent de la ligne la plus complète, chaque fragment rejoint la sienne selon sa position,
  * et une cellule écrite sur plusieurs lignes est recollée. Sans cela, « Portail ou paiement / indisponible » deviendrait deux passages.
  */
-function tableAt(lines: Line[], i: number): { rows: string[][]; next: number } | null {
-  const first = lines[i]!, near = lines.slice(i, i + 4).filter((l) => l.page === first.page && l.cells.length > 1);
-  if (first.cells.length < 2 || near.length < 2) return null;
-  const ref = near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells, body: Line[] = [];
+function tableAt(lines: Line[], i: number, /** Colonnes du tableau que le bas de la page précédente a coupé. */ cut?: number[]): { rows: string[][]; next: number; ref: number[]; goes: boolean } | null {
+  const first = lines[i]!, near = lines.slice(i, i + 4).filter((l) => l.page === first.page && l.cells.length > 1), fits = (l: Line) => !!cut && l.cells.every((x) => cut.some((c) => Math.abs(c - x) < Math.max(6, l.size * 0.6))), goes = !!cut && first.cells.length > 1 && fits(first);
+  if (first.cells.length < 2 || (near.length < 2 && !goes)) return null;
+  const ref = goes ? cut! : near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells, body: Line[] = [];
   const columnOf = (x: number) => { let c = 0; for (let k = 1; k < ref.length; k++) if (x >= ref[k]! - Math.min(14, (ref[k]! - ref[k - 1]!) * 0.2)) c = k; return c; };
   /** La plus longue valeur d'une colonne touche presque la suivante : le début exact de la colonne fait foi. */
   const aligned = (l: Line) => l.bits.some((b, k) => k > 0 && b.x - l.bits[k - 1]!.end > l.size * 0.8 && ref.slice(1).some((x) => Math.abs(b.x - x) < 1.5));
@@ -257,13 +260,17 @@ function tableAt(lines: Line[], i: number): { rows: string[][]; next: number } |
     let end = -Infinity;
     for (const b of l.bits) { let c = columnOf(b.x); if (row[c] && b.x - end > l.size * 0.9 && c + 1 < row.length && !row[c + 1]) c++; row[c] = row[c] ? `${row[c]}${b.x - end > l.size * 0.15 && !row[c]!.endsWith(' ') ? ' ' : ''}${b.s}` : b.s.trimStart(); end = b.end; }
     // Toutes les colonnes remplies, chacune commençant comme une nouvelle valeur : c'est une autre ligne, même serrée. Sa première case vide reprend celle du dessus, fusionnée sur plusieurs lignes.
-    const told = row.filter((c, n) => n > 0 && c.trim()), fresh = k > 0 && told.length > 0 && told.length === row.length - 1 && (row[0]!.trim() ? row.length > 1 && /^[A-ZÀ-Ý0-9]/.test(row[0]!.trim()) : told.length > 1) && told.every((c) => /^[A-ZÀ-Ý0-9<>≥≤]/.test(c.trim())) && (rows.at(-1) ?? []).slice(1).every((c) => c.trim() && !/[,(]$/.test(c.trim()));
+    const told = row.filter((c, n) => n > 0 && c.trim()), fresh = k > 0 && told.length > 0 && told.length === row.length - 1 && (row[0]!.trim() ? row.length > 1 && /^[A-ZÀ-Ý0-9]/.test(row[0]!.trim()) : told.length > 1) && (told.every((c) => /^[A-ZÀ-Ý0-9<>≥≤]/.test(c.trim())) || (/^[A-ZÀ-Ý]/.test(row[0]!.trim()) && told.some((c) => /^[\d ]+(?:[.,]\d+)?(?:\s?(?:%|€|[KMGT]o|j|h))?$/.test(c.trim())))) && (rows.at(-1) ?? []).slice(1).every((c) => c.trim() && !/[,(]$/.test(c.trim()));
     if (fresh && !row[0]!.trim()) row[0] = rows.at(-1)![0]!;
     const same = k > 0 && !fresh && (airy ? gaps[k - 1]! <= l.size * 1.55 : !row[0]!.trim());
     if (same) row.forEach((c, n) => { if (c.trim()) rows.at(-1)![n] = `${rows.at(-1)![n]!.trim()} ${c.trim()}`.trim(); }); else rows.push(row.map((c) => c.trim()));
   });
-  return rows.length > 1 ? { rows, next: j } : null;
+  return rows.length > 1 || goes ? { rows, next: j, ref, goes } : null;
 }
+
+interface Cut { ref: number[]; head: string[]; page: number }
+/** Le tableau ouvert au bas de la page précédente, si cette ligne ouvre la suivante. */
+const resume = (open: Cut | null, prev: Line | null, l: Line): Cut | null => (open && prev?.page === open.page && l.page === open.page + 1 ? open : null);
 
 async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   const lib = await pdfjs();
@@ -298,7 +305,7 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
         end = it.x + it.w;
       }
       const main = g.reduce((a, b) => (b.s.length > a.s.length ? b : a));
-      return { text: text.replace(/\s+/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''), y: main.y, x: g[0]!.x, size: main.h, bold: /bold|black|semib/i.test((page.commonObjs.has(main.font) ? (page.commonObjs.get(main.font) as any)?.name : '') ?? ''), page: i, bits, cells };
+      return { text: text.replace(/\s+/g, ' ').replace(/^[\s|]+|[\s|]+$/g, ''), y: main.y, x: g[0]!.x, size: main.h, font: g.every((it) => !it.s.trim() || it.font === main.font) ? main.font : null, page: i, bits, cells };
     }).filter((l) => l.text && !(isMargin(l.y, page.view) && new RegExp(`(^|\\D)${i}(\\s*(/|sur)\\s*\\d+)?$`).test(l.text))).sort((a, b) => b.y - a.y));
     page.cleanup();
   }
@@ -311,6 +318,11 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   for (const p of pages) for (const k of new Set(p.map(key))) seen.set(k, (seen.get(k) ?? 0) + 1);
   const lines = pages.flatMap((p) => p.filter((l) => !(pages.length > 2 && seen.get(key(l))! > pages.length * 0.5) && !/^(page\s*)?\d+(\s*(\/|sur)\s*\d+)?$/i.test(l.text)));
   const sizes = lines.map((l) => l.size).sort((a, b) => a - b), median = sizes[sizes.length >> 1] ?? 10;
+  // La police du corps est celle qui porte le plus de texte. Un intertitre en gras en emploie une autre, sur toute sa ligne.
+  const weight = new Map<string | null, number>(); for (const l of lines) weight.set(l.font, (weight.get(l.font) ?? 0) + l.text.length); weight.delete(null);
+  const bodyFont = [...weight].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  // Une ligne qui s'arrête loin de la marge, sans ponctuation, suivie d'une majuscule : un retour voulu (adresse, signature, page de garde), pas une phrase coupée.
+  const ends = lines.map((l) => l.bits.at(-1)?.end ?? l.x).sort((a, b) => a - b), right = ends[Math.floor(ends.length * 0.9)] ?? 0, left = Math.min(...lines.map((l) => l.x)), stops = (l: Line, next: Line): boolean => (l.bits.at(-1)?.end ?? right) < right - (right - left) * 0.28 && !/[.!?;:,(«-]$/.test(l.text) && /^[A-ZÀ-Ý]/.test(next.text);
 
   // Un mot coupé en fin de ligne est recollé ; un mot composé garde son trait d'union.
   const vocabulary = new Set(lines.flatMap((l) => l.text.toLowerCase().split(/[^a-zà-ÿ]+/)));
@@ -329,16 +341,27 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   };
   /** Une ligne revenue à la marge, qui commence une phrase après une phrase finie, n'appartient plus à la puce. */
   const leaves = (l: Line, before: Line): boolean => { const head = cur!.lines[0]!, text = head.bits[1]?.x ?? head.x; return l.x < head.x - head.size * 0.5 || (l.x < text - head.size * 0.5 && l.page === before.page && /[.!?;:]$/.test(before.text) && /^[A-ZÀ-Ý«"]/.test(l.text)); };
-  let prev: Line | null = null;
+  let prev: Line | null = null, open: Cut | null = null;
   for (let at = 0; at < lines.length; at++) {
-    const l = lines[at]!, table = l.text.includes(' | ') && !looksLikeHeading(l.text) ? tableAt(lines, at) : null;
-    if (table) { flush(); passages.push(...rowsToPassages(table.rows, section, l.page)); prev = lines[table.next - 1]!; at = table.next - 1; continue; }
+    const l = lines[at]!, follows = resume(open, prev, l), table = l.text.includes(' | ') && !looksLikeHeading(l.text) ? tableAt(lines, at, follows?.ref) : null;
+    if (table) {
+      // Un tableau coupé par la fin de page garde son en-tête, que la page suivante le répète ou non.
+      const again = table.goes && normalize(table.rows[0]!.join('|')) === normalize(follows!.head.join('|')), head = table.goes ? follows!.head : table.rows[0]!, titled = head.every((c) => c.length < 60 && !/^\d+([.,]\d+)?\s*%?$/.test(c)) && head.filter(Boolean).length > 1;
+      flush(); passages.push(...(table.goes && titled ? rowsToPassages(again ? table.rows : [head, ...table.rows], section, l.page, true).slice(1) : rowsToPassages(table.rows, section, l.page)));
+      prev = lines[table.next - 1]!; at = table.next - 1; open = lines[table.next]?.page === prev.page ? null : { ref: table.ref, head, page: prev.page }; continue;
+    }
+    open = null;
     if (/\.{4,}\s*\|?\s*\d+$|(?:\s\.){4,}/.test(l.text)) { prev = l; continue; } // sommaire
-    const big = l.size > median * 1.14 && l.text.length < 110, heading = looksLikeHeading(l.text) || (big && !/[.;,]$/.test(l.text)) || (l.bold && l.text.length < 80 && !/[.;:,|]$/.test(l.text) && /^[A-ZÀÂÉÈÊÎÔÛÇ]/.test(l.text) && !l.text.includes('|'));
-    const gap = prev && prev.page === l.page ? prev.y - l.y : 0, broken = !prev || gap > l.size * 1.9 || gap < 0;
-    if (heading) { flush(); section = l.text; passages.push({ page: l.page, section, kind: 'titre', text: l.text }); }
+    const gap = prev && prev.page === l.page ? prev.y - l.y : 0, broken = !prev || gap > l.size * 1.9 || gap < 0 || (cur?.kind === 'texte' && stops(prev, l)), after = lines[at + 1], below = after?.page === l.page ? l.y - after.y : Infinity;
+    const short = l.text.length < 90 && !/[.;:,|!?]$/.test(l.text) && /^[A-ZÀ-Ý]/.test(l.text) && !l.text.includes('|') && l.text.split(' ').length > 1, apart = !!l.font && l.font !== bodyFont && !!after && after.font !== l.font && !/^\d+ ?€|^\(/.test(l.text) && (gap === 0 || gap > l.size * 1.75 || below > l.size * 1.75);
+    const big = l.size > median * 1.14 && l.text.length < 110, heading = looksLikeHeading(l.text) || (big && !/[.;,]$/.test(l.text)) || (short && apart), title = passages.at(-1);
+    // Un titre écrit sur deux lignes n'en fait qu'un.
+    if (heading && big && title?.kind === 'titre' && !cur && prev?.page === l.page && Math.abs(prev.size - l.size) < 0.5 && gap < l.size * 1.7 && /^[a-zà-ÿ(]/.test(l.text)) { title.text = `${title.text} ${l.text}`; title.section = section = title.text; }
+    else if (heading) { flush(); section = l.text; passages.push({ page: l.page, section, kind: 'titre', text: l.text }); }
     else if (l.text.includes(' | ')) { flush(); passages.push({ page: l.page, section, kind: 'tableau', text: l.text }); }
     else if (BULLET.test(l.text)) { flush(); cur = { lines: [l], kind: 'liste' }; }
+    // En-tête d'un message : expéditeur, date et objet restent séparés, au lieu de former une phrase.
+    else if (MAIL.test(l.text) && [prev, after].some((x) => x?.page === l.page && MAIL.test(x.text))) { flush(); cur = { lines: [l], kind: 'texte' }; flush(); }
     else if (cur && !(cur.kind === 'liste' && leaves(l, prev!)) && !(broken && prev?.page === l.page) && !(prev?.page !== l.page && /[.!?:]$/.test(prev!.text))) cur.lines.push(l);
     else { flush(); cur = { lines: [l], kind: 'texte' }; }
     prev = l;

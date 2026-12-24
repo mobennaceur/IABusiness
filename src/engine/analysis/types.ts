@@ -5,10 +5,10 @@ import type { Topic } from './lexicon.ts';
 export interface SourcePassage { id: string; versionId: string; document: string; page: number | null; section: string | null; kind: PassageKind; text: string }
 
 export type FindingValue =
-  | { kind: 'date'; role: 'candidature' | 'remise' | 'questions' | 'reponses' | 'visite' | 'soutenance' | 'demarrage' | 'mise_en_service'; day: string; time?: string }
+  | { kind: 'date'; role: 'candidature' | 'intention' | 'remise' | 'questions' | 'reponses' | 'visite' | 'soutenance' | 'notification' | 'demarrage' | 'mise_en_service' | 'jalon'; day: string; time?: string }
   | { kind: 'sla'; metric: 'disponibilite' | 'prise_en_charge' | 'retablissement' | 'rto' | 'rpo'; scope: string; value: number; unit: '%' | 'min' | 'h' | 'ho' | 'jo' | 'j' }
   | { kind: 'plage'; label: string; full: boolean; /** Heures couvertes par semaine. */ hours?: number }
-  | { kind: 'volume'; driver: string; label: string; value: number; min?: number }
+  | { kind: 'volume'; /** Inducteur de charge connu, ou « autre: … » pour une quantité que le chiffrage ne sait pas employer. */ driver: string; label: string; value: number; min?: number; /** Unité écrite dans le dossier : « To », « par an ». */ unit?: string }
   | { kind: 'montant'; /** Hors taxes. */ value: number; min?: number; yearly?: boolean }
   | { kind: 'duree'; months: number; renewal: number }
   | { kind: 'critere'; items: { label: string; weight: number }[] };

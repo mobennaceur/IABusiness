@@ -1,5 +1,6 @@
 /** Lecture des valeurs écrites dans un dossier : durées, engagements de service, volumes, montants, durée du contrat. Sans modèle de langage : la même phrase donne toujours la même valeur. */
 import { diffDays, findDates } from '@shared/dates.ts';
+import { capitalize } from '@shared/format.ts';
 import { normalize } from '../text.ts';
 import { VOLUME_NOUNS } from './lexicon.ts';
 import type { FindingValue } from './types.ts';
@@ -82,27 +83,33 @@ export function slaValues(norm: string): SlaValue[] {
 /** Horaires d'un guichet, d'un magasin ou d'une usine : ils décrivent le client, pas la présence demandée au prestataire. */
 const PREMISES = /\b(?:guichets?|magasins?|agences?|bureaux|boutiques?|mairies?|public|usagers|clientele|ecoles?|ateliers?|usines?|lignes? de production|entrepots?|restaurants?|bibliotheques?|piscines?|accueils?|etablissements?|salaries|agents)\b/, SERVED = /\b(?:supports?|assistance|astreinte|supervis\w+|surveill\w+|plages? de service|plages? horaires?|centres? de services?|service desk|helpdesk|hotline|incidents?|interven\w+|prestataire|titulaire|maintenance|exploitation|infogerance|couverture|prise en charge|joignable|disponib\w+|accessible|portail|applications?|solution|plateforme|systeme)\b/;
 export const clientHours = (norm: string): boolean => PREMISES.test(norm) && !SERVED.test(norm);
+const DAYS = /\bdu lundi au (?:vendredi|samedi|dimanche)\b|\b(?:7 ?jours?|7 ?j) ?(?:sur|\/) ?7\b|\b(?:le |les )(?:samedis?|dimanches?)\b(?! et)|\b(?:le |les )week-ends?\b|\bjours ouvres\b/g, clock = (h: string, m: string | undefined) => `${+h} h${m && m !== '00' ? ` ${m}` : ''}`;
 /** Plage de service, avec le nombre d'heures couvertes par semaine : c'est lui qui change la charge. */
 export function coverage(norm: string): Extract<FindingValue, { kind: 'plage' }> | null {
   if (clientHours(norm)) return null;
   if (/24 ?(h|heures)? ?(sur|\/|x) ?24|24\/7|24x7/.test(norm)) return { kind: 'plage', label: '24 h sur 24', full: true, hours: 168 };
-  const m = norm.match(/(?:de )?\b(\d{1,2}) ?h(?:eures)?(?: ?\d{2})? ?(?:a|-|–) ?(\d{1,2}) ?h(?:eures)?/);
-  if (!m || !/(jours? sur 7|lundi|semaine|plage|support|ouvre|couverture|7j)/.test(norm)) return null;
-  const from = +m[1]!, to = +m[2]!, all = /7 jours sur 7|7 ?j ?\/ ?7/.test(norm), when = all ? '7 jours sur 7' : norm.match(/du lundi au (vendredi|samedi|dimanche)/)?.[0] ?? '', days = all || /dimanche/.test(when) ? 7 : /samedi/.test(when) ? 6 : 5;
-  return { kind: 'plage', label: `${m[1]} h à ${m[2]} h${when ? `, ${when}` : ''}`, full: false, hours: Math.max(0, to - from) * days };
+  if (!/(jours? sur 7|lundi|semaine|plage|support|ouvre|couverture|7j)/.test(norm)) return null;
+  // « Du lundi au vendredi de 7 h 30 à 19 h et le samedi de 8 h à 12 h » : chaque créneau prend les jours nommés avant lui, à défaut ceux qui le suivent.
+  const slots = [...norm.matchAll(/\b(\d{1,2}) ?(?:h(?:eures)?|:) ?(\d{2})?(?! ?(?:sur|\/) ?\d) ?(?:a|-|–|et|jusqu'a) ?(\d{1,2}) ?(?:h(?:eures)?|:) ?(\d{2})?\b/g)].map((m) => ({ at: m.index, from: +m[1]! + +(m[2] ?? 0) / 60, to: +m[3]! + +(m[4] ?? 0) / 60, text: `${clock(m[1]!, m[2])} à ${clock(m[3]!, m[4])}` })).filter((x) => x.to > x.from && x.to <= 24);
+  if (!slots.length) return null;
+  const marks = [...norm.matchAll(DAYS)].map((m) => ({ at: m.index, text: /7/.test(m[0]) ? '7 jours sur 7' : m[0].replace('ouvres', 'ouvrés'), days: /7/.test(m[0]) || /au dimanche/.test(m[0]) ? 7 : /au samedi/.test(m[0]) ? 6 : /week-end/.test(m[0]) ? 2 : /^l[ea]s? /.test(m[0]) ? 1 : 5 }));
+  const read = slots.map((x) => ({ ...x, mark: marks.filter((d) => d.at < x.at).at(-1) ?? marks[0] })), hours = Math.round(read.reduce((n, x) => n + (x.to - x.from) * (x.mark?.days ?? 5), 0) * 10) / 10;
+  // Une journée coupée en deux garde ses jours une seule fois : « 9 h à 12 h et 14 h à 18 h, du lundi au vendredi ».
+  const groups = [...Map.groupBy(read, (x) => x.mark?.text ?? '')].map(([days, l]) => `${l.map((x) => x.text).join(' et ')}${days ? `, ${days}` : ''}`);
+  return { kind: 'plage', label: groups.join(' ; '), full: false, hours };
 }
 
 /* ---------- Volumes ---------- */
 /** Ce que mesure une valeur, sans la valeur : deux lectures de la même mesure se comparent, deux mesures d'une même phrase restent deux constats. */
-export const measureOf = (v: FindingValue | null | undefined): string | null => (!v ? null : v.kind === 'date' ? `date:${v.role}` : v.kind === 'sla' ? `sla:${v.metric}:${v.scope}` : v.kind === 'volume' ? `volume:${v.driver}` : v.kind);
+export const measureOf = (v: FindingValue | null | undefined): string | null => (!v ? null : v.kind === 'date' ? (v.role === 'jalon' ? null : `date:${v.role}`) : v.kind === 'sla' ? `sla:${v.metric}:${v.scope}` : v.kind === 'volume' ? `volume:${v.driver}` : v.kind);
 
-export interface Volume { driver: string; label: string; value: number; /** Borne basse quand le dossier donne une fourchette : la valeur retenue est la borne haute. */ min?: number }
+export interface Volume { driver: string; label: string; value: number; /** Borne basse quand le dossier donne une fourchette : la valeur retenue est la borne haute. */ min?: number; /** Unité écrite : « To », « par an ». */ unit?: string }
 const SCALE = (s: string | undefined) => (s?.startsWith('million') ? 1e6 : s?.startsWith('millier') ? 1e3 : 1);
 /** Un volume annuel ou hebdomadaire est ramené au mois, l'unité du catalogue de services. */
 const paceOf = (noun: string) => (/^[a-z ]{4,22}?(?:(?:par|\/) an\b|annuel)/.test(noun) ? 1 / 12 : /^[a-z ]{4,22}?(?:par|\/) semaine\b/.test(noun) ? 52 / 12 : 1);
 const nounAt = (rest: string) => VOLUME_NOUNS.find(([re]) => re.test(rest));
 export function volumesIn(text: string): Volume[] {
-  const norm = normalize(text), out: Volume[] = [], put = (hit: (typeof VOLUME_NOUNS)[number], exact: number, low?: number) => { const value = Math.round(exact * 10) / 10, min = low === undefined ? undefined : Math.round(low * 10) / 10; if (value > 0 && !out.some((o) => o.driver === hit[1])) out.push({ driver: hit[1], label: hit[2], value, ...(min !== undefined && min < value ? { min } : {}) }); };
+  const norm = normalize(text), staff = HEADCOUNT.test(norm) && !SERVES.test(norm), out: Volume[] = [], put = (known: (typeof VOLUME_NOUNS)[number], exact: number, low?: number) => { const hit = known[1] === 'utilisateurs' && staff ? STAFF : known; const value = Math.round(exact * 10) / 10, min = low === undefined ? undefined : Math.round(low * 10) / 10; if (value > 0 && !out.some((o) => o.driver === hit[1])) out.push({ driver: hit[1], label: hit[2], value, ...(min !== undefined && min < value ? { min } : {}) }); };
   // Ce qui suit « hors » ou « sauf » ne compte pas dans le périmètre.
   const aside = (at: number) => /\b(?:hors|sauf|excepte|a l'exclusion|a l'exception|en dehors)(?: (?:de|des|du|d'|les?|la|ces|environ))*\s*$/.test(norm.slice(Math.max(0, at - 60), at));
   const count = `(${NUM}|${WORDS.split('|').filter((w) => !['un', 'une'].includes(w)).join('|')})`;
@@ -138,11 +145,38 @@ export function volumesIn(text: string): Volume[] {
   // « La reprise porte sur 2 à 3 millions d'examens ».
   const moved = norm.match(new RegExp(String.raw`(?:reprise|migration) (?:porte sur|concerne|couvre)[^.;\d]{0,30}?(?:(${NUM})\s*(?:a|et|-)\s*)?(${NUM})\s+(millions? |milliers? )?(?:de |d')?[a-z]{4,}`));
   if (moved && !out.some((o) => o.driver === 'enregistrements')) { const k = SCALE(moved[3]); out.push({ driver: 'enregistrements', label: 'Enregistrements à reprendre', value: toNumber(moved[2]!) * k, ...(moved[1] ? { min: toNumber(moved[1]) * k } : {}) }); }
+  for (const v of measuresIn(text)) if (!out.some((o) => o.driver === v.driver)) out.push(v);
   // Former des agents compte des personnes à former, déjà portées par l'exigence d'accompagnement.
   return /\bform(er|era|eront|ation)\b/.test(norm) ? out.filter((o) => o.driver !== 'utilisateurs') : out;
 }
 
 /* ---------- Durée du contrat ---------- */
+/** « L'établissement emploie 380 agents » donne la taille du client, pas le nombre de personnes qui se serviront de la solution. */
+const HEADCOUNT = /\b(?:emploie(?:nt)?|employant|effectifs?|c'est|compte(?:nt)?|regroupe(?:nt)?|rassemble(?:nt)?|reuni(?:t|ssent))\b[^.;]{0,70}?\d[\d ]* (?:salaries|employes|collaborateurs|agents|personnes)\b/, SERVES = /\b(?:utilis\w+|acced\w+|connect\w+|form\w+|equip\w+|solution|application|logiciel|portail|poste de travail|postes de travail)\b/;
+const STAFF: [RegExp, string, string] = [/^$/, 'autre:effectif', 'Effectif du client'];
+const slug = (s: string) => `autre:${normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+/** Colonne qui porte une quantité, et premier mot d'une ligne qui la nomme. */
+const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs? actuelles?|unites?)\b/, UNIT_CELL = new RegExp(String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?))?$`), UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
+/** Ce qui se compte par an ou par jour sans mesurer une activité : réunions, jours de présence, euros. */
+const NOT_ACTIVITY = /^(?:fois|jours?|heures?|h|minutes?|mn|min|mois|semaines?|ans?|annees?|euros?|eur|k|m|points?|pages?|personnes?|comites?|reunions?|ateliers?|sessions?|seances?|visites?|audits?|tests?|exercices?|revues?|pour cent|incidents?|demandes?|tickets?|conges?|astreintes?|venues?|passages?|to|go|sur|a|au|et|ou)\b/;
+/** Quantités que le chiffrage n'emploie pas, relevées telles que le dossier les écrit : lignes de volumétrie, activité par an ou par jour, capacité de stockage. */
+export function measuresIn(text: string): Volume[] {
+  const out: Volume[] = [], add = (label: string, value: number, unit?: string) => { const l = capitalize(label.replace(/\s+/g, ' ').trim()), driver = slug(l); if (value > 0 && l.length > 2 && l.length < 70 && !out.some((o) => o.driver === driver)) out.push({ driver, label: l, value, ...(unit ? { unit } : {}) }); };
+  if (text.includes(' | ')) {
+    const cells = text.split(' | ').map((c) => { const k = c.indexOf(' : '); return k > 0 && k < 45 ? { head: normalize(c.slice(0, k)), value: c.slice(k + 3).trim() } : { head: '', value: c.trim() }; }), hit = cells.slice(1).find((c) => QUANTITY.test(c.head) && UNIT_CELL.test(normalize(c.value)));
+    const name = cells[0]!.value, m = hit && normalize(hit.value).match(UNIT_CELL)!; if (!m || /\d{3}/.test(name) || !/\p{L}{3}/u.test(name)) return out;
+    const what = normalize(name).replace(/^(?:nombre|nb|volume)\.? (?:total |moyen |mensuel )?(?:de |d'|des )?/, ''), pace = m[2]?.match(/(an|mois|semaine)$/)?.[1], flow = pace && what.match(/^(incidents?|demandes?(?: de service)?|tickets?)(?: ouverts?| crees?| traites?)?$/)?.[1];
+    if (flow) { const known = VOLUME_NOUNS.find(([, d]) => d === (flow.startsWith('incident') ? 'incidents_mois' : 'demandes_mois'))!; return [{ driver: known[1], label: known[2], value: Math.round((toNumber(m[1]!) * (pace === 'an' ? 1 / 12 : pace === 'semaine' ? 52 / 12 : 1)) * 10) / 10 }]; }
+    // « Documents numérisés : 1,2 To » : l'unité change ce qui est mesuré, le nom reste celui du dossier.
+    if (nounAt(what) && !m[2]) return out;
+    add(name.replace(/^(?:nombre|volume)\s(?:total\s|moyen\s)?(?:de\s|d['’]|des\s)/i, ''), toNumber(m[1]!), m[2] ? (UNITS[m[2]] ?? m[2].replace(/^\/ ?/, 'par ')) : undefined); return out;
+  }
+  const flat = text.replace(/[\u00a0\u202f]/g, ' ');
+  for (const m of flat.matchAll(new RegExp(String.raw`(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s+(?:(millions?|milliers?) d(?:e |['’]))?((?:\p{L}[\p{L}’'-]*)(?:\s(?:de |d['’]|du |des )?\p{L}[\p{L}’'-]*){0,2}?)\s(?:par|chaque)\s(an|année|mois|jour|semaine|heure)\b`, 'giu'))) { const what = normalize(m[3]!); if (NOT_ACTIVITY.test(what)) continue; add(m[3]!, toNumber(m[1]!) * SCALE(m[2]?.toLowerCase()), `par ${m[4] === 'année' ? 'an' : m[4]}`); }
+  for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?(To|Po)\b(?:\s(?:de |d['’])(données|stockage|documents|fichiers|archives|sauvegardes?))?/g)) add(m[3] && !/^stockage$/i.test(m[3]) ? `Volume de ${m[3]}` : 'Stockage', toNumber(m[1]!), m[2]);
+  for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+)\s(traitements?|jobs?|batchs?)\s(?:de nuit|nocturnes?|planifiés?|ordonnancés?|batch|quotidiens?)/gi)) add('Traitements planifiés', toNumber(m[1]!));
+  return out;
+}
 export interface Length { months: number; /** Mois de reconduction possibles, en plus de la durée ferme. */ renewal: number }
 const TERM = String.raw`${COUNT}${AGAIN}\s*(ans?|annees?|mois)\b`, inMonths = (n: string, u: string) => Math.round(toNumber(n) * (u.startsWith('mois') ? 1 : 12));
 const CONTRACT = /\b(?:marche|contrat|accord-cadre|convention(?! collective)|engagement (?:contractuel|ferme|initial|minimal|minimum|de (?=\d|un|deux|trois|quatre|cinq))|conclu\w*|duree|periode (?:ferme|initiale|contractuelle)|retenue? pour|confiee?s? au (?:titulaire|prestataire))\b/, OTHER = /\b(?:garantie|experience|anciennete|conserv\w*|archiv\w*|preavis|delai|depuis|transition|prise en charge|reversibilite|pilote|phase|historique|retention|moins de|validite|derniere?s?|bout de|existe|expirer?a?|termine\w*|prend fin|prendra fin|echeance|actuel|dans)\b(?![^.;]*\b(?:marche|contrat|accord-cadre|mission) (?:(?:est |sera )?(?:conclu|passe|attribue|signe)|court|porte|dure))[^.;]{0,45}$/;
@@ -152,7 +186,9 @@ const OF_CONTRACT = 'marche|contrat|accord|convention|engagement|mission|prestat
 const CURRENT = /(?:\b(?:marche|contrat|convention|accord-cadre|infogerance)s? (?:actuel\w*|en cours|precedent\w*|sortant\w*|existant\w*|en vigueur|en place|anterieur\w*)|\ba (?:deja )?ete (?:conclu|signe|passe|attribue|notifie)\w*|\bavait ete\b)(?![^.;]*\b(?:nouveau|nouvelle|present|presente|futur|prochain|marche|contrat|accord-cadre)\b)[^.;]*$/;
 /** « Les baux des agences ont une durée de 9 ans » : la durée est celle de son sujet, pas du marché. */
 const OWNED_TERM = /^(?!.*\b(?:marche|contrat|accord-cadre|convention|mission|prestations?|titulaire|prestataire|infogerance|service|consultation|engagement)\b).*\b(?:a|ont|ayant|avec|d') ?une duree\b/;
-const alien = (before: string): boolean => CURRENT.test(before) || OWNED_TERM.test(before) || FOREIGN.test(before.slice(before.lastIndexOf('duree') < 0 ? before.length : before.lastIndexOf('duree') + 5));
+/** « À la fin du contrat, le prestataire accompagne la reprise pendant quatre mois » : la durée est celle de la sortie. */
+const CLOSING = /\b(?:fin|terme|issue|echeance|expiration|cessation|sortie) (?:du |de la |de l'|de ce |de cette |d'un )\s?(?:present |presente )?(?:marche|contrat|mission|accord-cadre|convention|periode|prestation)\b(?![^.;]*\b(?:duree|conclu\w*|nouveau|nouvelle|futur)\b)[^.;]*$/;
+const alien = (before: string): boolean => CURRENT.test(before) || CLOSING.test(before) || OWNED_TERM.test(before) || FOREIGN.test(before.slice(before.lastIndexOf('duree') < 0 ? before.length : before.lastIndexOf('duree') + 5));
 /** « Conclu pour 4 ans fermes », « trois ans, reconductible une fois un an », « du 3 mai 2027 au 30 avril 2031 ». */
 export function contractLength(text: string): Length | null {
   // « 3 + 1 ans », « 2 ans + 1 an + 1 an » : la première période est ferme, les suivantes sont des reconductions.
@@ -161,7 +197,7 @@ export function contractLength(text: string): Length | null {
     const unit = /mois/.test(parts[0]) && !/\ban/.test(parts[0]) ? 1 : 12, more = [...parts[3]!.matchAll(/\+ ?(\d+)/g)].reduce((n, m) => n + +m[1]! * unit, 0), firm = +parts[1]! * unit;
     if (firm > 0 && firm <= 240) return { months: firm, renewal: more };
   }
-  const norm = normalize(text), again = norm.search(/\b(?:reconduc\w*|renouvel\w*|prorog\w*|prolong\w*|suivie? (?:de|d'une?) (?:\S+ )?(?:options?|periodes?|tranches?))/), firm = again < 0 ? norm : norm.slice(0, again);
+  const norm = normalize(text), again = norm.search(/\b(?:recondu[ci]\w*|renouvel\w*|prorog\w*|prolong\w*|suivi(?:e|s|es)? (?:de|d'une?) (?:\S+ )?(?:options?|periodes?|tranches?|annees? optionnelles?))/), firm = again < 0 ? norm : norm.slice(0, again);
   if (!CONTRACT.test(norm) && !/prestations? se deroul|\bmission\b/.test(norm)) return null;
   const terms = [...firm.matchAll(new RegExp(TERM, 'g'))].filter((m) => !OTHER.test(firm.slice(0, m.index)) && !alien(firm.slice(0, m.index)) && CONTRACT.test(firm.slice(Math.max(0, m.index - 130), m.index))), best = terms.find((m) => /^\s*fermes?\b/.test(firm.slice(m.index + m[0].length))) ?? terms[0];
   let months = best ? inMonths(best[1]!, best[2]!) : 0, renewal = 0;
