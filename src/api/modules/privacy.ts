@@ -20,7 +20,7 @@ export const retentionOf = async (db: Db): Promise<Retention> => ({ ...DEFAULT_R
 export async function sweep(host: Host, force = false): Promise<Record<string, number> | null> {
   const { db } = host, r = await retentionOf(db), last = (await db.one<any>(`select value from settings where key = 'menage'`))?.value?.le;
   if (!force && last === today()) return null;
-  const out: Record<string, number> = {};
+  const out: Record<string, number> = {}, freed: string[] = [];
   await db.tx(async (t) => {
     const run = async (what: string, sql: string, days: number) => { out[what] = (await t.q(`${sql} returning 1`, [days])).length; };
     await run('avis', `delete from notifications where created_at < now() - make_interval(days => $1::int)`, r.avisJours);
@@ -31,8 +31,12 @@ export async function sweep(host: Host, force = false): Promise<Record<string, n
     await run('envois', `delete from deliveries where created_at < now() - make_interval(days => $1::int)`, r.tracesJours);
     await run('travaux', `delete from jobs where status in ('termine', 'echec') and created_at < now() - make_interval(days => $1::int)`, r.tracesJours);
     // Un import garde son bilan ; le contenu du fichier, lui, n'a plus d'usage.
-    await run('imports', `update imports set rows = '[]', attachments = '[]' where jsonb_array_length(rows) > 0 and created_at < now() - make_interval(days => $1::int)`, r.tracesJours);
+    const old = await t.q<any>(`select id, blob_key, attachments from imports where (blob_key is not null or jsonb_array_length(rows) > 0) and created_at < now() - make_interval(days => $1::int)`, [r.tracesJours]); out.imports = old.length;
+    if (old.length) { freed.push(...old.flatMap((x) => [x.blobKey, ...(x.attachments as any[]).map((a) => a.key)]).filter(Boolean)); await t.q(`update imports set rows = '[]', attachments = '[]', blob_key = null where id = any($1::text[])`, [old.map((x) => x.id)]); }
+    // Une réception triée a donné une affaire, ou un refus : passé le délai, sa copie des pièces n'a plus d'usage. Celles qui attendent restent.
+    const sorted = await t.q<any>(`delete from intake where status <> 'a_traiter' and coalesce(decided_at, received_at) < now() - make_interval(days => $1::int) returning files`, [r.tracesJours]); out.receptions = sorted.length; freed.push(...sorted.flatMap((x) => (x.files as any[]).map((f) => f.key as string)));
     await t.q(`insert into settings (key, value) values ('menage', $1::jsonb) on conflict (tenant_id, key) do update set value = excluded.value, updated_at = now()`, [JSON.stringify({ le: today(), efface: out })]);
+    await dropFiles(host, t, freed);
   });
   return out;
 }
@@ -84,7 +88,9 @@ export const privacyRoutes: Route[] = [
     if (c.body.confirmation.trim().toUpperCase() !== 'SUPPRIMER') throw invalid('Écrivez SUPPRIMER pour confirmer : cette opération ne s’annule pas.');
     const r = await retentionOf(c.db), rows = await c.db.q<any>(`select a.id, a.reference, a.name from affairs a where ${CLOSED} and a.id = any($2::text[])`, [r.affairesMois, c.body.ids]);
     if (rows.length !== new Set(c.body.ids).size) throw conflict('Une des affaires n’est pas close depuis assez longtemps, ou n’existe plus. Rien n’a été supprimé.');
-    const ids = rows.map((x) => x.id), keys = (await c.db.q<{ key: string }>(`select v.blob_key as key from document_versions v join documents d on d.id = v.document_id where d.affair_id = any($1::text[])`, [ids])).map((x) => x.key);
+    const ids = rows.map((x) => x.id), keys = (await c.db.q<{ key: string }>(`select v.blob_key as key from document_versions v join documents d on d.id = v.document_id where d.affair_id = any($1::text[]) union all select blob_key from imports where affair_id = any($1::text[]) and blob_key is not null union all select a->>'key' from imports, jsonb_array_elements(attachments) a where affair_id = any($1::text[]) union all select f->>'key' from intake, jsonb_array_elements(files) f where affair_id = any($1::text[])`, [ids])).map((x) => x.key);
+    // La consultation reçue et les avis portent le contenu ou le nom de l'affaire : ils partent avec elle.
+    const came = (await c.db.q<any>(`delete from intake where affair_id = any($1::text[]) returning id`, [ids])).map((x) => x.id as string); await c.db.q(`delete from notifications where affair_id = any($1::text[]) or link = any(select '/receptions?reception=' || x from unnest($2::text[]) x)`, [ids, came]); await c.db.q(`delete from outbox o where exists (select 1 from unnest($1::text[]) x where o.link like '%/affaires/' || x || '%')`, [ids]);
     await c.db.q(`delete from search_index where affair_id = any($1::text[])`, [ids]);
     await c.db.q(`delete from affairs where id = any($1::text[])`, [ids]);
     await dropFiles(c.host, c.db, keys);

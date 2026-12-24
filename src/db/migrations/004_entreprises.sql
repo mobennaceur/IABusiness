@@ -529,6 +529,10 @@ begin
   return null;
 end $$;
 create trigger licences_suivre after insert or delete or update of active, licensed on users for each row execute function licences_suivre();
+-- Un compte anonymisé l'est aussi dans le relevé des licences, que l'entreprise ne peut pas modifier elle-même.
+create function licences_anonymiser() returns trigger language plpgsql security definer set search_path = public as $$
+begin update seat_events set user_label = new.first_name || ' ' || new.last_name where tenant_id = new.tenant_id and user_id = new.id; return null; end $$;
+create trigger licences_anonymiser after update of anonymised_at on users for each row when (new.anonymised_at is not null and old.anonymised_at is null) execute function licences_anonymiser();
 -- Après une reprise de sauvegarde, le nombre de licences a pu changer d'un coup : même plafond et même prorata que des comptes ouverts à la main.
 create function licences_recompter(avant int) returns int language plpgsql security definer set search_path = public as $$
 declare entreprise text := current_setting('app.tenant', true); abo record; places int; plafond int; plus int := 0; jour date := (now() at time zone 'Europe/Paris')::date; jours int := 0; duree int := 0; prix int;

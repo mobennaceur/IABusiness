@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Client } from '../../src/api/client.ts';
 import type { Mail } from '../../src/api/kernel/core.ts';
 import { newId } from '../../src/api/kernel/crypto.ts';
+import { receive } from '../../src/api/modules/connectors/intake.ts';
 import { sweep } from '../../src/api/modules/privacy.ts';
 import { sendReminders } from '../../src/api/reminders.ts';
 import { addDays, today } from '../../src/shared/dates.ts';
@@ -44,6 +45,31 @@ describe('conservation', () => {
     const affairs = (await b.db.one<any>(`select count(*)::int as n from affairs`))!.n; await b.db.q(`delete from settings where key = 'menage'`);
     const r = (await sweep(b.host))!; expect(r).toMatchObject({ courriels: 1, sessions: 1 }); expect(r.avis).toBeGreaterThan(0); expect(await sweep(b.host)).toBeNull();
     expect((await b.db.one<any>(`select count(*)::int as n from affairs`))!.n).toBe(affairs); expect(await b.db.one(`select 1 from notifications where id = 'ntf_vieux'`)).toBeFalsy();
+  });
+  /** Tables où un texte apparaît encore, fichiers compris. Le journal, lui, ne se réécrit pas. */
+  const traces = async (needle: string) => { const out: string[] = []; for (const { t } of await b.root.q<any>(`select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'audit_log' order by 1`)) if ((await b.root.one<any>(t === 'blobs' ? `select count(*)::int as n from blobs where position(convert_to($1, 'UTF8') in bytes) > 0` : `select count(*)::int as n from ${t} x where (to_jsonb(x) - 'tsv' - 'search_text')::text like '%' || $1 || '%'`, [needle]))!.n) out.push(t); return out; };
+  const image = (mark: string) => { const d = new FormData(); d.append('fichier', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new TextEncoder().encode(mark)])], 'photo.png')); return d; };
+  it('ne laisse nulle part le nom ni les photos d’une personne anonymisée', async () => {
+    const roleIds = [(await admin.get<any[]>('/admin/roles')).find((r) => r.key === 'contributeur').id], made = await admin.post<any>('/admin/utilisateurs', { email: 'z.quarrington@orvelane.exemple', firstName: 'Zélie', lastName: 'Quarrington', jobTitle: 'Consultante', roleIds }); await b.db.q(`update users set must_change_password = false where id = $1`, [made.id]); b.people.push({ id: made.id, firstName: 'Zélie', lastName: 'Quarrington' } as any);
+    const she = await b.as('Quarrington'); await she.upload('/moi/photo', image('PORTRAIT-UN')); await she.upload('/moi/photo', image('PORTRAIT-DEUX')); expect(await traces('PORTRAIT-UN')).toEqual([]); await she.del('/moi/photo'); expect(await traces('PORTRAIT')).toEqual([]);
+    expect(await traces('Quarrington')).toContain('seat_events'); await admin.patch(`/admin/utilisateurs/${made.id}`, { active: false }); await admin.post(`/admin/utilisateurs/${made.id}/anonymisation`, { confirmation: 'quarrington' }); expect(await traces('Quarrington')).toEqual([]);
+    expect((await admin.get<any>('/abonnement')).events.find((e: any) => e.reason === 'Compte désactivé').userLabel).toMatch(/^Ancien collaborateur/);
+  });
+  it('supprime avec une affaire la consultation reçue, ses avis et le fichier d’import', async () => {
+    const boss = await b.as('Marchetti'), bytes = new TextEncoder().encode('Contenu confidentiel du dossier ZORGLUB. Le titulaire assure la maintenance applicative.'), rec = await receive(b.host, { connectionId: null, source: 'courriel', externalId: 'zorglub', title: 'Consultation ZORGLUB', clientName: 'Mairie de ZORGLUB', sender: 'agent@zorglub.exemple', summary: 'Texte ZORGLUB', files: [{ name: 'cahier.txt', type: 'text/plain', bytes }] });
+    const cl = (await b.db.one<any>(`select id from clients limit 1`))!, a = await boss.post<any>('/affaires', { name: 'Maintenance ZORGLUB', clientId: cl.id, consultationType: 'RFP', serviceType: 'forfait', receptionId: rec.id }); await b.idle();
+    const csv = new FormData(); csv.append('nature', 'plan'); csv.append('affaire', a.id); csv.append('fichier', new File(['Intitulé;Description;Priorité\nRédiger la réponse ZORGLUB;Texte de la tâche ZORGLUB;P2\n'], 'plan.csv')); await boss.upload('/imports', csv); expect(await traces('ZORGLUB')).toEqual(expect.arrayContaining(['affairs', 'blobs', 'imports', 'intake', 'notifications']));
+    await b.db.q(`update affairs set closed_at = now() - interval '70 months' where id = $1`, [a.id]); await admin.post('/admin/confidentialite/affaires', { ids: [a.id], confirmation: 'SUPPRIMER' }); await b.idle(); expect(await traces('ZORGLUB')).toEqual([]);
+  });
+  it('efface au bout du délai les fichiers importés et les réceptions triées, jamais celles qui attendent', async () => {
+    const send = async (kind: string, name: string) => receive(b.host, { connectionId: null, source: 'courriel', externalId: name, title: name, files: [{ name: 'piece.txt', type: 'text/plain', bytes: new TextEncoder().encode(`${kind} ${name}`) }] }), boss = await b.as('Marchetti'), done = await send('PIECE', 'TRIEE-XQ'); await send('PIECE', 'ATTEND-XQ'); await boss.post(`/receptions/${done.id}/ecarter`, { note: 'hors sujet' });
+    const f = new FormData(); f.append('nature', 'consultants'); f.append('fichier', new File(['Prénom;Nom;Intitulé;Séniorité\nWaldemar;Xylander;Ingénieur;confirme\n'], 'vivier.csv')); await lead.upload('/imports', f);
+    await b.db.q(`update imports set created_at = now() - interval '800 days'`); await b.db.q(`update intake set received_at = now() - interval '800 days', decided_at = case when decided_at is null then null else now() - interval '800 days' end where title like '%-XQ'`); await b.db.q(`update notifications set created_at = now() - interval '800 days' where title like '%-XQ'`); await sweep(b.host, true);
+    expect(await traces('Xylander')).toEqual([]); expect(await traces('TRIEE-XQ')).toEqual([]); expect(await traces('ATTEND-XQ')).toEqual(expect.arrayContaining(['blobs', 'intake']));
+  });
+  it('refuse de retirer un profil dont dépendent tarifs, abaques ou services, et suit un changement de clé', async () => {
+    const boss = await b.as('Vasseur').then(async (c) => ((await c.get<any>('/moi')).permissions.includes('admin.referentiels') ? c : admin)), p = (await b.db.one<any>(`select p.id, p.key from profiles p where exists (select 1 from effort_references e where e.profile_key = p.key) and not exists (select 1 from estimate_lines l where l.profile_id = p.id) limit 1`)) ?? (await b.db.one<any>(`select id, key from profiles where key in (select profile_key from effort_references) limit 1`))!;
+    expect((await refusal(boss.del(`/admin/referentiels/profils/${p.id}`))).message).toContain('utilisée ailleurs'); await boss.patch(`/admin/referentiels/profils/${p.id}`, { key: `${p.key}_bis` }); expect((await b.db.one<any>(`select count(*)::int as n from effort_references where profile_key = $1`, [`${p.key}_bis`]))!.n).toBeGreaterThan(0); expect(await b.db.one(`select 1 from effort_references e where not exists (select 1 from profiles p where p.key = e.profile_key)`)).toBeFalsy(); await boss.patch(`/admin/referentiels/profils/${p.id}`, { key: p.key });
   });
   it('propose les affaires closes depuis longtemps et ne supprime que sur confirmation', async () => {
     const [a] = await b.db.q<any>(`select id, reference from affairs where closed_at is not null order by closed_at limit 1`); await b.db.q(`update affairs set closed_at = now() - interval '70 months' where id = $1`, [a.id]);

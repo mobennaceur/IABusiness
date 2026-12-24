@@ -4,7 +4,7 @@ create table imports (
   kind text not null,
   affair_id text references affairs(id) on delete cascade,
   file_name text not null,
-  blob_key text not null,
+  blob_key text, -- vidé une fois la durée de conservation passée
   sheet text,
   headers jsonb not null default '[]',
   mapping jsonb not null default '{}', -- colonne attendue -> rang dans le fichier

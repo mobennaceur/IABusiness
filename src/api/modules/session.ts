@@ -172,9 +172,10 @@ export const sessionRoutes: Route[] = [
     const bytes = new Uint8Array(await f.arrayBuffer());
     if (bytes.length > 2 * 1024 * 1024) throw invalid('Image trop lourde : 2 Mo au plus.');
     if (!imageType(bytes)) throw invalid('Format non reconnu : PNG, JPEG ou WebP attendu.');
-    await c.db.update('users', c.user.id, { photoKey: await keepFile(c.host, c.db, bytes) });
+    const old = (await c.db.one<any>(`select photo_key from users where id = $1`, [c.user.id]))!.photoKey as string | null;
+    await c.db.update('users', c.user.id, { photoKey: await keepFile(c.host, c.db, bytes) }); if (old) await c.host.blobs.remove(c.db, [old]);
   } }),
-  route({ method: 'DELETE', path: '/moi/photo', tag: 'Session', summary: 'Retirer sa photo', access: 'connecte', async handler(c) { await c.db.update('users', c.user.id, { photoKey: null }); } }),
+  route({ method: 'DELETE', path: '/moi/photo', tag: 'Session', summary: 'Retirer sa photo', access: 'connecte', async handler(c) { const old = (await c.db.one<any>(`select photo_key from users where id = $1`, [c.user.id]))!.photoKey as string | null; await c.db.update('users', c.user.id, { photoKey: null }); if (old) await c.host.blobs.remove(c.db, [old]); } }),
   route({ method: 'GET', path: '/personnes/:id/photo', tag: 'Session', summary: 'Photo d’une personne de l’entreprise', access: 'connecte', async handler(c) { const u = await c.db.one<any>(`select photo_key from users where id = $1`, [c.params.id]); if (!u?.photoKey) throw notFound('Photo'); const b = await c.host.blobs.get(c.db, u.photoKey); return file(b, 'photo', imageType(b) ?? 'application/octet-stream', true); } }),
   route({
     method: 'PUT', path: '/moi/mot-de-passe', tag: 'Session', summary: 'Changer son mot de passe', access: 'connecte', always: true, body: z.object({ current: z.string().max(400), next: z.string().max(400) }),
