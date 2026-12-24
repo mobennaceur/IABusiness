@@ -44,6 +44,7 @@ describe('configuration', () => {
   });
 });
 
+it('propose à l’éditeur de workflow les connexions qu’une étape peut appeler', async () => { const { id } = await admin.post<any>('/connecteurs', { kind: 'webhook', settings: { adresse: 'https://exemple.fr/crochet' } }); expect((await admin.get<any[]>('/workflows/cibles')).map((x) => [x.id, x.kind])).toContainEqual([id, 'webhook']); expect((await refusal(lead.get('/workflows/cibles'))).status).toBe(403); await admin.del(`/connecteurs/${id}`); });
 describe('Microsoft 365', () => {
   let id: string; const folders = new Map<string, string>(), files = new Map<string, any[]>(), events = new Map<string, any>(); let n = 0;
   const drive = 'https://graph.microsoft.com/v1.0/drives/d1';

@@ -96,12 +96,12 @@ export type StepAction =
   | { kind: 'tache'; title: string; description?: string; assignee: Assignee | null; activityId?: string | null; priority: Priority; dueDays: number; deliverable?: string }
   | { kind: 'agent'; agent: string; instruction?: string }
   | { kind: 'notification'; to: Assignee[]; title: string; body?: string; email?: boolean }
-  | { kind: 'webhook'; event: string };
+  | { kind: 'webhook'; event: string; /** Connexion visée ; absente : tous les webhooks sortants. */ connectionId?: string | null };
 export const ACTION_KINDS: Record<StepAction['kind'], { label: string; help: string }> = {
   tache: { label: 'Créer une tâche', help: 'Une tâche s’ajoute au plan de l’affaire, affectée et datée.' },
   agent: { label: 'Faire intervenir un agent', help: 'L’agent travaille sur le dossier. Ses propositions attendent une décision humaine.' },
   notification: { label: 'Prévenir', help: 'Une notification part dans l’application, et par courriel si vous le demandez.' },
-  webhook: { label: 'Appeler un système externe', help: 'Un appel signé part vers les adresses déclarées dans les connecteurs.' },
+  webhook: { label: 'Appeler un système externe', help: 'Un message part vers un webhook, un canal Teams ou Slack déclaré dans les connecteurs.' },
 };
 export interface ApprovalRule { label: string; by: Assignee }
 

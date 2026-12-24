@@ -112,10 +112,10 @@ export async function deliver(host: Host, id: string, last: boolean): Promise<vo
     throw e;
   }
 }
-/** Étape de workflow : l'événement nommé part vers tous les webhooks sortants. */
+/** Étape de workflow : l'événement nommé part vers la connexion choisie, à défaut vers tous les webhooks sortants. */
 runners.webhook = async ({ host, db, affair, step, actor }, x) => {
-  const to = await db.q<Row>(`select * from connections where kind = 'webhook' and status = 'operationnelle'`);
-  if (!to.length) throw new Error('aucun webhook sortant opérationnel');
+  const to = await db.q<Row>(`select * from connections where status = 'operationnelle' and case when $1::text is null then kind = 'webhook' else id = $1 and kind in ('webhook', 'teams', 'slack') end`, [x.connectionId ?? null]);
+  if (!to.length) throw new Error(x.connectionId ? 'la connexion choisie n’est pas opérationnelle' : 'aucun webhook sortant opérationnel');
   const { payload, restricted } = await payloadOf(host, db, { event: x.event, at: new Date().toISOString(), summary: `Étape « ${step.label} »`, actor: 'label' in actor ? actor.label : `${actor.firstName} ${actor.lastName}`, objectType: 'affaire', objectId: affair.id, affairId: affair.id }), open = to.filter((c) => !restricted || c.settings.restreintes === 'oui');
   for (const c of open) await post(db, c.id, payload);
   if (!open.length) throw new Error('affaire restreinte : aucune connexion n’est autorisée à la transmettre');

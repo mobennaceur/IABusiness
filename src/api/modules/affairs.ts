@@ -1,23 +1,23 @@
 import { z } from 'zod';
 import { AFFAIR_STATES, OUTCOMES } from '@shared/domain.ts';
-import { flowOf, PHASE_ORDER, stepOf, weakened } from '@shared/workflow.ts';
+import { flowOf, PHASE_ORDER, stepOf, weakened, type WorkflowStep } from '@shared/workflow.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { canInAffair, firmTask, rightsOn, visibleSql } from '../kernel/access.ts';
+import { canInAffair, firmTask, rightsOn, visibleSql, type AffairRow } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
-import { journal, type Actor } from '../kernel/journal.ts';
+import { journal, SYSTEM, type Actor } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { closedFindings, fieldNames, healthOf, loadPlan, pendingApprovals, peopleNames, PERSON, thresholds } from './common.ts';
-import { startApproval, effects } from './approvals.ts';
+import { startApproval, effects, type Asking } from './approvals.ts';
 import { completeGate, reopenGate } from './lifecycle.ts';
-import { autoAdvance, enterStep, factsOf, gatesFor, graphOf, phaseStep, pickWorkflow, routeOf, runActions, shortFlow, stepKey, trace } from './workflow-engine.ts';
+import { autoAdvance, enterStep, factsOf, gatesFor, graphOf, phaseStep, pickWorkflow, routeOf, onReady, runActions, shortFlow, stepKey, trace, watched } from './workflow-engine.ts';
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/, 'date attendue au format AAAA-MM-JJ'), instant = z.string().datetime({ offset: true, message: 'date et heure attendues' });
 export const affairInput = z.object({
@@ -40,7 +40,7 @@ export async function openAffair(host: Host, db: Db, actor: Actor, b: AffairInpu
   checkDates(b); await checkRefs(db, b);
   const id = newId('aff'), reference = await nextReference(db), divisionId = b.divisionId ?? (await db.one<any>(`select division_id from users where id = $1`, [b.ownerId]))?.divisionId ?? null;
   const { versionId, graph } = await pickWorkflow(db, { ...b, divisionId }, workflowId), first = stepOf(graph, graph.start)!;
-  await db.insert('affairs', { ...b, id, reference, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: actor.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: first.auto });
+  await db.insert('affairs', { ...b, id, reference, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: actor.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: watched(first) });
   await db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: actor.id }); await meter(db, 'affaires');
   await journal(db, actor, { action: 'creer', objectType: 'affaire', objectId: id, affairId: id, summary: `Affaire ${reference} créée : ${b.name}` }, requestId);
   await notify(db, [b.ownerId], { kind: 'affaire', title: `Affaire ${reference} confiée`, body: b.name, link: `/affaires/${id}`, affairId: id }, actor.id ?? undefined);
@@ -98,6 +98,17 @@ async function checkRefs(db: Db, b: { clientId?: string; ownerId?: string; divis
   if (b.ownerId && !(await db.one(`select 1 from users where id = $1 and active`, [b.ownerId]))) throw invalid('Commercial inconnu ou inactif.');
   if (b.divisionId && !(await db.one(`select 1 from divisions where id = $1 and active`, [b.divisionId]))) throw invalid('Division inconnue.');
 }
+
+/** Demande l'accord prévu par une étape à ses valideurs. */
+async function askStep(c: Asking, a: AffairRow, step: WorkflowStep, note?: string, by?: Actor): Promise<string> {
+  const activityIds = (await c.db.q<any>(`select distinct activity_id as id from tasks where affair_id = $1 and activity_id is not null and status <> 'annulee'`, [a.id])).map((x) => x.id as string);
+  return startApproval(c, { type: 'etape', objectId: step.key, summary: note || `Étape « ${step.label} »`, context: { serviceType: a.serviceType, divisionId: a.divisionId, activityIds, ownerId: a.ownerId, regles: step.approvals, etape: step.label } }, by);
+}
+// Partie d'elle-même, la demande est faite au nom de qui porte l'affaire : il ne peut pas l'approuver, et peut la retirer.
+onReady.ask = async ({ db, affair, step, requestId }) => {
+  const a = affair as AffairRow, user = (await db.one<any>(`select id, first_name, last_name from users where id = $1`, [a.ownerId]))!; await askStep({ db, affair: a, user, requestId }, a, step, undefined, SYSTEM);
+  await notify(db, [a.ownerId], { kind: 'validation', title: `Validation demandée pour « ${step.label} » sur ${a.reference}`, body: 'Les conditions de l’étape sont remplies.', link: `/affaires/${a.id}/synthese`, affairId: a.id });
+};
 
 export const affairRoutes: Route[] = [
   route({
@@ -210,8 +221,7 @@ export const affairRoutes: Route[] = [
       const a = c.affair, { step } = await routeOf(c.db, a);
       if (!step.approvals.length) throw conflict('Cette étape ne demande pas de validation.');
       if (await c.db.one(`select 1 from approvals where object_type = 'etape' and affair_id = $1 and object_id = $2 and status = 'en_cours'`, [a.id, step.key])) throw conflict('Une demande est déjà en attente de décision.');
-      const activityIds = (await c.db.q<any>(`select distinct activity_id as id from tasks where affair_id = $1 and activity_id is not null and status <> 'annulee'`, [a.id])).map((x) => x.id as string);
-      return { id: await startApproval(c, { type: 'etape', objectId: step.key, summary: c.body.note || `Étape « ${step.label} »`, context: { serviceType: a.serviceType, divisionId: a.divisionId, activityIds, ownerId: a.ownerId, regles: step.approvals, etape: step.label } }) };
+      return { id: await askStep(c, a, step, c.body.note) };
     },
   }),
   route({

@@ -9,7 +9,7 @@ import { rightsOn } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
-import { journal } from '../kernel/journal.ts';
+import { journal, type Actor } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { redact, seesOf } from '../kernel/redact.ts';
 import { route, type Ctx, type Host, type Route } from '../kernel/route.ts';
@@ -85,14 +85,15 @@ export async function planSteps(db: Db, policy: any, x: ApprovalContext, request
 }
 /** Circuit propre à une étape de workflow : ses valideurs viennent du graphe, dans l'ordre où il les donne. */
 export const stepPolicy = (label: string, rules: ApprovalRule[]) => ({ id: null, name: `Étape « ${label} »`, objectType: 'etape', conditions: {}, steps: rules.map((r) => ({ label: r.label, resolver: r.by as Resolver })) });
-export async function startApproval(c: Ctx<any, any>, o: { type: ApprovalObject; objectId: string; context: ApprovalContext & { regles?: ApprovalRule[]; etape?: string }; summary: string }): Promise<string> {
+export interface Asking { db: Db; affair: { id: string; reference: string }; /** Le demandeur : il ne pourra pas décider. */ user: { id: string; firstName: string; lastName: string }; requestId?: string }
+export async function startApproval(c: Asking, o: { type: ApprovalObject; objectId: string; context: ApprovalContext & { regles?: ApprovalRule[]; etape?: string }; summary: string }, by: Actor = c.user): Promise<string> {
   const { db } = c, policy = o.context.regles ? stepPolicy(o.context.etape ?? '', o.context.regles) : await pickPolicy(db, o.type, o.context), steps = await planSteps(db, policy, o.context, c.user.id), id = newId('val'), first = Math.min(...steps.map((s) => s.position));
   await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = $1 and object_id = $2 and status = 'en_cours'`, [o.type, o.objectId]);
   await db.insert('approvals', { id, objectType: o.type, objectId: o.objectId, affairId: c.affair.id, policyId: policy.id, policyName: policy.name, context: { ...o.context, motifs: o.context.regles ? ['valideurs prévus par le workflow'] : reasons(policy.conditions, o.context), resume: o.summary }, startedBy: c.user.id });
   await db.insert('approval_steps', steps.map((s) => ({ id: newId('vst'), approvalId: id, ...s, status: s.position === first ? 'a_decider' : 'en_attente', openedAt: s.position === first ? new Date().toISOString() : null })));
   await followDocument(db, c.affair.id, o.type, 'a_valider');
   await notify(db, steps.filter((s) => s.position === first).flatMap((s) => s.approverIds), { kind: 'validation', title: `${APPROVAL_OBJECTS[o.type]} à valider sur ${c.affair.reference}`, body: o.summary, link: `/validations?demande=${id}`, affairId: c.affair.id }, c.user.id);
-  await journal(db, c.user, { action: 'soumettre', objectType: o.type, objectId: o.objectId, affairId: c.affair.id, summary: `${APPROVAL_OBJECTS[o.type]} soumis au circuit « ${policy.name} »`, details: { motifs: o.context.regles ? [] : reasons(policy.conditions, o.context), etapes: steps.map((s) => s.label) } }, c.requestId);
+  await journal(db, by, { action: 'soumettre', objectType: o.type, objectId: o.objectId, affairId: c.affair.id, summary: `${APPROVAL_OBJECTS[o.type]} soumis au circuit « ${policy.name} »`, details: { motifs: o.context.regles ? [] : reasons(policy.conditions, o.context), etapes: steps.map((s) => s.label) } }, c.requestId);
   return id;
 }
 

@@ -9,7 +9,7 @@ import { conflict, invalid, notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
 import { patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
-import { enterStep, factsOf, gatesFor, graphOf, phaseStep, routeOf, stepKey } from './workflow-engine.ts';
+import { enterStep, factsOf, gatesFor, graphOf, phaseStep, routeOf, stepKey, watched } from './workflow-engine.ts';
 
 type C = Ctx<any, any>;
 const access = { profil: 'admin.workflows' } as const, tag = 'Workflows', feature = 'workflows' as const;
@@ -19,7 +19,7 @@ const action = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tache'), title: z.string().trim().max(160), description: z.string().trim().max(2000).optional(), assignee: assignee.nullable(), activityId: z.string().nullish(), priority: priority.default('P3'), dueDays: z.number().int().min(0).max(120), deliverable: z.string().trim().max(160).optional() }),
   z.object({ kind: z.literal('agent'), agent: z.string().max(40), instruction: z.string().trim().max(1000).optional() }),
   z.object({ kind: z.literal('notification'), to: z.array(assignee).max(10), title: z.string().trim().max(160), body: z.string().trim().max(1000).optional(), email: z.boolean().optional() }),
-  z.object({ kind: z.literal('webhook'), event: z.string().trim().regex(/^[a-z0-9_.]{3,60}$/, 'nom d’événement : lettres minuscules, chiffres, points') }),
+  z.object({ kind: z.literal('webhook'), event: z.string().trim().regex(/^[a-z0-9_.]{3,60}$/, 'nom d’événement : lettres minuscules, chiffres, points'), connectionId: z.string().max(60).nullish().describe('Connexion visée ; absente : tous les webhooks sortants') }),
 ]);
 const actions = z.array(action).max(20), condition = z.object({ mode: z.enum(['toutes', 'une']), tests: z.array(z.object({ fact: z.enum(Object.keys(FACTS) as [FactKey]), op: z.enum(['parmi', 'hors', 'min', 'max', 'vrai', 'faux']), value: z.union([z.array(z.string().max(80)).max(40), z.number()]).optional() })).max(8) });
 export const graphSchema = z.object({
@@ -42,11 +42,11 @@ const load = async (c: C): Promise<any> => { const w = await c.db.one<any>(`${LI
 const log = (c: C, act: string, id: string, summary: string, details?: unknown, affairId?: string) => journal(c.db, c.user, { action: act, objectType: 'workflow', objectId: id, affairId, summary, details }, c.requestId);
 /** Les personnes, rôles, activités et divisions cités doivent exister dans l'entreprise. */
 async function checkNames(db: Db, g: WorkflowGraph): Promise<void> {
-  const who = new Set<string>(), acts = new Set<string>(), divs = new Set<string>();
-  for (const s of g.steps) { who.add(s.owner); for (const a of s.approvals) who.add(a.by); for (const x of [...s.onEnter, ...s.onLeave, ...s.onLate]) { if (x.kind === 'tache') { if (x.assignee) who.add(x.assignee); if (x.activityId) acts.add(x.activityId); } if (x.kind === 'notification') x.to.forEach((t) => who.add(t)); } }
+  const who = new Set<string>(), acts = new Set<string>(), divs = new Set<string>(), far = new Set<string>();
+  for (const s of g.steps) { who.add(s.owner); for (const a of s.approvals) who.add(a.by); for (const x of [...s.onEnter, ...s.onLeave, ...s.onLate]) { if (x.kind === 'tache') { if (x.assignee) who.add(x.assignee); if (x.activityId) acts.add(x.activityId); } if (x.kind === 'notification') x.to.forEach((t) => who.add(t)); if (x.kind === 'webhook' && x.connectionId) far.add(x.connectionId); } }
   for (const l of g.links) for (const t of l.when?.tests ?? []) if (Array.isArray(t.value) && (t.fact === 'activites' || t.fact === 'division')) for (const v of t.value) (t.fact === 'activites' ? acts : divs).add(v);
   const users = [...who].filter((x) => x.startsWith('user:')).map((x) => x.slice(5)), roles = [...who].filter((x) => x.startsWith('role:')).map((x) => x.slice(5)), miss = async (sql: string, ids: string[], what: string) => { if (!ids.length) return; const seen = (await db.q<any>(sql, [ids])).map((x) => x.id), gone = ids.filter((x) => !seen.includes(x)); if (gone.length) throw invalid(`${what} : ${plural(gone.length, 'élément cité n’existe plus', 'éléments cités n’existent plus')} dans votre entreprise.`); };
-  await miss(`select id from users where active and id = any($1::text[])`, users, 'Personnes'); await miss(`select key as id from roles where key = any($1::text[])`, roles, 'Rôles'); await miss(`select id from activities where id = any($1::text[])`, [...acts], 'Activités'); await miss(`select id from divisions where id = any($1::text[])`, [...divs], 'Divisions');
+  await miss(`select id from users where active and id = any($1::text[])`, users, 'Personnes'); await miss(`select key as id from roles where key = any($1::text[])`, roles, 'Rôles'); await miss(`select id from activities where id = any($1::text[])`, [...acts], 'Activités'); await miss(`select id from divisions where id = any($1::text[])`, [...divs], 'Divisions'); await miss(`select id from connections where kind in ('webhook', 'teams', 'slack') and id = any($1::text[])`, [...far], 'Connexions');
 }
 async function draftOf(c: C, workflowId: string): Promise<{ id: string; graph: WorkflowGraph; number: number }> {
   const d = await c.db.one<any>(`select id, graph, number from workflow_versions where workflow_id = $1 and status = 'brouillon'`, [workflowId]);
@@ -66,6 +66,7 @@ const sample = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()
 
 export const workflowRoutes: Route[] = [
   route({ method: 'GET', path: '/workflows', tag, summary: 'Lister les workflows de l’entreprise', access: 'connecte', handler: (c) => c.db.q(`${LIST} where w.affair_id is null and (w.archived_at is null or $1) order by w.is_default desc, w.position, w.name`, [c.user.permissions.has('admin.workflows')]) }),
+  route({ method: 'GET', path: '/workflows/cibles', tag, summary: 'Connexions qu’une étape peut appeler', access, feature, handler: (c) => c.db.q(`select id, name, kind, status from connections where kind in ('webhook', 'teams', 'slack') order by name`) }),
   route({ method: 'GET', path: '/workflows/:id', tag, summary: 'Workflow, versions et contrôle', access: 'connecte', async handler(c) { const w = await load(c), versions = await c.db.q<any>(`select v.id, v.number, v.status, v.graph, v.note, v.created_at, v.updated_at, v.published_at, ${PERSON('u', 'author')}, (select count(*)::int from affairs a where a.workflow_version_id = v.id and a.closed_at is null) as running from workflow_versions v left join users u on u.id = coalesce(v.published_by, v.created_by) where v.workflow_id = $1 order by v.number desc`, [w.id]); return { ...w, versions, issues: checkGraph((versions.find((v) => v.status === 'brouillon') ?? versions[0]).graph) }; } }),
   route({ method: 'POST', path: '/workflows', tag, summary: 'Créer un workflow, vide, copié ou importé', access, feature, body: z.object({ name: z.string().trim().min(3).max(80), description: z.string().trim().max(400).nullish(), from: z.string().optional().describe('Workflow à copier'), graph: graphSchema.optional().describe('Graphe importé') }), async handler(c) {
     const { name, description, from, graph } = c.body, source = from ? await c.db.one<any>(`select graph from workflow_versions where workflow_id = $1 order by status = 'publiee' desc, number desc limit 1`, [from]) : null;
@@ -109,7 +110,7 @@ export const workflowRoutes: Route[] = [
     if (to.phase !== a.stage) throw invalid(`Reprenez à une étape de la même phase, « ${STAGES[a.stage as Stage].label} » : changer de workflow ne fait ni avancer ni reculer l’affaire.`);
     // Un workflow que l'entreprise destine à ce type d'affaire se choisit librement. Un autre, s'il contrôle moins, demande une direction.
     const { graph: old, facts } = await routeOf(c.db, a), dropped = weakened(old, key, g, to.key, facts); if (dropped.length && !targets(v.applies ?? {}, a as never)) c.need('affaire.deroger', lossOf(dropped));
-    await c.db.update('affairs', a.id, { workflowVersionId: v.id }); if (to.key !== key) await enterStep({ host: c.host, db: c.db, actor: c.user, affair: { ...a, workflowVersionId: v.id }, to, reason: c.body.reason, silent: true }); else await c.db.update('affairs', a.id, { autoStep: to.auto });
+    await c.db.update('affairs', a.id, { workflowVersionId: v.id }); if (to.key !== key) await enterStep({ host: c.host, db: c.db, actor: c.user, affair: { ...a, workflowVersionId: v.id }, to, reason: c.body.reason, silent: true }); else await c.db.update('affairs', a.id, { autoStep: watched(to) });
     await log(c, 'changer', c.body.workflowId, `Workflow de l’affaire : « ${v.name} », version ${v.number}`, { motif: c.body.reason, conditionsRetirees: dropped }, a.id);
   } }),
   route({ method: 'POST', path: '/affaires/:affairId/workflow/personnalisation', tag, summary: 'Adapter le workflow à cette seule affaire', access: { affaire: 'affaire.modifier' }, feature, body: z.object({ graph: graphSchema, reason: z.string().trim().min(5, 'motif attendu').max(600) }), async handler(c) {
@@ -117,7 +118,7 @@ export const workflowRoutes: Route[] = [
     if (bad.length) throw conflict(`Ce workflow ne peut pas être appliqué : ${bad[0]!.message}`, bad); if (!here || here.phase !== a.stage) throw invalid('L’étape en cours doit rester dans le workflow adapté.');
     // Une affaire en cours ne se débarrasse pas d'un contrôle sans que cela se voie : retiré, abaissé ou contourné, il relève d'une direction et entre au journal.
     const { graph: old, facts } = await routeOf(c.db, a), dropped = weakened(old, stepKey(a), c.body.graph, here.key, facts); if (dropped.length) c.need('affaire.deroger', lossOf(dropped));
-    const made = await create(c, { name: `Parcours de ${a.reference}`, graph: c.body.graph, affairId: a.id }, true); await c.db.update('affairs', a.id, { workflowVersionId: made.versionId, autoStep: here.auto }); await log(c, 'personnaliser', made.id, 'Workflow adapté à cette affaire', { motif: c.body.reason, conditionsRetirees: dropped }, a.id); return { id: made.id };
+    const made = await create(c, { name: `Parcours de ${a.reference}`, graph: c.body.graph, affairId: a.id }, true); await c.db.update('affairs', a.id, { workflowVersionId: made.versionId, autoStep: watched(here) }); await log(c, 'personnaliser', made.id, 'Workflow adapté à cette affaire', { motif: c.body.reason, conditionsRetirees: dropped }, a.id); return { id: made.id };
   } }),
 ];
 export { factsOf };

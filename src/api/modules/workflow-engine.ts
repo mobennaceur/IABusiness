@@ -99,17 +99,21 @@ export async function peopleFor(db: Db, a: Affair, who: Assignee): Promise<strin
   return (await db.q<any>(`select distinct u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.active and r.key = $1`, [who.startsWith('role:') ? who.slice(5) : who])).map((x) => x.id);
 }
 
+/** L'étape demande au moteur de repasser après chaque écriture : pour avancer seule, ou pour envoyer ses demandes de validation. */
+export const watched = (s: WorkflowStep): boolean => s.auto || s.approvals.length > 0;
+
 /* ---------- Actions automatiques ---------- */
 export interface Run { host: Host; db: Db; affair: Affair; step: WorkflowStep; actor: Actor; requestId?: string }
 /** Rend ce qui a été fait, ou lève une erreur. Les agents et les appels sortants s'enregistrent depuis leur module. */
 export type Runner<K extends StepAction['kind']> = (x: Run, action: Extract<StepAction, { kind: K }>) => Promise<string>;
 export const runners: { [K in StepAction['kind']]?: Runner<K> } = {
-  async tache({ db, affair: a, step, actor }, t) {
+  async tache({ db, affair: a, step, actor, requestId }, t) {
     // Rejouer une étape après un retour en arrière ne double pas ses tâches encore ouvertes.
     if (await db.one(`select 1 from tasks where affair_id = $1 and title = $2 and origin_ref->>'workflow' = $3 and status not in ('validee', 'annulee')`, [a.id, t.title, step.key])) return `« ${t.title} » existait déjà`;
     const [assigneeId] = t.assignee ? await peopleFor(db, a, t.assignee) : t.activityId ? (await db.q<any>(`select lead_id as id from activities where id = $1`, [t.activityId])).map((x) => x.id) : [], who = assigneeId ?? a.ownerId;
     const n = (await db.one<any>(`select coalesce(max(substring(code from '\\d+')::int), 0) + 1 as n, (select coalesce(max(position), 0) + 1 from tasks where affair_id = $1) as position from tasks where affair_id = $1 and code ~ '^T\\d+$'`, [a.id]))!, code = `T${String(n.n).padStart(2, '0')}`, id = newId('tch'), dueOn = clamp(addBusinessDays(today(), t.dueDays), a);
     await db.insert('tasks', { id, affairId: a.id, code, title: t.title, description: t.description ?? '', rationale: `Créée à l’entrée dans l’étape « ${step.label} »`, activityId: t.activityId ?? null, assigneeId: who, priority: t.priority, startOn: today(), dueOn, origin: 'workflow', originRef: { workflow: step.key }, position: n.position, createdBy: actor.id });
+    await journal(db, actor, { action: 'creer', objectType: 'tache', objectId: id, affairId: a.id, summary: `Tâche ${code} créée par le workflow, à l’étape « ${step.label} » : ${t.title}` }, requestId);
     if (t.deliverable) await db.insert('deliverables', { id: newId('liv'), affairId: a.id, taskId: id, title: t.deliverable, position: 0 });
     await notify(db, [who], { kind: 'tache', title: `Nouvelle tâche ${code} sur ${a.reference}`, body: t.title, link: `/affaires/${a.id}/taches?tache=${id}`, affairId: a.id }, actor.id ?? undefined);
     return `${code}, ${t.title}`;
@@ -137,8 +141,8 @@ export async function enterStep(m: Move): Promise<Affair> {
   const { db, host, actor, affair: a, to, waived = [] } = m, now = new Date().toISOString(), key = stepKey(a), from = m.from;
   if (from?.onLeave.length) await runActions({ host, db, affair: a, step: from, actor, requestId: m.requestId }, from.onLeave);
   const due = !to.delay ? null : to.delay.from === 'entree' ? clamp(addBusinessDays(today(), to.delay.days), a) : a.dueAt ? addBusinessDays(dayOf(a.dueAt), -to.delay.days) : null;
-  const next = { ...a, stage: to.phase, step: to.key, stageSince: now, stepDueOn: due, stepLateAt: null, autoStep: to.auto, ...m.values } as Affair;
-  await db.update('affairs', a.id, { stage: to.phase, step: to.key, stageSince: now, updatedAt: now, stepDueOn: due, stepLateAt: null, autoStep: to.auto, ...(to.phase === 'cloture' ? { closedAt: now } : {}), ...m.values });
+  const next = { ...a, stage: to.phase, step: to.key, stageSince: now, stepDueOn: due, stepLateAt: null, autoStep: watched(to), ...m.values } as Affair;
+  await db.update('affairs', a.id, { stage: to.phase, step: to.key, stageSince: now, updatedAt: now, stepDueOn: due, stepLateAt: null, autoStep: watched(to), ...(to.phase === 'cloture' ? { closedAt: now } : {}), ...m.values });
   await db.insert('stage_history', { id: newId('stg'), affairId: a.id, fromStage: a.stage, toStage: to.phase, fromStep: key, toStep: to.key, stepLabel: to.label, reason: m.reason ?? null, waived, actorId: actor.id });
   const label = from?.label ?? STAGES[a.stage as Stage]?.label ?? a.stage;
   if (!m.silent) {
@@ -149,14 +153,25 @@ export async function enterStep(m: Move): Promise<Affair> {
   await runActions({ host, db, affair: next, step: to, actor, requestId: m.requestId }, to.onEnter);
   return next;
 }
-/** Franchit d'elles-mêmes les étapes automatiques dont tout est rempli. La clôture reste toujours une décision humaine. */
+/** Envoi d'une demande de validation d'étape ; branché par le module des affaires, qui connaît les circuits. */
+export const onReady: { ask?: (x: { host: Host; db: Db; affair: Affair; step: WorkflowStep; requestId?: string }) => Promise<void> } = {};
+/** Tout est rempli sauf l'accord attendu : la demande part, une seule fois par passage dans l'étape. Retirée ou refusée, elle se redemande à la main. */
+async function askWhenReady(host: Host, db: Db, a: Affair, step: WorkflowStep, open: Gate[], requestId?: string): Promise<void> {
+  if (!step.approvals.length || !onReady.ask || open.length !== 1 || open[0]!.key !== 'validations') return;
+  if (await db.one(`select 1 from approvals where object_type = 'etape' and affair_id = $1 and object_id = $2 and started_at >= $3 union all select 1 from workflow_events where affair_id = $1 and step = $2 and kind = 'validation' and at >= $3 limit 1`, [a.id, step.key, a.stageSince])) return;
+  try { await db.savepoint(() => onReady.ask!({ host, db, affair: a, step, requestId })); await trace(db, a.id, step.key, 'validation', 'Conditions remplies, validation demandée'); }
+  catch (e) { await trace(db, a.id, step.key, 'validation', `La demande de validation n’a pas pu partir : ${String((e as Error).message)}`, false); }
+}
+/** Franchit d'elles-mêmes les étapes automatiques dont tout est rempli, et envoie les demandes de validation. La clôture reste toujours une décision humaine. */
 export async function autoAdvance(host: Host, db: Db, affairId: string, requestId?: string): Promise<string[]> {
   const done: string[] = [];
   for (let i = 0; i < 12; i++) {
     const a = await db.one<Affair>(`select * from affairs where id = $1`, [affairId]);
     if (!a?.autoStep || a.state !== 'active') break;
     const { step, next, facts, graph } = await routeOf(db, a);
-    if (!next || next.phase === 'cloture' || (await gatesFor(db, a, step)).some((g) => !g.ok)) break;
+    const open = (await gatesFor(db, a, step)).filter((g) => !g.ok);
+    if (open.length) { await askWhenReady(host, db, a, step, open, requestId); break; }
+    if (!step.auto || !next || next.phase === 'cloture') break;
     const link = nextLink(graph, step.key, facts);
     await trace(db, a.id, step.key, 'passage', `Conditions remplies, passage automatique vers « ${next.label} »`, true, { condition: link?.when ?? null });
     await enterStep({ host, db, actor: SYSTEM, affair: a, from: step, to: next, requestId });
