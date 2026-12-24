@@ -1,5 +1,5 @@
 /** Écrans ajoutés ou corrigés à la suite de la revue : chacun est joué comme une personne le ferait. */
-import { expect, test } from './appli.ts';
+import { enter, expect, HOME, ready, test } from './appli.ts';
 
 test('une demande reçue par courriel devient une pièce du dossier, lue et citée', async ({ app }) => {
   const { page } = app; await app.as('Roussel'); await app.go('/affaires/nouvelle'); await page.getByRole('button', { name: 'Saisir à la main' }).click();
@@ -7,7 +7,7 @@ test('une demande reçue par courriel devient une pièce du dossier, lue et cit�
   await page.getByLabel('Nom de l’affaire').fill('Portail de rendez-vous'); await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Habitat Meridia' }); await page.getByRole('button', { name: 'Créer l’affaire' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Portail de rendez-vous'); await page.getByText(/réserver un créneau de rendez-vous/i).first().click({ timeout: 30_000 }); await expect(page.getByRole('complementary').getByText('Demande du client', { exact: false }).first()).toBeVisible(); await expect(page.getByText('Extrait retrouvé dans la source', { exact: true })).toBeVisible();
   // Rien n'est encore décidé : ni plan, ni prix, ni audit ne sont proposés.
-  const tab = (n: string) => page.getByRole('navigation', { name: 'Rubriques de l’affaire' }).getByRole('link', { name: new RegExp(`^${n}`) }).click();
+  const tab = (n: string) => app.tab(n);
   await tab('Tâches'); await expect(page.getByRole('button', { name: 'Générer le plan de travail' })).toBeHidden(); await expect(page.getByRole('link', { name: 'Prendre la décision de répondre' })).toBeVisible(); await tab('Chiffrage'); await expect(page.getByText(/prenez d’abord la décision de répondre/)).toBeVisible(); await expect(page.getByRole('button', { name: 'Établir le chiffrage' })).toBeHidden(); await tab('Audit'); await expect(page.getByRole('button', { name: 'Lancer l’audit' })).toBeHidden();
 });
 test('une ligne de prix retirée se remet telle qu’elle était', async ({ app }) => {
@@ -51,9 +51,9 @@ test('un onglet ouvert avant une mise en ligne ne finit pas sur une page vide', 
   await page.route(/assets\/Reporting-[^/]*\.js/, (r) => { asked++; return r.fulfill({ status: 404, body: 'absent' }); });
   // L'écran a pu être ouvert par un parcours précédent : la page repart sans rien en mémoire.
   await app.go('/'); await page.reload(); await expect(page.locator('#contenu')).toBeVisible({ timeout: 30_000 });
-  await page.evaluate(() => { location.hash = '/reporting'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible({ timeout: 30_000 }); expect(asked).toBeGreaterThanOrEqual(2);
+  await page.evaluate(() => { location.hash = '/statistiques'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible({ timeout: 30_000 }); expect(asked).toBeGreaterThanOrEqual(2);
   await page.getByRole('link', { name: 'Clients' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Clients' })).toBeVisible();
-  await page.unroute(/assets\/Reporting-[^/]*\.js/); await page.evaluate(() => { location.hash = '/reporting'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible(); await page.getByRole('button', { name: 'Recharger la page' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Reporting' })).toBeVisible({ timeout: 30_000 });
+  await page.unroute(/assets\/Reporting-[^/]*\.js/); await page.evaluate(() => { location.hash = '/statistiques'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible(); await page.getByRole('button', { name: 'Recharger la page' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Statistiques' })).toBeVisible({ timeout: 30_000 });
 });
 test('ce qui est enregistré survit à la fermeture immédiate de la page', async ({ app }) => {
   const { page } = app; await app.as('Roussel'); await app.go('/clients'); await page.getByRole('button', { name: 'Créer un client' }).click(); const box = page.getByRole('dialog'), name = `Syndicat des eaux ${Date.now() % 10_000}`;
@@ -64,19 +64,19 @@ test('une offre validée se dépose, reçoit son résultat, puis son retour d’
   await app.as('Ferrand'); await app.affair(name, 'Proposition'); await page.getByRole('button', { name: 'Soumettre à validation' }).first().click(); await expect(page.getByRole('button', { name: 'Soumettre à validation' })).toBeHidden();
   await app.as('Delattre'); await app.go('/validations'); await page.getByRole('button', { name: /^Approuver/ }).first().click(); await box.getByRole('button', { name: /^Approuver/ }).click(); await expect(page.getByText('Aucune décision en attente')).toBeVisible();
   // Approuvée, l'offre n'est pas encore chez le client : elle reste à remettre jusqu'à l'enregistrement du dépôt.
-  await app.as('Ferrand'); await app.affair(name, 'Synthèse'); await step('Passer à la remise'); await expect(page.getByText('À enregistrer après dépôt')).toBeVisible(); await expect(page.getByText('Remise effectuée')).toBeHidden();
-  await app.go('/'); await page.getByRole('link', { name: /Déposer l’offre et enregistrer la remise/ }).click(); await press('Enregistrer la remise'); await box.getByLabel('Canal').fill('Plateforme de dématérialisation'); await box.getByRole('button', { name: 'Enregistrer la remise' }).click(); await expect(page.getByText(/Offre remise le/)).toBeVisible();
-  await step('Passer au résultat'); await press('Enregistrer le résultat'); await box.getByLabel('Décision du client').selectOption({ label: 'Offre non retenue' }); await box.getByLabel('Commentaire').fill('Prix second, note technique première.'); await box.getByRole('button', { name: 'Enregistrer' }).click(); await expect(box).toBeHidden();
-  await step('Passer au REX'); await press('1 condition avant la clôture'); await box.getByRole('link', { name: 'Traiter' }).click(); await expect(box).toBeHidden(); expect(page.url()).toMatch(/\/rex$/);
+  await app.as('Ferrand'); await app.affair(name, 'Synthèse'); await step('Passer à « Remise »'); await expect(page.getByText('À enregistrer après dépôt')).toBeVisible(); await expect(page.getByText('Remise effectuée')).toBeHidden();
+  await app.go('/'); await page.getByRole('link', { name: /Offre à déposer, remise à enregistrer/ }).click(); await press('Enregistrer la remise'); await box.getByLabel('Canal').fill('Plateforme de dématérialisation'); await box.getByRole('button', { name: 'Enregistrer la remise' }).click(); await expect(page.getByText(/Offre remise le/)).toBeVisible();
+  await step('Passer à « Résultat »'); await press('Enregistrer le résultat'); await box.getByLabel('Décision du client').selectOption({ label: 'Offre non retenue' }); await box.getByLabel('Commentaire').fill('Prix second, note technique première.'); await box.getByRole('button', { name: 'Enregistrer' }).click(); await expect(box).toBeHidden();
+  await step('Passer à « REX »'); await press('1 condition avant « Clôturée »'); await box.getByRole('link', { name: 'Traiter' }).click(); await expect(box).toBeHidden(); expect(page.url()).toMatch(/\/rex$/);
   // Incomplet, il ne permet pas de clôturer.
-  await press('Valider le retour'); await expect(page.getByText(/À compléter|Reste à renseigner/).first()).toBeVisible(); await expect(page.getByRole('button', { name: '1 condition avant la clôture' })).toBeVisible();
+  await press('Valider le retour'); await expect(page.getByText(/À compléter|Reste à renseigner/).first()).toBeVisible(); await expect(page.getByRole('button', { name: '1 condition avant « Clôturée »' })).toBeVisible();
   const said: [string, string][] = [['Motif du résultat', 'Prix second de 6 %, note technique première.'], ['Écart entre charges estimées et réelles', 'Réponse : trois jours de moins que prévu.'], ['Difficultés rencontrées', 'Inventaire des applications remis en deux fois par le client.'], ['Coordination entre divisions et activités', 'Point commun chaque matin entre exploitation et cloud.'], ['Points forts de l’offre', 'Plan de prise en charge daté semaine par semaine.'], ['Points faibles de l’offre', 'Astreinte chiffrée trop haut.'], ['Erreurs à éviter', 'Chiffrer l’astreinte avant de connaître le volume d’appels de nuit.'], ['Bonnes pratiques à reprendre', 'Faire relire les engagements de service par l’exploitation.'], ['Recommandations pour les prochaines offres', 'Demander le volume d’appels de nuit dès la première question au client.']];
   for (const [label, text] of said) await page.getByLabel(label, { exact: true }).fill(text); await expect(page.getByText('pertinence du chiffrage.', { exact: true })).toBeVisible(); await page.getByRole('radio', { name: /^4/ }).click(); await expect(page.getByText('Reste à renseigner')).toBeHidden(); await press('Valider le retour'); await expect(page.getByText(/enseignements publiés/).first()).toBeVisible();
-  await step('Clôturer l’affaire'); await expect(page.getByText('Étape 11 sur 11')).toBeVisible();
-  await app.go('/connaissance'); await page.getByRole('searchbox').last().fill('appels de nuit'); await expect(page.getByText(/du plus proche au plus éloigné de votre recherche/)).toBeVisible(); const first = page.locator('#contenu li').first(); await expect(first).toContainText('appels de nuit'); await expect(first).toContainText('AFF-2026-009');
+  await step('Passer à « Clôturée »'); await expect(page.getByText('Clôturée').first()).toBeVisible();
+  await app.go('/connaissances'); await page.getByRole('searchbox').last().fill('appels de nuit'); await expect(page.getByText(/du plus proche au plus éloigné de votre recherche/)).toBeVisible(); const first = page.locator('#contenu li').first(); await expect(first).toContainText('appels de nuit'); await expect(first).toContainText('AFF-2026-009');
 });
 test('une personne connectée depuis un autre fuseau lit les échéances à l’heure de Paris', async ({ browser }) => {
-  test.setTimeout(150_000); const context = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Africa/Abidjan', viewport: { width: 1440, height: 900 }, baseURL: 'http://127.0.0.1:4190/' }), page = await context.newPage();
-  await page.goto('/'); await page.getByRole('radio', { name: 'Commercial', exact: true }).click({ timeout: 80_000 }); await page.locator('main li button', { hasText: 'Roussel' }).first().click(); await page.locator('table').getByRole('link', { name: 'Refonte de l’extranet locataires' }).first().click();
+  test.setTimeout(200_000); const context = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Africa/Abidjan', viewport: { width: 1440, height: 900 }, baseURL: HOME }), page = await context.newPage();
+  await page.goto('/'); await ready(page); await enter(page, 'Roussel'); await page.evaluate(() => { location.hash = '/portefeuille?etat=toutes'; }); await page.locator('#contenu').getByRole('link', { name: 'Refonte de l’extranet locataires' }).first().click();
   const due = page.locator('dl').filter({ hasText: 'Référence client' }).locator('dd').filter({ hasText: 'heure de Paris' }); await expect(due).toHaveText(/ à 12\sh, heure de Paris$/); await context.close();
 });

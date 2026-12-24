@@ -12,7 +12,7 @@ import { OriginTag } from './Brief.tsx';
 import { EngineModal } from './Engine.tsx';
 
 const SEV: Record<Severity, 'critique' | 'attention' | 'neutre'> = { bloquante: 'critique', majeure: 'attention', mineure: 'neutre' }, RECO: Record<RecoStatus, 'attention' | 'info' | 'neutre' | 'succes'> = { ouverte: 'attention', acceptee: 'info', modifiee: 'info', refusee: 'neutre', traitee: 'succes' };
-export const scoreTone = (n: number) => (n >= 80 ? 'var(--color-succes)' : n >= 60 ? 'var(--color-attention)' : 'var(--color-critique)');
+export const scoreTone = (n: number) => (n >= 80 ? 'var(--color-succes)' : n >= 60 ? 'var(--color-attention-texte)' : 'var(--color-critique)');
 const word = (n: number) => (n >= 85 ? 'Prêt pour le chiffrage final' : n >= 70 ? 'Corrections ciblées attendues' : n >= 50 ? 'À consolider avant le chiffrage' : 'Réponse à reprendre');
 export function Audit() {
   const { a, base, can, jobs, open } = useAffair(), q = useApi<any>(`${base}/audits`), [launch, setLaunch] = useState(false), [p, setP] = useSearchParams(), g = (k: string) => p.get(k) ?? '', set = (k: string, v: string) => setP((x) => { if (v) x.set(k, v); else x.delete(k); return x; }, { replace: true }), job = running(jobs, 'audit'), early = ['qualification', 'analyse'].includes(a.stage), stale = a.gates?.find((x: any) => x.key === 'audit_a_jour' && !x.ok);

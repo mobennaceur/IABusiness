@@ -49,7 +49,7 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
   const H = compact ? 14 : 24, top = compact ? 26 : 124, height = compact ? 66 : 272;
   if (!view) return <div ref={box} style={{ height }} />;
   const { groups, todayX, days, lefts } = view, due = points.find((p) => p.key === 'remise');
-  return <div ref={box} className="relative select-none" style={{ height }} role="img" aria-label={`Calendrier : ${points.map((p) => `${p.label} le ${formatDay(p.day)}`).join(', ')}`}>
+  return <div ref={box} className="relative grid grid-cols-[minmax(0,1fr)] select-none" style={{ height }} role="img" aria-label={`Calendrier : ${points.map((p) => `${p.label} le ${formatDay(p.day)}`).join(', ')}`}>
     <svg width={w} height={height} className="absolute inset-0" aria-hidden>
       {groups.slice(1).map((g, i) => {
         const a = groups[i]!, over = due && a.day >= due.day, state = g.day <= now ? 'passe' : a.day <= now ? 'encours' : 'futur', isDue = g.items.some((p) => p.key === 'remise'), fill = over ? 'var(--color-filet)' : state === 'passe' ? 'var(--color-brume)' : isDue ? 'var(--color-encre)' : '#b9cbdb', d = chevron(a.x, g.x, top, H, i === 0, i === groups.length - 2);
@@ -79,7 +79,7 @@ export function MiniRail({ affair: a, axis }: { affair: any; axis: Axis }) {
   const [box, w] = useWidth(), now = today(), span = diffDays(axis.from, axis.to) || 1, x = (d: Day) => Math.max(0, Math.min(1, diffDays(axis.from, d) / span)) * Math.max(0, w - 8) + 4, due = a.dueAt ? dayOf(a.dueAt) : undefined, start = a.receivedOn ?? now, sent = !!a.submittedAt;
   if (!due) return <div ref={box} className="text-xs text-gris-clair">Sans date de remise</div>;
   const x0 = x(start), x1 = Math.max(x0 + 14, x(due)), xt = x(now), finish = a.health?.finish, over = !sent && finish && finish > due, tone = sent ? 'var(--color-brume)' : a.health?.level === 'risque' ? 'var(--color-critique)' : a.health?.level === 'vigilance' ? 'var(--color-attention)' : 'var(--color-accent)';
-  return <div ref={box} className="relative h-9 min-w-36" title={`${formatDay(start)} au ${formatDay(due)}${finish && !sent ? `, fin prévue au plus tôt le ${formatDay(finish)}` : ''}`}>
+  return <div ref={box} className="relative grid grid-cols-[minmax(0,1fr)] h-9 min-w-36" title={`${formatDay(start)} au ${formatDay(due)}${finish && !sent ? `, fin prévue au plus tôt le ${formatDay(finish)}` : ''}`}>
     <svg width={w} height="36" aria-hidden className="absolute inset-0">
       <path d={`M${x0} 13H${x1 - 5}L${x1} 18L${x1 - 5} 23H${x0}L${x0 + 5} 18Z`} fill="#d5e0ea" />
       {xt > x0 + 5 && <><clipPath id={`mini-${a.id}`}><rect x={x0} y="13" width={Math.min(xt, x1) - x0} height="10" /></clipPath><path d={`M${x0} 13H${x1 - 5}L${x1} 18L${x1 - 5} 23H${x0}L${x0 + 5} 18Z`} fill={tone} clipPath={`url(#mini-${a.id})`} /></>}

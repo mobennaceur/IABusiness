@@ -1,24 +1,40 @@
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
 
-/** Une seule session de navigateur pour toute la série : la base de démonstration vit dans IndexedDB et met une dizaine de secondes à se créer. */
-export interface App { page: Page; as(lastName: string): Promise<void>; go(route: string): Promise<void>; affair(name: string | RegExp, tab?: string): Promise<void>; errors: string[] }
-const ROLES = ['Commercial', 'Responsable d’activité', 'Contributeur', 'Directeur de division', 'Direction commerciale', 'Autorité financière', 'Administrateur'];
+/** Une seule session de navigateur pour toute la série : la base de démonstration vit dans IndexedDB et met une vingtaine de secondes à se créer. */
+export interface App { page: Page; as(lastName: string): Promise<void>; go(route: string): Promise<void>; affair(name: string | RegExp, tab?: string): Promise<void>; tab(name: string): Promise<void>; errors: string[] }
+export const HOME = 'http://127.0.0.1:4190/';
+/** L'entrée de la démonstration est prête quand le choix du profil s'affiche. */
+export const ready = (page: Page, timeout = 100_000) => expect(page.getByRole('heading', { name: 'Entrer avec un profil' })).toBeVisible({ timeout });
+const arrived = async (page: Page) => { await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible(); await expect(page.locator('#contenu').getByRole('heading', { level: 1 })).toBeVisible(); };
+/** Ouvre un compte depuis l'entrée. Un rôle porté par plusieurs personnes déplie sa liste. */
+export async function enter(page: Page, lastName: string): Promise<void> {
+  const direct = page.getByRole('button', { name: new RegExp(`${lastName}(?!\\p{L})`, 'u') });
+  if (!(await direct.count())) for (const more of await page.getByRole('button', { name: /^Autres comptes/ }).all()) { await more.click(); if (await page.getByRole('menuitem', { name: new RegExp(lastName) }).count()) { await page.getByRole('menuitem', { name: new RegExp(lastName) }).click(); return arrived(page); } await page.keyboard.press('Escape'); }
+  await direct.first().click(); await arrived(page);
+}
+/** Onglet d'une affaire, y compris ceux rangés sous « Plus » quand la largeur manque. */
+export async function openTab(page: Page, name: string): Promise<void> {
+  const bar = page.getByRole('navigation', { name: 'Rubriques de l’affaire' }), link = bar.getByRole('link', { name: new RegExp(`^${name}`) });
+  if (await link.count()) return link.first().click();
+  await page.locator('nav[aria-label="Rubriques de l’affaire"] + div button').first().click(); await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).click();
+}
+/** Étape en cours, lue sur le parcours de l'affaire. */
+export const step = (page: Page, name: string) => expect(page.getByRole('list', { name: 'Étapes de l’affaire' }).locator('[aria-current=step]')).toContainText(name);
 export const test = base.extend<object, { app: App }>({
   app: [async ({ browser }, use) => {
-    const context: BrowserContext = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', viewport: { width: 1440, height: 900 }, acceptDownloads: true, baseURL: 'http://127.0.0.1:4190/' }), page = await context.newPage(), errors: string[] = [];
+    const context: BrowserContext = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', viewport: { width: 1440, height: 900 }, acceptDownloads: true, baseURL: HOME }), page = await context.newPage(), errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    await page.goto('/'); await expect(page.getByText(/compte de démonstration/i).first()).toBeVisible({ timeout: 80_000 });
+    await page.goto('/'); await ready(page);
     let current = '';
     const go = async (route: string) => { await page.evaluate((r) => { location.hash = r; }, route); await expect(page.locator('#contenu')).toBeVisible(); };
     const as = async (lastName: string) => {
       for (let i = 0; i < 4 && (await page.locator('dialog[open]').count()); i++) await page.keyboard.press('Escape');
       if (current === lastName) return;
-      if (current) { await page.getByLabel('Changer de compte').click(); await expect(page.getByText(/compte de démonstration/i).first()).toBeVisible(); }
-      for (const r of ROLES) { await page.getByRole('radio', { name: r, exact: true }).click(); const b = page.locator('main li button', { hasText: lastName }); if (await b.count()) { await b.first().click(); current = lastName; break; } }
-      await expect(page.locator('#contenu')).toBeVisible(); expect(current, `compte ${lastName}`).toBe(lastName);
+      if (current) { await page.locator('header').first().locator('button[aria-haspopup=menu]').last().click(); await page.getByRole('menuitem', { name: 'Changer de profil' }).click(); await ready(page, 15_000); }
+      await enter(page, lastName); current = lastName; await expect(page.locator('header').first()).toContainText(lastName);
     };
-    await use({ page, as, go, errors, async affair(name, tab) { await go('/portefeuille?etat=toutes'); await page.locator('table').getByRole('link', { name }).first().click(); await expect(page.getByRole('heading', { level: 1 })).toContainText(name); if (tab) await page.getByRole('navigation', { name: 'Rubriques de l’affaire' }).getByRole('link', { name: new RegExp(`^${tab}`) }).click(); } });
+    await use({ page, as, go, errors, tab: (n) => openTab(page, n), async affair(name, tab) { await go('/portefeuille?etat=toutes'); await page.locator('#contenu').getByRole('link', { name }).first().click(); await expect(page.getByRole('heading', { level: 1 })).toContainText(name); if (tab) await openTab(page, tab); } });
     await context.close();
-  }, { scope: 'worker', timeout: 120_000 }],
+  }, { scope: 'worker', timeout: 140_000 }],
 });
 export { expect };
