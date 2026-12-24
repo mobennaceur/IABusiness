@@ -204,12 +204,13 @@ export function checkGraph(g: WorkflowGraph): Issue[] {
 const G = (key: GateKey, param?: number): GateRule => ({ key, required: !!gateSpec(key).hard, ...(param === undefined ? {} : { param }) });
 /** Reprend le parcours de réponse décrit au cahier des charges : une régie passe par le staffing, une RFI n'est pas chiffrée. */
 export function standardGraph(): WorkflowGraph {
+  /** Ligne, puis colonne : le parcours se lit de haut en bas. */
   const place: Partial<Record<Stage, [number, number]>> = { qualification: [0, 1], analyse: [1, 1], contribution: [2, 0], staffing: [2, 2], audit: [3, 1], chiffrage: [4, 0], validation: [5, 0], proposition: [6, 1], remise: [7, 1], resultat: [8, 1], rex: [9, 1], cloture: [10, 1] };
   const gates: Partial<Record<Stage, GateRule[]>> = {
     qualification: [G('go'), G('echeance'), G('documents')], analyse: [G('analyse'), G('eliminatoires'), G('obligatoires')], contribution: [G('plan'), G('contributions'), G('couverture')], staffing: [G('missions'), G('shortlist'), G('disponibilites'), G('accord_profils')],
     audit: [G('audit'), G('bloquantes')], chiffrage: [G('soumis')], validation: [G('approuve')], proposition: [G('deck'), G('prix'), G('audit_a_jour'), G('disponibilites')], remise: [G('remise')], resultat: [G('resultat')], rex: [G('rex')],
   };
-  const steps = (Object.keys(STAGES) as Stage[]).map((phase): WorkflowStep => ({ key: phase, phase, label: STAGES[phase].label, description: `${STAGES[phase].doing}.`, owner: phase === 'validation' ? 'direction_commerciale' : 'commercial', delay: null, gates: gates[phase] ?? [], approvals: [], auto: false, onEnter: [], onLeave: [], onLate: [], x: place[phase]![0] * 240, y: place[phase]![1] * 130 }));
+  const steps = (Object.keys(STAGES) as Stage[]).map((phase): WorkflowStep => ({ key: phase, phase, label: STAGES[phase].label, description: `${STAGES[phase].doing}.`, owner: phase === 'validation' ? 'direction_commerciale' : 'commercial', delay: null, gates: gates[phase] ?? [], approvals: [], auto: false, onEnter: [], onLeave: [], onLate: [], x: place[phase]![1] * 272, y: place[phase]![0] * 140 }));
   const link = (from: Stage, to: Stage, when: Condition | null = null, label?: string): WorkflowLink => ({ id: `${from}_${to}`, from, to, when, ...(label ? { label } : {}) }), only = (fact: FactKey, value: string): Condition => ({ mode: 'toutes', tests: [{ fact, op: 'parmi', value: [value] }] });
   return {
     start: 'qualification', steps,

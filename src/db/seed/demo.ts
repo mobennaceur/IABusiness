@@ -27,6 +27,7 @@ import { receive } from '../../api/modules/connectors/intake.ts';
 import { DEALS, LEVELS, SKILLS } from './history.ts';
 import { CLIENTS, CONSULTANTS, monthsAgo, PAST, USERS } from './people.ts';
 import { DEMO_RATES } from './reference.ts';
+import { installExpress, installStrategic } from './workflows.ts';
 
 export interface Scene { core: Core; host: Host; api: Hono; idle(): Promise<void>; base: BaseIds; report?(percent: number, step: string): void | Promise<void> }
 const biz = (d: Day) => nextBusinessDay(d), RULES = { engine: 'regles' };
@@ -60,6 +61,7 @@ export async function installDemo(s: Scene): Promise<void> {
   for (const [k, png] of Object.entries(LOGOS)) { const f = new FormData(); f.append('fichier', new File([Uint8Array.from(atob(png), (x) => x.charCodeAt(0))], `logo-${k}.png`, { type: 'image/png' })); f.append('source', 'Logo fictif dessiné pour la démonstration'); await as('vasseur').upload(`/clients/${org[k]}/logo`, f); if (k !== 'concordance') await as('vasseur').post(`/clients/${org[k]}/logo/validation`, { accept: true }); }
   await say(10, 'Affaires antérieures et retours d’expérience');
   await installPast(db, now, user, org, base);
+  await installExpress(as('noel'));
   await say(11, 'Catalogue d’offres');
   const fonts = await loadFonts(s.core.asset);
   for (const o of OFFERS) {
@@ -220,6 +222,8 @@ export async function installDemo(s: Scene): Promise<void> {
   const team = of('Modernisation de la maintenance terrain'), first = of('Migration du système d’information industriel');
   if (team) await by(team.ownerId).post(`/affaires/${team.id}/agents`, {}); if (first) await by(first.ownerId).post(`/affaires/${first.id}/agents`, { agents: ['exigences', 'offres', 'competences', 'conformite'] }); await idle();
 
+  // Publié après les affaires en cours : celles-ci gardent le parcours avec lequel elles ont commencé.
+  await installStrategic(as('noel'));
   await say(94, 'Consultations reçues');
   for (const a of dossiers.ARRIVALS) {
     const due = biz(addDays(now, a.due)), d = { questions: previousBusinessDay(addDays(due, -10)), due, start: biz(addDays(due, 60)) }, files = await Promise.all(a.docs(d).map(async (x) => ({ name: x.fileName, type: '', bytes: await dossiers.render(x, a.client) })));
@@ -269,6 +273,8 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
   });
 }
 
+/** Une version encore ouverte date de cette semaine. */
+const stillOpen = (status: string) => status === 'soumise' || status === 'brouillon';
 /** Étale sur les jours ouvrés écoulés les instants produits en quelques secondes par le chargement. */
 async function spread(db: Db, marks: { id: string; from: number; to: number; start: Day; end: Day }[], now: Day): Promise<void> {
   await db.q(`select set_config('app.reprise', 'oui', true)`);
@@ -293,6 +299,15 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
     await db.q(`update client_questions set asked_on = $2 where affair_id = $1 and asked_on is not null`, [m.id, previousBusinessDay(addDays(now, -1))]);
     await shift('audit_log', 'at', 'affair_id = $3');
   }
+  // Le catalogue et les workflows existaient avant ces affaires : chacun retrouve une date d'écriture, de validation et de publication.
+  const at = (day: Day, time: string) => parisToIso(day, time), log = (type: string, id: string, by: Record<string, string>) => Promise.all(Object.entries(by).map(([action, v]) => db.q(`update audit_log set at = $3 where object_type = $1 and object_id = $2 and action = $4`, [type, id, v, action])));
+  for (const [i, o] of (await db.q<any>(`select o.id, v.id as version, v.status from offers o join offer_versions v on v.offer_id = o.id order by o.reference`)).entries()) {
+    const fresh = stillOpen(o.status), written = biz(addDays(now, fresh ? -3 : -(190 - i * 11))), sent = addBusinessDays(written, 1), out = addBusinessDays(written, fresh ? 1 : 3), first = at(written, '09:20'), asked = at(sent, '16:05'), done = at(out, '11:30');
+    await db.q(`update offer_versions set created_at = $2, updated_at = $3, submitted_at = case when submitted_at is null then null else $3::timestamptz end, decided_at = case when decided_at is null then null else $4::timestamptz end, published_at = case when published_at is null then null else $4::timestamptz end where id = $1`, [o.version, first, asked, done]);
+    await db.q(`update offers set created_at = $2, updated_at = $3 where id = $1`, [o.id, first, o.status === 'publiee' ? done : asked]); await log('offre', o.id, { creer: first, deposer: at(written, '10:45'), soumettre: asked, publier: done });
+  }
+  const steps: Record<string, [number, number]> = { 'Réponse standard': [-400, -400], 'Demande d’information': [-95, -94], 'Consultation stratégique': [-16, -14] };
+  for (const w of await db.q<any>(`select w.id, w.name, v.id as version, v.status from workflows w join workflow_versions v on v.workflow_id = w.id`)) { const [a, b] = steps[w.name] ?? [-30, -29], made = at(biz(addDays(now, a)), '14:10'), out = at(biz(addDays(now, b)), '10:15'), draft = at(previousBusinessDay(addDays(now, -1)), '17:20'); await db.q(`update workflow_versions set created_at = $2, updated_at = $2, published_at = case when status = 'publiee' then $3::timestamptz end where id = $1`, [w.version, w.status === 'brouillon' ? draft : made, out]); if (w.status !== 'brouillon') { await db.q(`update workflows set created_at = $2, updated_at = $2 where id = $1`, [w.id, made]); await log('workflow', w.id, { creer: made, modifier: made, publier: out }); } }
   await reseal(db);
   void formatDay;
 }

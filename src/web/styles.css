@@ -131,6 +131,9 @@ select.champ { appearance: none; padding-right: 1.875rem; background-image: url(
   .empile > .grille > * > tr > [data-l]:not([data-l=''])::before { content: attr(data-l) '\00a0'; color: var(--color-gris); font-size: var(--text-xs); font-weight: 400; }
 }
 
+/* Liste à lignes séparées : la dernière ne porte pas de trait. Hors couche : le trait vient d'une classe utilitaire de chaque ligne. */
+.liste > :last-child { border-bottom-width: 0; }
+
 @layer components {
   /* Tableaux de la charte : en-têtes en gras, lignes aérées, séparation légère. */
   .grille { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
@@ -142,9 +145,6 @@ select.champ { appearance: none; padding-right: 1.875rem; background-image: url(
   .grille th.num, .grille td.num { text-align: right; white-space: nowrap; }
   .grille tbody tr.ouvrable:hover > * { background: var(--color-fond); }
   .grille tbody tr[aria-selected='true'] > * { background: var(--color-voile); }
-
-  /* Liste à lignes séparées : la dernière ne porte pas de trait. */
-  .liste > :last-child { border-bottom-width: 0; }
 
   .react-flow__node { transition: transform 460ms var(--ease-net), opacity 260ms linear; }
   .react-flow__node.dragging, .atelier .react-flow__node { transition: none; }

@@ -1,7 +1,8 @@
 /** Graphe de workflow : contrôle, passages conditionnels, parcours prévu et réel. */
-import { expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { stageFlow, type ConsultationType, type ServiceType } from '../../src/shared/domain.ts';
 import { checkGraph, flowOf, holds, linksFrom, nextLink, pathFrom, readCondition, standardGraph, type WorkflowGraph, type WorkflowStep } from '../../src/shared/workflow.ts';
+import { arrange, route, STEP } from '../../src/web/workflow/place.ts';
 
 const step = (over: Partial<WorkflowStep> & Pick<WorkflowStep, 'key'>): WorkflowStep => ({ phase: 'analyse', label: over.key, owner: 'commercial', delay: null, gates: [], approvals: [], auto: false, onEnter: [], onLeave: [], onLate: [], x: 0, y: 0, ...over });
 const blocking = (g: WorkflowGraph) => checkGraph(g).filter((i) => i.level === 'bloquant').map((i) => i.message).join(' | ');
@@ -36,4 +37,15 @@ it('montre le parcours réel quand l’affaire a quitté le chemin prévu', () =
   const g = standardGraph(), f = { type_offre: 'forfait', type_consultation: 'RFP' };
   expect(flowOf(g, 'audit', ['qualification', 'analyse', 'contribution', 'audit'], f)).toEqual(stageFlow('forfait', 'RFP'));
   expect(flowOf(g, 'staffing', ['qualification', 'analyse', 'staffing'], f)).toEqual(['qualification', 'analyse', 'staffing', 'audit', 'chiffrage', 'validation', 'proposition', 'remise', 'resultat', 'rex', 'cloture']);
+});
+
+describe('placement du schéma', () => {
+  const boxes = (p: Map<string, { x: number; y: number }>) => [...p].map(([key, q]) => ({ key, ...q })), over = (a: any, b: any) => Math.abs(a.x - b.x) < STEP.w + 8 && Math.abs(a.y - b.y) < STEP.h + 8;
+  const clear = (list: { key: string; x: number; y: number }[], g: WorkflowGraph) => {
+    for (const a of list) for (const b of list) if (a.key < b.key) expect(over(a, b), `${a.key} recouvre ${b.key}`).toBe(false);
+    for (const l of g.links) { const at = (k: string) => list.find((x) => x.key === k)!, path = route(at(l.from), at(l.to), list.filter((x) => x.key !== l.from && x.key !== l.to)); for (let i = 1; i < path.length; i++) for (const o of list) { if (o.key === l.from || o.key === l.to) continue; const [u, v] = [path[i - 1]!, path[i]!], hit = Math.max(u.x, v.x) > o.x && Math.min(u.x, v.x) < o.x + STEP.w && Math.max(u.y, v.y) > o.y && Math.min(u.y, v.y) < o.y + STEP.h; expect(hit, `${l.id} traverse ${o.key}`).toBe(false); } }
+  };
+  test('le workflow livré se lit sans recouvrement, et aucun passage ne traverse une étape', () => { const g = standardGraph(); clear(g.steps.map((s) => ({ key: s.key, x: s.x, y: s.y })), g); });
+  test('ranger un schéma en désordre donne le même résultat', () => { const g = standardGraph(); for (const s of g.steps) { s.x = 0; s.y = 0; } const p = arrange(g); expect(p.size).toBe(g.steps.length); clear(boxes(p), g); expect(p.get('qualification')!.y).toBe(0); expect(p.get('cloture')!.y).toBe(Math.max(...[...p.values()].map((x) => x.y))); });
+  test('une étape sans passage trouve aussi sa place', () => { const g = standardGraph(); g.steps.push({ ...structuredClone(g.steps[0]!), key: 'isolee' }); clear(boxes(arrange(g)), g); });
 });

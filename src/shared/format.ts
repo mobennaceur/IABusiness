@@ -5,7 +5,7 @@ export const euros = (n: number | null | undefined): string => (n === null || n 
 /** Montant exact, en centimes : « 1 234,56 € ». */
 export const cents = (n: number | null | undefined): string => (n === null || n === undefined ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(n) / 100));
 export const eurosCompact = (n: number | null | undefined): string => (n === null || n === undefined ? '' : `${COMPACT.format(n)} €`);
-export const num = (n: number | null | undefined): string => (n === null || n === undefined ? '' : NUM.format(n));
+export const num = (n: number | null | undefined, digits = 1): string => (n === null || n === undefined ? '' : digits === 1 ? NUM.format(n) : new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits }).format(n));
 export const days = (n: number | null | undefined): string => (n === null || n === undefined ? '' : `${NUM.format(n)} j`);
 export const pct = (ratio: number | null | undefined, digits = 0): string =>
   ratio === null || ratio === undefined || Number.isNaN(ratio) ? '' : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: digits }).format(ratio * 100)} %`;
