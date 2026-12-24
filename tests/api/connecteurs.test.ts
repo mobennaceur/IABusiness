@@ -1,5 +1,6 @@
 /** Connecteurs face à des doubles de protocole : ce qui part vers Microsoft, Salesforce, HubSpot, Dynamics, Jira, Teams et les webhooks, et ce qui en revient. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import JSZip from 'jszip';
 import { randomBytes } from 'node:crypto';
 import type { Client } from '../../src/api/client.ts';
 import { pace } from '../../src/api/integrations/http.ts';
@@ -178,6 +179,9 @@ describe('annonces et webhooks', () => {
     expect((await post({})).status).toBe(401); expect((await post({ 'x-adjugo-signature': await sign('cle-partagee', body, Math.floor(Date.now() / 1000) - 900) })).status).toBe(401); expect((await b.api.request(`http://adjugo.local/api/entrees/${'x'.repeat(43)}`, { method: 'POST', body })).status).toBe(404);
     const ok = await post({ 'x-adjugo-signature': await sign('cle-partagee', body) }); expect(ok.status).toBe(202); expect(await ok.json()).toMatchObject({ statut: 'creee' }); expect(await (await post({ 'x-adjugo-signature': await sign('cle-partagee', body) })).json()).toMatchObject({ statut: 'actualisee' });
     expect(await b.db.q(`select title, client_name from intake where source = $1`, [id])).toEqual([{ title: 'Marché de supervision', clientName: 'Ville de Tournelles' }]);
+    // Un portail envoie le dossier entier en une archive : ses pièces se voient avant toute décision.
+    const z = new JSZip(); z.file('DCE/cctp.txt', 'Le titulaire assure l’astreinte.'); z.file('DCE/plan.dwg', 'x'); const whole = JSON.stringify({ reference: 'V-2', titre: 'Dossier en archive', fichiers: [{ nom: 'dce.zip', contenu: await z.generateAsync({ type: 'base64' }) }] });
+    expect((await post({ 'x-adjugo-signature': await sign('cle-partagee', whole) }, whole)).status).toBe(202); expect((await (await b.as('Marchetti')).get<any[]>('/receptions')).find((r) => r.title === 'Dossier en archive')).toMatchObject({ files: [{ name: 'cctp.txt' }], ignored: ['plan.dwg'] });
   });
   it('lance les synchronisations à l’heure, et arrête une connexion dont l’accès est retiré', async () => {
     const id = (await b.db.one<any>(`select id from connections where kind = 'salesforce'`))!.id; await b.db.q(`update connection_syncs set next_run_at = now() - interval '1 minute' where connection_id = $1 and task = 'opportunites'`, [id]); await b.db.q(`update connection_syncs set next_run_at = null where connection_id <> $1`, [id]);

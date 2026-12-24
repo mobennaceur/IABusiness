@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { today } from '@shared/dates.ts';
 import { DOC_KINDS, type DocKind } from '@shared/domain.ts';
 import type { Permission } from '@shared/permissions.ts';
-import { checkSignature, extension, mimeOf, parseDocument } from '@engine/documents/parse.ts';
+import { isArchive, unpack } from '@engine/documents/archive.ts';
+import { checkSignature, extension, mimeOf, parseDocument, unread } from '@engine/documents/parse.ts';
 import { analyzeByRules } from '@engine/analysis/rules.ts';
 import type { SourcePassage } from '@engine/analysis/types.ts';
 import { normalize } from '@engine/text.ts';
@@ -10,7 +11,7 @@ import { render } from '../../db/seed/consultations.ts';
 import { EXAMPLES } from '../../db/seed/examples.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
-import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
+import { AppError, conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
@@ -72,6 +73,20 @@ export async function addDocument(host: Pick<Host, 'blobs'>, db: Db, actor: Acto
   await journal(db, actor, { action: 'importer', objectType: 'document', objectId: id, affairId: o.affairId, summary: `${version > 1 ? `Version ${version} de` : 'Document importé :'} ${o.fileName}${o.from ? `, depuis ${o.from}` : ''}`, details: { sha256: sha, taille: o.bytes.length } }, requestId);
   return { id, name: o.fileName, version };
 }
+export interface Deposited { id: string | null; name: string; version: number; /** Pourquoi le fichier n'a pas été repris. */ message?: string }
+/**
+ * Verse le contenu d'une archive dans une affaire. Un dossier rectifié revient souvent entier : une pièce identique est laissée,
+ * une pièce du même nom au contenu différent devient une nouvelle version, le reste s'ajoute.
+ */
+export async function addArchive(host: Pick<Host, 'blobs'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; from?: string }, requestId?: string): Promise<Deposited[]> {
+  const { files, left } = await unpack(o.bytes, unread).catch((e) => { throw invalid(`${o.fileName} : ${(e as Error).message}`); }), out: Deposited[] = [];
+  for (const f of files) {
+    const replaces = (await db.one<any>(`select d.id, d.current_version from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version where d.affair_id = $1 and d.deleted_at is null and d.kind not in ('livrable', 'proposition', 'chiffrage') and lower(v.file_name) = lower($2) limit 1`, [o.affairId, f.name])) ?? null;
+    try { out.push(await addDocument(host, db, actor, { affairId: o.affairId, fileName: f.name, bytes: f.bytes, replaces, from: [o.from, `l’archive ${o.fileName}`].filter(Boolean).join(', ') }, requestId)); }
+    catch (e) { if (!(e instanceof AppError)) throw e; out.push({ id: null, name: f.name, version: 0, message: e.code === 'conflit' ? 'Identique à une pièce déjà présente' : e.message }); }
+  }
+  return [...out, ...left.map((x) => ({ id: null, name: x.name, version: 0, message: x.message }))];
+}
 async function filesOf(request: Request): Promise<{ form: FormData; files: File[] }> {
   const form = await request.formData().catch(() => { throw invalid('Envoi illisible : un formulaire multipart est attendu.'); }), files = form.getAll('fichiers').filter((f): f is File => f instanceof File && f.size > 0);
   if (!files.length) throw invalid('Aucun fichier reçu.');
@@ -81,11 +96,17 @@ async function filesOf(request: Request): Promise<{ form: FormData; files: File[
 
 export const documentRoutes: Route[] = [
   route({
-    method: 'POST', path: '/lecture-consultation', tag: 'Documents', summary: 'Lire un dossier pour préremplir une affaire, sans rien enregistrer', access: { profil: 'affaire.creer' }, upload: { fichiers: 'Un ou plusieurs documents de consultation.' },
+    method: 'POST', path: '/lecture-consultation', tag: 'Documents', summary: 'Lire un dossier pour préremplir une affaire, sans rien enregistrer', access: { profil: 'affaire.creer' }, upload: { fichiers: 'Un ou plusieurs documents de consultation, ou une archive ZIP.' },
     async handler(c) {
-      const { files } = await filesOf(c.request), passages: SourcePassage[] = [], read: { name: string; pages: number | null; passages: number; error: string | null; kind: string }[] = [];
+      const { files } = await filesOf(c.request), passages: SourcePassage[] = [], read: { name: string; pages: number | null; passages: number; error: string | null; kind: string }[] = [], list: { name: string; bytes: Uint8Array }[] = [];
       for (const f of files) {
-        try { const p = await parseDocument(f.name, new Uint8Array(await f.arrayBuffer())); passages.push(...p.passages.map((x, i) => ({ ...x, id: `${f.name}#${i}`, versionId: f.name, document: f.name }))); read.push({ name: f.name, pages: p.pages, passages: p.passages.length, error: null, kind: guessKind(f.name) }); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: String(e?.message ?? e), kind: guessKind(f.name) }); }
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        if (!isArchive(f.name)) { list.push({ name: f.name, bytes }); continue; }
+        try { const a = await unpack(bytes, unread); list.push(...a.files); read.push(...a.left.map((x) => ({ name: x.name, pages: null, passages: 0, error: x.message, kind: guessKind(x.name) }))); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: e.message, kind: 'autre' }); }
+      }
+      for (const f of list) {
+        if (!PARSED.has(extension(f.name)) && !unread(f.name)) { read.push({ name: f.name, pages: null, passages: 0, error: null, kind: guessKind(f.name) }); continue; }
+        try { const p = await parseDocument(f.name, f.bytes); passages.push(...p.passages.map((x, i) => ({ ...x, id: `${f.name}#${i}`, versionId: f.name, document: f.name }))); read.push({ name: f.name, pages: p.pages, passages: p.passages.length, error: null, kind: guessKind(f.name) }); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: String(e?.message ?? e), kind: guessKind(f.name) }); }
       }
       if (!passages.length) return { files: read, hints: {}, sources: {}, client: null };
       const r = analyzeByRules(passages, { serviceType: 'forfait', consultationType: 'RFP', clientName: '', affairName: '' }), text = passages.map((p) => p.text).join(' \n ');
@@ -106,14 +127,18 @@ export const documentRoutes: Route[] = [
       from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version left join users u on u.id = d.created_by where d.affair_id = $1 and d.deleted_at is null and ($2 or d.confidentiality = 'standard') order by d.kind in ('livrable', 'proposition', 'chiffrage'), d.created_at`, [c.affair.id, c.reach !== 'contribution'])).filter((d) => opens(c, d)),
   }),
   route({
-    method: 'POST', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Importer des documents ou une nouvelle version', access: { affaire: ['document.importer', 'tache.contribuer'] }, upload: { fichiers: 'Un ou plusieurs documents, 40 Mo au plus chacun.', nature: 'Nature du document. Déduite du nom du fichier si elle est absente.', documentId: 'Document dont le fichier est une nouvelle version.' },
+    method: 'POST', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Importer des documents ou une nouvelle version', access: { affaire: ['document.importer', 'tache.contribuer'] }, upload: { fichiers: 'Un ou plusieurs documents, 40 Mo au plus chacun. Une archive ZIP est versée pièce par pièce.', nature: 'Nature du document. Déduite du nom du fichier si elle est absente.', documentId: 'Document dont le fichier est une nouvelle version.' },
     async handler(c) {
-      const { form, files } = await filesOf(c.request), kind = String(form.get('nature') ?? ''), target = form.get('documentId'), out: { id: string; name: string; version: number }[] = [];
+      const { form, files } = await filesOf(c.request), kind = String(form.get('nature') ?? ''), target = form.get('documentId'), out: Deposited[] = [];
       if (!c.can('document.importer') && kind !== 'livrable') throw forbidden('Vous pouvez seulement joindre des livrables.');
       if (target && files.length > 1) throw invalid('Une nouvelle version correspond à un seul fichier.');
       if (ARCHIVED[kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application.');
       for (const f of files) {
         let replaces: any = null;
+        if (isArchive(f.name)) {
+          if (target || kind === 'livrable') throw invalid('Déposez le fichier lui-même, sans archive.');
+          out.push(...(await addArchive(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }, c.requestId))); continue;
+        }
         if (typeof target === 'string' && target) {
           replaces = await docOf(c, target);
           if (ARCHIVED[replaces.kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application : leur contenu ne se remplace pas.');

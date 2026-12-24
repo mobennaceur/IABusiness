@@ -4,7 +4,8 @@ import { addDays, dayOf, today } from '@shared/dates.ts';
 import { TASK_STATUSES, type TaskStatus } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import { normalize } from '@engine/text.ts';
-import { extension } from '@engine/documents/parse.ts';
+import { isArchive } from '@engine/documents/archive.ts';
+import { unread } from '@engine/documents/parse.ts';
 import { fetchProfiles } from '../../integrations/competences.ts';
 import type { Deal } from '../../integrations/crm.ts';
 import { accountIdOf, createIssue, issueStates, moveIssue, updateIssue } from '../../integrations/jira.ts';
@@ -16,7 +17,7 @@ import { AppError } from '../../kernel/errors.ts';
 import { journal, SYSTEM } from '../../kernel/journal.ts';
 import { notify } from '../../kernel/notify.ts';
 import { openAffair } from '../affairs.ts';
-import { addDocument, MAX_UPLOAD } from '../documents.ts';
+import { addArchive, addDocument, MAX_UPLOAD } from '../documents.ts';
 import { importProfiles } from '../staffing.ts';
 import { receive } from './intake.ts';
 import { crmOf, dropLink, graphOf, jiraOf, jiraSettings, linkBack, linkOf, linksOf, openRow, platformOf, readyFor, saveLink, type Opened } from './store.ts';
@@ -120,12 +121,17 @@ export async function importRemote(host: Host, conn: Opened, affairId: string, d
   if (i.size > MAX_UPLOAD) throw new AppError(413, 'taille', 'le fichier dépasse 40 Mo');
   const bytes = await download(graphOf(host, conn), drive, i.id);
   await host.db.tx(async (t) => {
+    if (isArchive(i.name)) {
+      // Une archive déposée se verse pièce par pièce ; le lien suit la première, pour ne pas la relire tant qu'elle ne change pas.
+      const parts = await addArchive(host, t, actor, { affairId, fileName: i.name, bytes, from: 'SharePoint' }), first = parts.find((x) => x.id)?.id ?? i.documentId ?? (await t.one<any>(`select id from documents where affair_id = $1 and deleted_at is null order by created_at limit 1`, [affairId]))?.id;
+      if (first) await saveLink(t, { connectionId: conn.id, objectType: 'fichier', objectId: first, affairId, externalId: i.id, externalUrl: i.url, stamp: i.stamp, data: { nom: i.name, pieces: parts.filter((x) => x.id).length, laissees: parts.filter((x) => !x.id).map((x) => x.name) } });
+      return;
+    }
     const replaces = i.documentId ? await t.one<any>(`select id, current_version from documents where id = $1 and deleted_at is null and kind not in ('chiffrage', 'proposition')`, [i.documentId]) : null;
     const d = await addDocument(host, t, actor, { affairId, fileName: i.name, bytes, replaces, from: 'SharePoint' });
     await saveLink(t, { connectionId: conn.id, objectType: 'fichier', objectId: d.id, affairId, externalId: i.id, externalUrl: i.url, stamp: i.stamp, data: { nom: i.name } });
   });
 }
-const READ = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'csv', 'doc', 'xls', 'ppt', 'zip', 'png', 'jpg', 'jpeg']);
 const fichiers: Sync = async (x) => {
   const { host, conn, db, out } = x, list = await openAffairs(x), auto = conn.get('reprise') === 'oui';
   for (const [i, a] of list.entries()) {
@@ -136,7 +142,8 @@ const fichiers: Sync = async (x) => {
       const files = (await remoteFiles(host, conn, a.id, at)).filter((f) => f.state === 'nouveau' || f.state === 'modifie'); out.read += files.length;
       let taken = 0;
       for (const f of files) {
-        if (!auto || !READ.has(extension(f.name))) { out.skipped++; continue; }
+        const why = isArchive(f.name) ? null : unread(f.name);
+        if (!auto || why) { out.skipped++; if (auto && why) out.note(`${a.reference} : ${f.name} laissé, ${why.charAt(0).toLowerCase()}${why.slice(1)}`); continue; }
         try { await importRemote(host, conn, a.id, at.drive, f, SYSTEM); taken++; out[f.documentId ? 'updated' : 'created']++; out.note(`${a.reference} : ${f.name} ${f.documentId ? 'mis à jour' : 'importé'}`); }
         // Un contenu déjà présent n'est pas une erreur : le lien est posé pour ne plus le relire.
         catch (e) { if (e instanceof AppError && e.code === 'conflit') { const twin = await db.one<any>(`select d.id from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version where d.affair_id = $1 and d.deleted_at is null and lower(v.file_name) = lower($2) limit 1`, [a.id, f.name]); if (twin) await saveLink(db, { connectionId: conn.id, objectType: 'fichier', objectId: twin.id, affairId: a.id, externalId: f.id, externalUrl: f.url, stamp: f.stamp, data: { nom: f.name } }); out.skipped++; } else out.fail(`${a.reference}, ${f.name}`, e); }

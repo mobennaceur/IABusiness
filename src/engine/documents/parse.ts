@@ -8,13 +8,20 @@ export interface Passage { page: number | null; section: string | null; kind: Pa
 export interface ParsedDocument { passages: Passage[]; pages: number | null; warnings: string[] }
 type Bytes = Uint8Array;
 
-export const ACCEPTED = '.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv';
+/** Ce qu'un dossier de consultation peut contenir, archive comprise. */
+export const ACCEPTED = '.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg,.zip';
 const EXT_MIME: Record<string, string> = {
   pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp',
 };
 export const extension = (name: string): string => name.toLowerCase().split('.').pop() ?? '';
+/** Pourquoi un format n'est pas pris en charge, et quoi faire ; rien s'il l'est. */
+export function unread(name: string): string | null {
+  const ext = extension(name), recent = ({ doc: 'docx', xls: 'xlsx', ppt: 'pptx' } as Record<string, string>)[ext];
+  if (ext in EXT_MIME) return null;
+  return recent ? `Ancien format .${ext} : enregistrez-le au format .${recent}, puis déposez-le.` : ['rar', '7z', 'tar', 'gz'].includes(ext) ? `Archive .${ext} non prise en charge : décompressez-la, ou déposez une archive ZIP.` : `Format .${ext} non pris en charge. Formats acceptés : PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, images, et ZIP pour un dossier entier.`;
+}
 export const mimeOf = (name: string): string => EXT_MIME[extension(name)] ?? 'application/octet-stream';
 /** Le contenu doit correspondre à l'extension : on ne se fie pas au nom du fichier. */
 export function checkSignature(name: string, b: Bytes): void {
@@ -24,7 +31,7 @@ export function checkSignature(name: string, b: Bytes): void {
   // Un texte ne contient pas d'octet nul ; une image commence par sa signature. Un exécutable renommé ou une page web déguisée ne passe pas.
   if (['txt', 'md', 'csv'].includes(ext) && b.subarray(0, 65_536).includes(0)) throw new Error(`Ce fichier porte l’extension .${ext} mais ne contient pas de texte. Enregistrez-le en UTF-8.`);
   if ((ext === 'png' && !(b[0] === 0x89 && head.slice(1, 4) === 'PNG')) || (['jpg', 'jpeg'].includes(ext) && !(b[0] === 0xff && b[1] === 0xd8)) || (ext === 'webp' && !String.fromCharCode(...b.slice(8, 12)).startsWith('WEBP'))) throw new Error(`Ce fichier porte l’extension .${ext} mais n’est pas une image de ce format.`);
-  if (!(ext in EXT_MIME)) throw new Error(`Format .${ext} non pris en charge. Formats acceptés : PDF, DOCX, XLSX, PPTX, TXT, MD, CSV.`);
+  const why = unread(name); if (why) throw new Error(why);
 }
 
 export async function parseDocument(name: string, bytes: Bytes): Promise<ParsedDocument> {

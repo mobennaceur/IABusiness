@@ -1,4 +1,5 @@
 /** Défauts de parcours prouvés par la revue métier : dossier rectifié, plan régénéré, staffing, circuits, retour en arrière. */
+import JSZip from 'jszip';
 import { expect, it } from 'vitest';
 import { parisToIso } from '@shared/dates.ts';
 import { sendAlerts } from '../../src/api/alerts.ts';
@@ -22,6 +23,17 @@ on('lit le rectificatif du client : les valeurs changent, l’ancienne lecture r
   // La remise a changé dans le dossier : l'affaire garde sa date, l'écart se voit, et la personne qui la porte reprend celle du client.
   const fiche = () => c.get<any>(`/affaires/${id}`), gap = (await fiche()).dateGaps.find((g: any) => g.field === 'dueAt'); expect(gap).toMatchObject({ day: '2027-03-19', time: '12:00' }); expect((await b.db.one<any>(`select body from notifications where affair_id = $1 and kind = 'analyse' order by created_at desc limit 1`, [id]))!.body).toMatch(/autre date pour la remise des offres : 19 mars/);
   await c.patch(`/affaires/${id}`, { dueAt: parisToIso(gap.day, gap.time) }); expect((await fiche()).dateGaps).toEqual([]);
+});
+const zipFile = async (name: string, files: Record<string, string>) => { const z = new JSZip(); for (const [k, v] of Object.entries(files)) z.file(k, v); return new File([(await z.generateAsync({ type: 'uint8array' })) as BlobPart], name); };
+on('verse un dossier de consultation reçu en archive, puis son rectificatif', async (b) => {
+  const c = await b.as('Ferrand'), client = (await c.get<any[]>('/clients'))[0], rules = '# Règlement\nLes offres sont remises avant le 12 mars 2027 à 12 h 00.\n', one = await zipFile('DCE.zip', { 'DCE/CCTP.txt': first, 'DCE/RC.txt': rules, 'DCE/plan.dwg': 'x' });
+  const read = await c.upload<any>('/lecture-consultation', form([one])); expect(read.hints).toMatchObject({ dueDay: '2027-03-12' }); expect(read.files.map((f: any) => [f.name, !!f.error])).toEqual([['plan.dwg', true], ['CCTP.txt', false], ['RC.txt', false]]);
+  const { id } = await c.post<any>('/affaires', { name: 'Dossier en archive', clientId: client.id, consultationType: 'RFP', serviceType: 'mco', dueAt: parisToIso('2027-03-12') }), docs = async () => (await c.get<any[]>(`/affaires/${id}/documents`)).map((d) => [d.fileName, d.currentVersion, d.parseStatus]).sort();
+  const put = await c.upload<any[]>(`/affaires/${id}/documents`, form([one])); await b.idle(); expect(put.map((x) => [x.name, !!x.id])).toEqual([['CCTP.txt', true], ['RC.txt', true], ['plan.dwg', false]]); expect(await docs()).toEqual([['CCTP.txt', 1, 'lu'], ['RC.txt', 1, 'lu']]);
+  // Le client renvoie tout le dossier : une pièce a changé, une autre s'ajoute, la dernière est la même.
+  const next = await c.upload<any[]>(`/affaires/${id}/documents`, form([await zipFile('DCE rectifié.zip', { 'CCTP.txt': second, 'RC.txt': rules, 'BPU.csv': 'poste;prix\nSupervision;' })])); await b.idle();
+  expect(next.map((x) => [x.name, x.version, x.message])).toEqual([['CCTP.txt', 2, undefined], ['RC.txt', 0, 'Identique à une pièce déjà présente'], ['BPU.csv', 1, undefined]]); expect(await docs()).toEqual([['BPU.csv', 1, 'lu'], ['CCTP.txt', 2, 'lu'], ['RC.txt', 1, 'lu']]);
+  const wrong = form([one]); wrong.append('nature', 'livrable'); expect((await refusal(c.upload(`/affaires/${id}/documents`, wrong))).message).toContain('sans archive');
 });
 on('reconnaît un engagement passé d’un tableau à une phrase, et une contradiction que le client a levée', async (b) => {
   const id = (await b.affair('012')).id, c = await b.as('Roussel'), before = await c.get<any[]>(`/affaires/${id}/constats`), doc = (await c.get<any[]>(`/affaires/${id}/documents`)).find((x) => x.kind === 'sla')!, from = (metric: string) => (x: any) => x.value?.metric === metric && x.sourceDocument === doc.name && x.category === 'sla';

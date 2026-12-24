@@ -2,7 +2,8 @@
 import { z } from 'zod';
 import { formatDay } from '@shared/dates.ts';
 import { INTAKE_STATUSES } from '@shared/connectors.ts';
-import { extension, mimeOf } from '@engine/documents/parse.ts';
+import { isArchive, unpack } from '@engine/documents/archive.ts';
+import { mimeOf, unread } from '@engine/documents/parse.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -16,16 +17,20 @@ import { addDocument } from '../documents.ts';
 import { saveLink } from './store.ts';
 
 export interface Received { connectionId: string | null; source: string; externalId: string; externalUrl?: string | null; title: string; clientName?: string | null; sender?: string | null; summary?: string | null; amount?: number | null; dueAt?: string | null; receivedAt?: string; data?: unknown; files?: { name: string; type: string; bytes: Uint8Array }[] }
-/** Types de pièces acceptés à l'arrivée ; le reste est nommé, sans être gardé. */
-const KEPT = new Set(['pdf', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'txt', 'md', 'csv', 'zip', 'png', 'jpg', 'jpeg']);
 /** Enregistre une arrivée, ou met à jour celle qui porte la même référence tant que personne n'en a décidé. */
 export async function receive(host: Host, r: Received): Promise<{ id: string; state: 'creee' | 'actualisee' | 'deja_traitee' }> {
+  // Une archive s'ouvre à l'arrivée : chaque pièce se voit et se télécharge avant de décider.
+  const pieces: { name: string; bytes: Uint8Array }[] = [], left: string[] = [];
+  for (const f of r.files ?? []) {
+    if (!isArchive(f.name)) { if (unread(f.name)) left.push(f.name); else pieces.push(f); continue; }
+    try { const a = await unpack(f.bytes, unread); pieces.push(...a.files); left.push(...a.left.map((x) => x.name)); } catch (e) { left.push(`${f.name} (${(e as Error).message})`); }
+  }
   return host.db.tx(async (t) => {
     await t.q(`select pg_advisory_xact_lock(712028, hashtext($1))`, [`${r.source}|${r.externalId}`]);
     const old = await t.one<any>(`select id, status, files from intake where source = $1 and external_id = $2`, [r.source, r.externalId]);
     if (old && old.status !== 'a_traiter') return { id: old.id, state: 'deja_traitee' };
-    const files: any[] = [], left: string[] = [];
-    for (const f of r.files ?? []) { if (!KEPT.has(extension(f.name))) { left.push(f.name); continue; } files.push({ name: f.name, type: mimeOf(f.name) || f.type, size: f.bytes.length, key: await host.blobs.put(t, f.bytes) }); }
+    const files: any[] = [];
+    for (const f of pieces) { files.push({ name: f.name, type: mimeOf(f.name), size: f.bytes.length, key: await host.blobs.put(t, f.bytes) }); }
     const row = { externalUrl: r.externalUrl ?? null, title: r.title.slice(0, 200), clientName: r.clientName?.slice(0, 160) ?? null, sender: r.sender?.slice(0, 200) ?? null, summary: r.summary?.slice(0, 4000) ?? null, amount: r.amount ?? null, dueAt: r.dueAt ?? null, data: { ...(r.data as object), ...(left.length ? { ecartes: left } : {}) }, ...(r.files ? { files } : {}) };
     if (old) { await t.update('intake', old.id, row); return { id: old.id, state: 'actualisee' }; }
     const id = newId('rec');

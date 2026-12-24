@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { CONNECTORS, CONNECTOR_KINDS, missingFields, type ConnectorKind, type Field, type Use } from '@shared/connectors.ts';
 import { EVENT_KEYS, type EventKey } from '@shared/events.ts';
+import { isArchive } from '@engine/documents/archive.ts';
 import { checkSignature } from '@engine/documents/parse.ts';
 import { directory } from '../../integrations/microsoft.ts';
 import type { Core, Host } from '../../kernel/core.ts';
@@ -184,7 +185,7 @@ export const connectorRoutes: Route[] = [
     let json: unknown; try { json = JSON.parse(raw); } catch { throw invalid('Le corps doit être un JSON.'); }
     const parsed = entry.safeParse(json);
     if (!parsed.success) throw invalid(`Consultation refusée : ${parsed.error.issues.map((i) => `${i.path.join('.') || 'corps'}, ${i.message}`).slice(0, 5).join(' ; ')}`);
-    const b = parsed.data, files = b.fichiers.map((f) => { let bytes: Uint8Array; try { bytes = Uint8Array.from(atob(f.contenu), (x) => x.charCodeAt(0)); checkSignature(f.nom, bytes); } catch (e: any) { throw invalid(`${f.nom} : ${e?.name === 'InvalidCharacterError' ? 'contenu en base64 attendu' : e.message}`); } return { name: f.nom, type: '', bytes }; });
+    const b = parsed.data, files = b.fichiers.map((f) => { let bytes: Uint8Array; try { bytes = Uint8Array.from(atob(f.contenu), (x) => x.charCodeAt(0)); if (!isArchive(f.nom)) checkSignature(f.nom, bytes); } catch (e: any) { throw invalid(`${f.nom} : ${e?.name === 'InvalidCharacterError' ? 'contenu en base64 attendu' : e.message}`); } return { name: f.nom, type: '', bytes }; });
     if (files.reduce((n, f) => n + f.bytes.length, 0) > ENTRY_MAX) throw invalid('Les fichiers dépassent 20 Mo au total.');
     const r = await receive(host, { connectionId: conn.id, source: conn.id, externalId: b.reference, externalUrl: b.lien ?? null, title: b.titre, clientName: b.client, sender: b.contact, summary: b.resume, amount: b.montant, dueAt: b.echeance ? new Date(b.echeance).toISOString() : null, files, data: {} });
     await meter(host.db, 'appels_api');
