@@ -58,6 +58,20 @@ L'équipe entière se lance d'un geste ; chaque agent part quand ceux dont il d�
 
 Il répond dans le contexte de l'écran et du rôle de la personne, en passant par les mêmes routes qu'elle : ce qu'elle ne peut pas ouvrir lui est fermé aussi. Il cite ses sources, numérotées, avec un lien vers la page. Sur une affaire, il prépare une tâche, une question ou un risque, à valider.
 
+## Lecture d'un dossier
+
+Sans modèle, un moteur de règles lit le dossier. Il ne comprend pas le texte ; il repère qui parle, à quel temps, et dans quel chapitre.
+
+1. **Le document devient des passages** : titres, paragraphes, puces, lignes de tableau, avec leur page. Un tableau coupé par une fin de page garde son en-tête. Un titre peut être numéroté, en gras, en capitales ou seulement isolé.
+2. **Chaque passage reçoit son lieu** : prestation attendue, procédure ou situation actuelle, d'après la chaîne de ses titres. « III.5 Continuité » reste dans « III. Prestations attendues ».
+3. **Chaque phrase reçoit sa voix** : sujet, temps, verbe. En français administratif, le présent engage : « Les sauvegardes sont conservées 35 jours » est une exigence dans un chapitre de prestations, une information dans le contexte. « Le client fournit les postes » n'est jamais un travail à chiffrer.
+4. **Les valeurs sont lues** : engagements de service, plages horaires, volumes et leur unité, dates et leur rôle, critères et sous-critères, durée et reconductions, budget, profils demandés.
+5. **Ce qui manque ou se contredit devient une question** au client, rédigée et prête à envoyer.
+
+Ce que le moteur déduit d'un simple présent ou d'une puce sans verbe porte une confiance *moyenne* : la revue commence par là. Une ligne de tableau dont rien n'a été tiré est listée à relire, jamais passée sous silence.
+
+Limites connues : un document scanné sans texte n'est pas lu ; un schéma ou une photo non plus ; les dossiers en anglais le sont mal ; une exigence tournée en question ou en exemple peut échapper. La mesure sur des dossiers jamais vus est dans [Tests](tests.md#lecture-de-dossiers-jamais-vus).
+
 ## Recherche par le sens
 
 L'index réunit les dossiers de consultation, les offres et leurs PDF, les enseignements, le vivier et les réponses validées. Une question reçoit les passages les plus proches, avec leur document et leur page, dans la limite des droits.

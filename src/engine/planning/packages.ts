@@ -8,7 +8,7 @@ import { lcFirst, listFr, num, phrase, round, withArticle } from '@shared/format
 import { normalize, stems, truncate } from '../text.ts';
 import type { Topic } from '../analysis/lexicon.ts';
 import { certificationsIn, flowsIn, isExchange, isTakeover, systemsIn, technologiesIn, traineesOf, UNIT_LABEL } from '../analysis/rules.ts';
-import type { FindingValue } from '../analysis/types.ts';
+import { isSubCriterion, markOf, type FindingValue } from '../analysis/types.ts';
 import { slaValues, weaker, type SlaValue } from '../analysis/values.ts';
 
 export interface PlanFinding { id: string; code: string; category: Category; nature?: Nature; obligation: Obligation; priority: Priority; title: string; statement: string; topics: Topic[]; value: FindingValue | null; weight: number | null; /** Suite donnée en revue. */ status?: string }
@@ -60,7 +60,7 @@ class Dossier {
   systems() { return systemsIn(this.text); }
   technologies() { return technologiesIn(this.text); }
   certifications() { return certificationsIn(this.text).filter((c) => /ISO|HDS|Sec/.test(c)); }
-  weightOf(re: RegExp) { return this.cat('critere').find((c) => re.test(normalize(`${c.title} ${c.statement}`)))?.weight ?? null; }
+  criterion(re: RegExp) { return this.cat('critere').find((c) => re.test(normalize(`${c.title} ${c.statement}`))) ?? null; }
 }
 interface Package {
   key: string; phase: Phase; family: string; activity: string | null; for?: ServiceType[];
@@ -234,7 +234,7 @@ export const PACKAGES: Package[] = [
     work: (_d, f) => `Sélectionner les références répondant à : « ${truncate(f[0]!.statement, 180)} », puis obtenir l’accord écrit des clients cités.`, outputs: [['Fiches de référence', 'references']], accept: () => ['Chaque référence respecte la période et le secteur demandés', 'L’accord du client cité est obtenu'], base: 0.5,
   },
   {
-    key: 'environnement', phase: 'production', family: 'Engagement environnemental', activity: 'amoa', covers: (d) => d.cat('critere').filter((f) => /environnement|rse|social/.test(normalize(f.title))), title: (d) => `Répondre au critère environnemental noté ${d.weightOf(/environnement|rse|social/) ?? ''} %`, work: () => 'Présenter des engagements vérifiables sur la conception, l’hébergement et les déplacements, avec leur mode de mesure.',
+    key: 'environnement', phase: 'production', family: 'Engagement environnemental', activity: 'amoa', covers: (d) => d.cat('critere').filter((f) => /environnement|rse|social/.test(normalize(f.title))), title: (d) => { const n = markOf(d.criterion(/environnement|rse|social/) ?? {}); return `Répondre au critère environnemental${n ? ` noté ${n}` : ''}`; }, work: () => 'Présenter des engagements vérifiables sur la conception, l’hébergement et les déplacements, avec leur mode de mesure.',
     outputs: [['Engagement environnemental', 'engagements']], accept: () => ['Chaque engagement a un indicateur et une fréquence de mesure'], base: 0.5,
   },
   {
@@ -294,7 +294,8 @@ export function buildPlan(input: PlanInput): DraftTask[] {
     const home = tasks.find((t) => t.key === byActivity[f.category]) ?? tasks.find((t) => t.key.startsWith('mco-service')) ?? tasks.find((t) => t.key === 'gouvernance') ?? tasks.find((t) => t.kind === 'tache');
     home?.findingIds.push(f.id);
   }
-  const crit = d.cat('critere'), solution = tasks.filter((t) => t.key !== 'clarification' && t.key !== 'pieces' && t.key !== 'references').map((t) => t.key), priced = input.consultationType !== 'RFI';
+  // Un sous-critère détaille la note d'un autre : il oriente l'argumentaire, sans compter comme un critère de plus.
+  const noted = d.cat('critere'), crit = noted.filter((c) => !isSubCriterion(c)), solution = tasks.filter((t) => t.key !== 'clarification' && t.key !== 'pieces' && t.key !== 'references').map((t) => t.key), priced = input.consultationType !== 'RFI';
   const gate = (key: string, g: string, title: string, description: string, after: string[], phase: Phase = 'consolidation'): DraftTask => ({ key, kind: 'jalon', gate: g, phase, family: 'Points de validation', activity: null, title, description, rationale: 'Étape de contrôle du cycle de vie.', findingIds: [], deliverables: [], acceptance: [], after, effort: null, priority: 'P2' });
   const conception = tasks.filter((t) => t.phase === 'conception').map((t) => t.key);
   if (conception.length > 2) {
@@ -303,9 +304,9 @@ export function buildPlan(input: PlanInput): DraftTask[] {
   }
   if (crit.length || input.serviceType !== 'regie') tasks.push({
     key: 'argumentaire', kind: 'tache', phase: 'consolidation', family: 'Proposition de valeur', activity: null, title: crit.length ? `Construire l’argumentaire sur les ${crit.length} critères notés` : 'Construire la synthèse exécutive et la proposition de valeur',
-    description: crit.length ? `Pour chaque critère, formuler l’argument, sa preuve et la page où il se trouve. Doser l’effort selon la pondération : ${listFr(crit.map((c) => `${lcFirst(c.title)} ${c.weight} %`))}.` : `Formuler ce qui distingue l’offre pour ${withArticle(input.clientName)}, avec des preuves tirées des contributions.`,
-    rationale: crit.length ? `Répond aux critères ${crit.map((c) => c.code).join(', ')}.` : 'Assemble les contributions validées.', findingIds: crit.map((c) => c.id), deliverables: [{ title: 'Synthèse exécutive', section: 'synthese' }],
-    acceptance: [...crit.slice(0, 5).map((c) => `Critère « ${c.title} » (${c.weight} %) : argument et preuve`), 'Aucun argument applicable tel quel à un autre client'], after: solution.concat('references'), effort: 1.5, priority: 'P1',
+    description: crit.length ? `Pour chaque critère, formuler l’argument, sa preuve et la page où il se trouve. Doser l’effort selon la pondération : ${listFr(crit.map((c) => `${lcFirst(c.title)} ${markOf(c)}`.trim()))}.` : `Formuler ce qui distingue l’offre pour ${withArticle(input.clientName)}, avec des preuves tirées des contributions.`,
+    rationale: crit.length ? `Répond aux critères ${noted.map((c) => c.code).join(', ')}.` : 'Assemble les contributions validées.', findingIds: noted.map((c) => c.id), deliverables: [{ title: 'Synthèse exécutive', section: 'synthese' }],
+    acceptance: [...crit.slice(0, 5).map((c) => `Critère « ${c.title} »${markOf(c) ? ` (${markOf(c)})` : ''} : argument et preuve`), 'Aucun argument applicable tel quel à un autre client'], after: solution.concat('references'), effort: 1.5, priority: 'P1',
   });
   const content = tasks.filter((t) => t.kind === 'tache').map((t) => t.key);
   tasks.push(gate('audit', 'audit', 'Audit qualité du dossier', 'Contrôle de cohérence, de conformité et de rédaction sur l’ensemble des contributions.', content));

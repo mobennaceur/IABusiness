@@ -6,6 +6,7 @@ import { checkSignature, extension } from '@engine/documents/parse.ts';
 import { convert, guessMapping, headerKey, isEmptyRow, locate } from '@engine/tabular.ts';
 import { plainText } from '@engine/text.ts';
 import { writeWorkbook, type CellValue } from '@engine/xlsx.ts';
+import { hiddenSql } from '../../kernel/access.ts';
 import { newId } from '../../kernel/crypto.ts';
 import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -152,7 +153,7 @@ const show = (s: Stored, r: Review) => { const { rows, attachments, ...x } = s a
 const tag = 'Import et export', kinds = z.enum(IMPORT_KINDS as [ImportKind, ...ImportKind[]]);
 
 export const importRoutes: Route[] = [
-  route({ method: 'GET', path: '/imports', tag, summary: 'Imports récents', access: 'connecte', handler: (c) => c.db.q(`select i.id, i.kind, i.file_name, i.status, i.counts, i.created_at, i.applied_at, i.affair_id, a.reference, jsonb_array_length(i.rejected) as rejected, ${PERSON('u', 'author')} from imports i left join users u on u.id = i.created_by left join affairs a on a.id = i.affair_id where i.status <> 'annule' and (i.created_by = $1 or $2) order by i.created_at desc limit 60`, [c.user.id, c.user.permissions.has('admin.donnees')]) }),
+  route({ method: 'GET', path: '/imports', tag, summary: 'Imports récents', access: 'connecte', handler(c) { const p: unknown[] = [c.user.id, c.user.permissions.has('admin.donnees')]; return c.db.q(`select i.id, i.kind, i.file_name, i.status, i.counts, i.created_at, i.applied_at, i.affair_id, a.reference, jsonb_array_length(i.rejected) as rejected, ${PERSON('u', 'author')} from imports i left join users u on u.id = i.created_by left join affairs a on a.id = i.affair_id where i.status <> 'annule' and (i.created_by = $1 or $2) and not ${hiddenSql(c.user, p)} order by i.created_at desc limit 60`, p); } }),
   route({ method: 'GET', path: '/imports/modeles/:nature', tag, summary: 'Modèle de fichier à remplir', access: 'connecte', async handler(c) {
     const kind = kinds.safeParse(c.params.nature); if (!kind.success) throw notFound('Modèle');
     const def = IMPORTS[kind.data], head = { bold: true, fill: '0D2A4A', color: 'FFFFFF' };

@@ -7,7 +7,7 @@ import { CHATTER, DESIRED, LANGUAGES, MAIL_HEADER } from './analysis/lexicon.ts'
 import { rankOf } from './analysis/chapters.ts';
 import { certificationsIn, systemsIn, technologiesIn, toNumber } from './analysis/rules.ts';
 import { WORD_NUM } from './analysis/values.ts';
-import { normalize, sentences, truncate } from './text.ts';
+import { normalize, sentences, tidy, truncate } from './text.ts';
 
 export interface MissionDraft {
   title: string; headcount: number; context: string; responsibilities: string[]; skills: { name: string; required: boolean }[]; functionalSkills: string[]; seniority: Seniority | null; minYears: number | null; certifications: string[];
@@ -102,7 +102,8 @@ const PART_TIME = /\bmi-temps\b|\btemps partiel\b|(?:\bà raison de |\b)(\d(?:[.
 const TERMS = /\b(?:tjm|budget|tarif|demarrage|debut|duree|teletravail|sur site|basee? a|experience|ans de|certifications?|anglais|francais|€|a partir du|nombre de)\b|^(?:lieu|competences?|langues?|profils?|technologies)\b/;
 /** Niveau écrit en toutes lettres : « des profils seniors ». Il l'emporte sur celui que donnent les années d'expérience. */
 const LEVELS: [Seniority, RegExp][] = [['expert', /\bexperts?\b(?! (?:comptable|judiciaire))/], ['senior', /\bseniors?\b/], ['confirme', /\bconfirme(?:e|s|es)?\b/], ['junior', /\b(?:juniors?|debutante?s?)\b/]];
-export function extractMissions(all: SourcePassage[]): MissionDraft[] {
+export function extractMissions(source: SourcePassage[]): MissionDraft[] {
+  const all = source.map(tidy);
   // « Profil A - Chef de projet MOE », seul sur sa ligne dans un courriel, ouvre une mission au même titre qu'un vrai titre.
   const opens = (p: SourcePassage): SourcePassage => (p.kind === 'texte' && p.text.length < 110 && !/[.;]$/.test(p.text) && /^(?:profil|poste|mission|besoin)\s+(?:n°\s*)?(?:[a-z]|\d{1,2})\s*[-–:.)]\s*\S/i.test(p.text) ? { ...p, kind: 'titre' } : p);
   const passages = all.map(opens).filter((p) => p.kind !== 'texte' || !(MAIL_HEADER.test(normalize(p.text)) || (CHATTER.test(normalize(p.text)) && p.text.length < 160)));

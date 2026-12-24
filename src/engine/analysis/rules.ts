@@ -6,13 +6,13 @@
 import type { Category, Priority, ServiceType } from '@shared/domain.ts';
 import { findDates, formatDay, formatTime } from '@shared/dates.ts';
 import { capitalize, euros, lcFirst, listFr, phrase, plural } from '@shared/format.ts';
-import { has, jaccard, normalize, sentences, stems, truncate } from '../text.ts';
+import { has, jaccard, normalize, sentences, stems, tidy, truncate } from '../text.ts';
 import { ASKED, ASSISTED, BUYER_ACTION, CAPABILITY, CATEGORY_TERMS, CERTIFICATIONS, CHATTER, CODED, DELAY, DESIRED, DUTY, ELIMINATORY, ENGAGED, EXCLUDED, FIRM_CHAPTER, FORMAL, FUTURE_PASSIVE, FUTURE_VERB, GIVES, HOSTILE, LEGACY, MAIL_HEADER, MANDATORY, NORMATIVE, NOWADAYS, OWED, PERMISSIVE, POSTPONED, PRESENT_STATE, PROVIDER, SEEKS, SYSTEMS, TECHNOLOGIES, TIMED, TOPICS, USER_CAN, VAGUE, type Topic } from './lexicon.ts';
 import { Outline } from './chapters.ts';
 import { criteriaIn, nested, type Criterion } from './criteria.ts';
 import { buyerIn, subjectIn } from './identity.ts';
 import { datesIn, INFORMATIVE, PROCEDURE, ROLE_LABEL, type ReadDate } from './schedule.ts';
-import type { AffairHints, AnalysisContext, AnalysisResult, BriefSection, DraftFinding, FindingValue, SourcePassage } from './types.ts';
+import { isSubCriterion, markOf, type AffairHints, type AnalysisContext, type AnalysisResult, type BriefSection, type DraftFinding, type FindingValue, type SourcePassage } from './types.ts';
 import { budgetIn, clientHours, contractLength, coverage, durations, NUM, slaValues, toNumber, UNIT_LABEL, VAT, measuresIn, volumesIn, weaker, type Length, type Money, type SlaValue, type Volume } from './values.ts';
 import { binds, isBuyer, isInfinitive, isJob, isMission, voiceOf } from './voice.ts';
 
@@ -239,7 +239,8 @@ interface Raw { f: DraftFinding; norm: string; doc: string }
 /** « 48 mois » se dit « 4 ans », « 18 mois » reste « 18 mois ». */
 export const span = (months: number): string => (months >= 12 && months % 12 === 0 ? plural(months / 12, 'an') : `${months} mois`);
 
-export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext): AnalysisResult {
+export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): AnalysisResult {
+  const passages = source.map(tidy);
   const out: Raw[] = [];
   const add = (p: SourcePassage | null, excerpt: string | null, f: Partial<DraftFinding> & Pick<DraftFinding, 'category' | 'title' | 'statement'>) => {
     const norm = normalize(f.statement);
@@ -401,7 +402,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
   const hints: AffairHints = {};
   if (criteria.length) {
     const { main, under } = nested(criteria); criteria = main;
-    for (const c of under) push({ ...base(c.p, c.s), category: 'critere', nature: 'fait', title: truncate(`${c.parent}, dont ${lcFirst(c.label)}`, 110), statement: `${c.label} : ${fr(c.weight)} % de la note, compris dans « ${c.parent} ».`, priority: 'P3', topics: topicsOf(normalize(c.p.text)), confidence: 'haute' });
+    for (const c of under) push({ ...base(c.p, c.s), category: 'critere', nature: 'fait', title: truncate(`${c.parent}, dont ${lcFirst(c.label)}`, 110), statement: `${c.label} : ${fr(c.weight)} % de la note, compris dans « ${c.parent} ».`, priority: 'P3', topics: topicsOf(normalize(c.p.text)), confidence: 'haute', value: { kind: 'critere', within: c.parent, items: [{ label: c.label, weight: c.weight }] } });
     const sum = criteria.reduce((n, c) => n + c.weight, 0);
     for (const c of criteria) push({ ...base(c.p, c.s), category: 'critere', nature: 'fait', title: c.label, statement: `${c.label} : ${fr(c.weight)} % de la note${c.written ? ` (${fr(c.written)} points)` : ''}`, priority: c.weight >= 30 ? 'P1' : c.weight >= 15 ? 'P2' : 'P3', weight: c.weight, topics: topicsOf(normalize(c.p.text)), confidence: 'haute', value: { kind: 'critere', items: [{ label: c.label, weight: c.weight }] } });
     if (Math.abs(sum - 100) > 0.5) push({ ...base(criteria[0]!.p, criteria[0]!.p.text), category: 'contradiction', nature: 'a_confirmer', title: `Pondération des critères : total de ${sum} %`, statement: `Les critères relevés totalisent ${sum} % au lieu de 100 %. Un critère manque ou une pondération est erronée.`, priority: 'P2', topics: [], confidence: 'moyenne', question: `Le total des pondérations relevées est de ${sum} %. Pouvez-vous confirmer la grille de notation complète ?` });
@@ -541,14 +542,14 @@ export function briefFrom(f: DraftFinding[]): BriefSection[] {
   const order = { P1: 0, P2: 1, P3: 2, P4: 3 }, sorted = (l: { x: DraftFinding; i: number }[]) => l.sort((a, b) => order[a.x.priority] - order[b.x.priority]);
   const section = (title: string, items: BriefSection['items']): BriefSection[] => (items.length ? [{ title, items }] : []);
   const lines = (l: { x: DraftFinding; i: number }[], full = false) => l.map(({ x, i }) => ({ text: full ? x.statement : x.title, refs: [i] }));
-  const dayOf = (x: DraftFinding) => (x.value?.kind === 'date' ? x.value.day : ''), dates = idx((x) => x.category === 'planning' && x.value?.kind === 'date', 5).sort((a, b) => dayOf(a.x).localeCompare(dayOf(b.x))), vol = idx((x) => x.category === 'volumetrie', 8), crit = idx((x) => x.category === 'critere', 8);
+  const dayOf = (x: DraftFinding) => (x.value?.kind === 'date' ? x.value.day : ''), dates = idx((x) => x.category === 'planning' && x.value?.kind === 'date', 5).sort((a, b) => dayOf(a.x).localeCompare(dayOf(b.x))), vol = idx((x) => x.category === 'volumetrie', 8), crit = idx((x) => x.category === 'critere' && !isSubCriterion(x), 8);
   const must = f.filter((x) => x.obligation === 'obligatoire').length;
   return [
     ...section('Le besoin', [...lines(idx((x) => x.category === 'objectif', 4), true), ...lines(idx((x) => x.category === 'contexte', 2), true)]),
     ...section('Le périmètre', vol.length ? [{ text: `Volumes relevés : ${listFr(vol.map(({ x }) => phrase(x.title)))}.`, refs: vol.map((v) => v.i) }, { text: `${plural(must, 'exigence obligatoire relevée', 'exigences obligatoires relevées')} dans le dossier.`, refs: [] }] : [{ text: `${plural(must, 'exigence obligatoire relevée', 'exigences obligatoires relevées')} dans le dossier.`, refs: [] }]),
     ...section('Le calendrier', [...lines(dates), ...lines(idx((x) => x.value?.kind === 'duree', 1))]),
     ...section('Hors périmètre', idx((x) => x.category === 'exclusion', 8).map(({ x, i }) => ({ text: capitalize(x.title.replace(/^Hors périmètre : /, '')), refs: [i] }))),
-    ...section('Ce qui sera noté', crit.length ? [{ text: listFr(crit.sort((a, b) => (b.x.weight ?? 0) - (a.x.weight ?? 0)).map(({ x }) => `${lcFirst(x.title)} (${x.weight} %)`)).replace(/^./, (c) => c.toUpperCase()) + '.', refs: crit.map((c) => c.i) }] : []),
+    ...section('Ce qui sera noté', crit.length ? [{ text: listFr(crit.sort((a, b) => (b.x.weight ?? 0) - (a.x.weight ?? 0)).map(({ x }) => `${lcFirst(x.title)}${markOf(x) ? ` (${markOf(x)})` : ''}`)).replace(/^./, (c) => c.toUpperCase()) + '.', refs: crit.map((c) => c.i) }] : []),
     ...section('Ce qui peut éliminer l’offre', lines(idx((x) => x.category === 'eliminatoire', 6), true)),
     ...section('À clarifier avant de s’engager', lines(sorted(idx((x) => x.category === 'contradiction' || (x.category === 'manquant' && x.priority !== 'P4') || x.category === 'ambiguite', 40)).slice(0, 7))),
     ...section('Risques à traiter', lines(sorted(idx((x) => x.category === 'risque', 12)).slice(0, 5), true)),

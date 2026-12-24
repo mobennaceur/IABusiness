@@ -1,7 +1,7 @@
 /** Construit le plan du deck à partir des contributions validées, du dossier et du chiffrage approuvé. La structure suit le contenu disponible et le poids des critères. */
 import { SECTIONS, type Section, type ServiceType } from '@shared/domain.ts';
 import { findDates, formatDay, type Day } from '@shared/dates.ts';
-import { euros, num, plural, withArticle } from '@shared/format.ts';
+import { cents, euros, num, plural, withArticle } from '@shared/format.ts';
 import { isGuess, type PlanFinding } from '../planning/packages.ts';
 import { containment, normalize, sentences, stems, truncate } from '../text.ts';
 import type { SlideContent, SlideDraft } from './model.ts';
@@ -107,7 +107,7 @@ export function buildOutline(i: OutlineInput): SlideDraft[] {
     if (i.serviceType === 'regie' && e.rates?.length) add('chiffrage', 'Conditions financières', { kind: 'tableau', columns: ['Mission', 'Intervenant', 'TJM HT'], rows: e.rates.map((r) => [r.mission, r.name, r.rate ? euros(r.rate) : 'À confirmer']) }, source);
     // Le détail remis au client s'additionne : la provision pour aléas est déjà répartie dans chaque montant.
     const notes = e.assumptions.slice(0, 4).map((a) => truncate(a, 150));
-    if (i.serviceType === 'mco' && e.monthly) add('chiffrage', 'Structure du prix', { kind: 'prix', lines: [...(e.transition ? [{ label: 'Prise en charge', detail: 'une fois', amount: e.transition }] : []), { label: 'Service récurrent', detail: `${euros(e.monthly)} par mois pendant ${e.months} mois`, amount: e.monthly * e.months }, ...(e.oneOff ? [{ label: 'Interventions ponctuelles', amount: e.oneOff }] : [])], total: e.total, totalLabel: `Total sur ${e.months} mois HT`, notes }, source);
+    if (i.serviceType === 'mco' && e.monthly) add('chiffrage', 'Structure du prix', { kind: 'prix', lines: [...(e.transition ? [{ label: 'Prise en charge', detail: 'une fois', amount: e.transition }] : []), { label: 'Service récurrent', detail: `${Number.isInteger(e.monthly) ? euros(e.monthly) : cents(e.monthly * 100)} par mois pendant ${e.months} mois`, amount: e.monthly * e.months }, ...(e.oneOff ? [{ label: 'Interventions ponctuelles', amount: e.oneOff }] : [])], total: e.total, totalLabel: `Total sur ${e.months} mois HT`, notes }, source);
     // Un forfait garde ses lots, même s'il comprend un service récurrent : celui-ci est un lot parmi d'autres, sur sa durée.
     else if (i.serviceType !== 'regie') add('chiffrage', 'Prix par lot', { kind: 'prix', lines: e.lots.map((l) => ({ label: l.label, ...(l.recurring ? { detail: `${euros(Math.round(l.sell / e.months))} par mois pendant ${e.months} mois` } : {}), amount: l.sell })), total: e.total, totalLabel: e.lots.some((l) => l.recurring) ? `Total HT, service compris sur ${e.months} mois` : 'Total forfaitaire HT', notes }, source);
   }

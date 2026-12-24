@@ -3,6 +3,7 @@ import { BRAND } from '@shared/brand.ts';
 import { dayOf, timeOf, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { mailChoice, MAIL_TOPICS } from '@shared/letters.ts';
+import { loadPrincipal, openNotice } from './kernel/access.ts';
 import type { Host } from './kernel/core.ts';
 import { canMail, postMail } from './kernel/mail.ts';
 
@@ -16,7 +17,8 @@ export async function sendReminders(host: Host, now = new Date()): Promise<numbe
     const c = mailChoice(p.preferences), kinds = c.sujets.flatMap((s) => [...MAIL_TOPICS[s].kinds]);
     if (c.rythme === 'jour' && (hour < DAILY_FROM || (p.lastAt && dayOf(p.lastAt) === today()))) continue;
     // Au-delà de trois jours, une notification ancienne n'apprend plus rien : elle reste dans l'application.
-    const list = await db.q<any>(`select id, title, body from notifications where user_id = $1 and read_at is null and mailed_at is null and kind = any($2::text[]) and created_at > now() - interval '3 days' order by created_at desc`, [p.id, kinds]);
+    const who = await loadPrincipal(db, p.id); if (!who) continue;
+    const args: unknown[] = [p.id, kinds], list = await db.q<any>(`select n.id, n.title, n.body from notifications n where n.user_id = $1 and n.read_at is null and n.mailed_at is null and n.kind = any($2::text[]) and n.created_at > now() - interval '3 days' and ${openNotice(who, args)} order by n.created_at desc`, args);
     if (!list.length) continue;
     const more = list.length - MAX, body = [`Bonjour ${p.firstName},`, ...list.slice(0, MAX).map((n) => [n.title, n.body].filter(Boolean).join('\n')), more > 0 ? `Et ${plural(more, 'autre notification', 'autres notifications')} dans l’application.` : null, 'Le rythme de ces messages se règle dans votre profil.'].filter(Boolean).join('\n\n');
     await db.tx(async (t) => {

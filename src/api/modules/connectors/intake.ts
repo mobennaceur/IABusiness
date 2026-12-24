@@ -5,6 +5,7 @@ import { INTAKE_STATUSES } from '@shared/connectors.ts';
 import { isArchive } from '@engine/documents/archive.ts';
 import { mimeOf, unread } from '@engine/documents/parse.ts';
 import type { Host } from '../../kernel/core.ts';
+import { hiddenSql, type Principal } from '../../kernel/access.ts';
 import { newId } from '../../kernel/crypto.ts';
 import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -42,10 +43,11 @@ export async function receive(host: Host, r: Received): Promise<{ id: string; st
     return { id, state: 'creee' };
   });
 }
-const intakeOf = async (db: Db, id: string) => { const r = await db.one<any>(`select * from intake where id = $1`, [id]); if (!r) throw notFound('Réception'); return r; };
+/** Une réception devenue affaire en porte les pièces : elle se ferme avec elle quand l'affaire est restreinte. */
+const intakeOf = async (c: { db: Db; user: Principal }, id: string) => { const p: unknown[] = [id], r = await c.db.one<any>(`select i.* from intake i left join affairs a on a.id = i.affair_id where i.id = $1 and not ${hiddenSql(c.user, p)}`, p); if (!r) throw notFound('Réception'); return r; };
 /** L'affaire ouverte depuis une réception en reprend les pièces, et garde le lien avec l'opportunité d'origine. */
 onOpened.reception = async (c, receptionId, affairId) => {
-  const r = await intakeOf(c.db, receptionId);
+  const r = await intakeOf(c, receptionId);
   if (r.status !== 'a_traiter') throw conflict('Cette réception a déjà été traitée.');
   const refused: string[] = [];
   for (const f of r.files) { try { await addDocument(c.host, c.db, c.user, { affairId, fileName: f.name, bytes: await c.host.blobs.get(c.db, f.key), from: 'une réception' }, c.requestId); } catch (e) { if (!(e instanceof AppError)) throw e; refused.push(`${f.name} : ${e.message}`); } }
@@ -55,16 +57,16 @@ onOpened.reception = async (c, receptionId, affairId) => {
 const access = { profil: 'affaire.creer' as const }, feature = 'connecteurs' as const, tag = 'Réceptions';
 export const intakeRoutes: Route[] = [
   route({ method: 'GET', path: '/receptions', tag, feature, summary: 'Consultations reçues par les connecteurs', access, query: z.object({ statut: z.enum(Object.keys(INTAKE_STATUSES) as [keyof typeof INTAKE_STATUSES, ...(keyof typeof INTAKE_STATUSES)[]]).optional() }),
-    handler: async (c) => (await c.db.q<any>(`select i.*, k.name as connection, a.reference, ${PERSON('u', 'decider')} from intake i left join connections k on k.id = i.connection_id left join affairs a on a.id = i.affair_id left join users u on u.id = i.decided_by where ($1::text is null or i.status = $1) order by (i.status = 'a_traiter') desc, i.due_at nulls last, i.received_at desc limit 300`, [c.query.statut ?? null])).map(({ data, files, ...r }) => ({ ...r, ignored: data?.ecartes ?? [], files: files.map((f: any, rank: number) => ({ rank, name: f.name, type: f.type, size: f.size })) })) }),
-  route({ method: 'GET', path: '/receptions/:id/fichiers/:rang', tag, feature, summary: 'Télécharger une pièce reçue', access, async handler(c) { const f = (await intakeOf(c.db, c.params.id!)).files[Number(c.params.rang)]; if (!f) throw notFound('Pièce'); return file(await c.host.blobs.get(c.db, f.key), f.name, f.type); } }),
+    async handler(c) { const p: unknown[] = [c.query.statut ?? null]; return (await c.db.q<any>(`select i.*, k.name as connection, a.reference, ${PERSON('u', 'decider')} from intake i left join connections k on k.id = i.connection_id left join affairs a on a.id = i.affair_id left join users u on u.id = i.decided_by where ($1::text is null or i.status = $1) and not ${hiddenSql(c.user, p)} order by (i.status = 'a_traiter') desc, i.due_at nulls last, i.received_at desc limit 300`, p)).map(({ data, files, ...r }) => ({ ...r, ignored: data?.ecartes ?? [], files: files.map((f: any, rank: number) => ({ rank, name: f.name, type: f.type, size: f.size })) })); } }),
+  route({ method: 'GET', path: '/receptions/:id/fichiers/:rang', tag, feature, summary: 'Télécharger une pièce reçue', access, async handler(c) { const f = (await intakeOf(c, c.params.id!)).files[Number(c.params.rang)]; if (!f) throw notFound('Pièce'); return file(await c.host.blobs.get(c.db, f.key), f.name, f.type); } }),
   route({ method: 'POST', path: '/receptions/:id/ecarter', tag, feature, summary: 'Écarter une réception', access, body: z.object({ note: z.string().trim().min(3, 'indiquez pourquoi').max(400) }), async handler(c) {
-    const r = await intakeOf(c.db, c.params.id!);
+    const r = await intakeOf(c, c.params.id!);
     if (r.status !== 'a_traiter') throw conflict('Cette réception a déjà été traitée.');
     await c.db.update('intake', r.id, { status: 'ecartee', decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: c.body.note });
     await journal(c.db, c.user, { action: 'ecarter', objectType: 'reception', objectId: r.id, summary: `Réception écartée : ${r.title}`, details: { motif: c.body.note } }, c.requestId);
   } }),
   route({ method: 'POST', path: '/receptions/:id/reprise', tag, feature, summary: 'Remettre une réception écartée dans la liste', access, async handler(c) {
-    const r = await intakeOf(c.db, c.params.id!);
+    const r = await intakeOf(c, c.params.id!);
     if (r.status !== 'ecartee') throw conflict('Seule une réception écartée se reprend.');
     await c.db.update('intake', r.id, { status: 'a_traiter', decidedBy: null, decidedAt: null, decisionNote: null });
   } }),

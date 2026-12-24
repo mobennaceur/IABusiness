@@ -88,6 +88,7 @@ export async function dateGaps(db: Db, a: { id: string; state?: string; submitte
 /** Garde les dates du dossier d'affaire cohérentes entre elles. */
 function checkDates(a: Partial<Record<string, any>>): void {
   const due = a.dueAt ? dayOf(a.dueAt) : null;
+  if (a.receivedOn && a.receivedOn > today()) throw invalid('La date de réception est dans le futur.');
   if (a.publishedOn && a.receivedOn && a.publishedOn > a.receivedOn) throw invalid('La date de réception précède la date de publication.');
   if (due && a.receivedOn && a.receivedOn > due) throw invalid('La date limite de remise précède la date de réception.');
   if (due && a.defenseOn && a.defenseOn < due) throw invalid('La soutenance ne peut pas précéder la remise.');
@@ -252,6 +253,8 @@ export const affairRoutes: Route[] = [
     method: 'POST', path: '/affaires/:affairId/resultat', tag: 'Cycle de vie', summary: 'Enregistrer le résultat de la consultation', access: { affaire: 'affaire.modifier' }, body: z.object({ outcome: z.enum(['gagnee', 'perdue', 'sans_suite']), on: day, note: z.string().trim().max(2000).optional(), awardedAmount: z.number().positive().nullish() }),
     async handler(c) {
       if (c.affair.stage !== 'resultat') throw conflict('L’affaire n’attend pas de résultat à cette étape.');
+      if (c.body.on > today()) throw invalid('La date de la décision est dans le futur.');
+      if (c.affair.submittedAt && c.body.on < dayOf(c.affair.submittedAt)) throw invalid(`La décision ne peut pas précéder la remise de l’offre, le ${formatDay(dayOf(c.affair.submittedAt))}.`);
       await c.db.update('affairs', c.affair.id, { outcome: c.body.outcome, outcomeOn: c.body.on, outcomeNote: c.body.note ?? null, awardedAmount: c.body.awardedAmount ?? null });
       await journal(c.db, c.user, { action: 'resultat', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: `Résultat : ${OUTCOMES[c.body.outcome].toLowerCase()} le ${formatDay(c.body.on)}`, details: c.body }, c.requestId);
     },

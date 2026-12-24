@@ -8,6 +8,7 @@ import { FirstPassword } from './entry/SignIn.tsx';
 import { api, setToken, whenExpired, whenGated } from './lib/api.ts';
 import { SessionProvider, settingsOnly, useApi, useSession } from './lib/hooks.tsx';
 import { Guard } from './shell/Guard.tsx';
+import { forgetOrigin } from './shell/origin.ts';
 import { Shell } from './shell/Shell.tsx';
 import { Body, Notice, Skeleton } from './ui/index.tsx';
 
@@ -22,7 +23,7 @@ export function App() {
   const state = useApi<any>('/etat', { staleTime: Infinity }), me = useApi<any>('/moi', { retry: false }), q = useQueryClient(), go = useNavigate(), { pathname } = useLocation(), last = useRef<string | null>(null), [out, setOut] = useState(false), operating = pathname.startsWith('/plateforme');
   if (me.data?.id) last.current = me.data.id;
   // À la sortie, l'état public est relu : la liste des comptes a pu changer, notamment après une réinitialisation depuis un autre onglet.
-  const quit = useCallback(() => { setOut(true); void q.invalidateQueries({ queryKey: ['/etat'] }); }, [q]), leave = useCallback(() => { setToken(null); quit(); go('/', { replace: true }); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q, quit, go]);
+  const quit = useCallback(() => { setOut(true); void q.invalidateQueries({ queryKey: ['/etat'] }); }, [q]), leave = useCallback(() => { setToken(null); forgetOrigin(); quit(); go('/', { replace: true }); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q, quit, go]);
   const again = useCallback(async () => { await me.refetch(); setOut(false); }, [me]);
   useEffect(() => whenExpired(quit), [quit]);
   // L'entreprise vient d'imposer un second facteur : le profil relu mène à sa mise en place.
@@ -31,7 +32,7 @@ export function App() {
   if (state.error && !state.data) return <Body className="pt-6"><Notice tone="critique" title="L’application ne répond pas">{state.error.message}</Notice></Body>;
   if (!state.data || (me.isPending && !out && !operating)) return <Body className="pt-6"><Skeleton lines={6} /></Body>;
   // Après une session expirée, la même personne retrouve sa page ; une autre repart de son accueil.
-  const enter = async () => { const before = last.current; q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); const now = (await me.refetch()).data?.id; if (before && now !== before) go('/', { replace: true }); setOut(false); };
+  const enter = async () => { const before = last.current; q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); const now = (await me.refetch()).data?.id; if (before && now !== before) { forgetOrigin(); go('/', { replace: true }); } setOut(false); };
   const inside = operating ? <Suspense fallback={<Body className="pt-6"><Skeleton lines={8} /></Body>}><Guard at={pathname}><Platform state={state.data} /></Guard></Suspense>
     : out || me.error ? <Entry state={state.data} onDone={() => void enter()} />
       : me.data?.mustChangePassword ? <FirstPassword name={me.data.firstName} onDone={() => void me.refetch()} onLeave={() => { void api.del('/session').catch(() => {}); leave(); }} />

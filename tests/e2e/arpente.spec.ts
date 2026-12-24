@@ -6,17 +6,16 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Page } from '@playwright/test';
+import { enter, HOME, ready } from './appli.ts';
+import { CONSOLE, misread, PAGES, TABS } from './ecrans.ts';
 
-const LIMIT = process.env.ARPENTE === '1' ? 60 : +(process.env.ARPENTE ?? 0), DEPTH = 3, SITE = 'http://127.0.0.1:4190/';
+const LIMIT = process.env.ARPENTE === '1' ? 60 : +(process.env.ARPENTE ?? 0), DEPTH = 3;
 test.describe.configure({ timeout: 900_000 });
 
-const TABS = ['documents', 'analyse', 'taches', 'timeline', 'audit', 'chiffrage', 'validation', 'proposition', 'rex', 'journal', 'synthese'], ADMIN = ['utilisateurs', 'roles', 'organisation', 'chiffrage', 'grilles', 'modeles', 'circuits', 'reglages', 'ia', 'integrations', 'travaux', 'journal', 'donnees'];
-/** Compte, puis écrans. « 012/taches » désigne une rubrique de l'affaire AFF-2026-012. Une préparation peut précéder, pour partir d'un brouillon. */
+/** Compte, puis écrans. Une rubrique d'affaire s'écrit « nom de l'affaire | rubrique ». Une préparation peut précéder, pour partir d'un brouillon. */
 const PLAN: [who: string, screens: string[], before?: string[]][] = [
-  ['Roussel', ['/', '/mes-affaires', '/portefeuille', '/contributions', '/staffing', '/chiffrages', '/validations', '/connaissance', '/clients', '/reporting', '/affaires/nouvelle', ...['010', '011', '012', '015'].flatMap((n) => TABS.map((t) => `${n}/${t}`))]],
-  ['Roussel', ['012/chiffrage'], ['Établir le chiffrage', 'Chiffrer']], ['Roussel', ['010/proposition'], ['Composer la proposition', 'Composer']], ['Kessler', ['013/chiffrage'], ['Établir le chiffrage', 'Chiffrer']],
-  ['Ferrand', TABS.map((t) => `009/${t}`)], ['Kessler', [...TABS, 'staffing'].map((t) => `013/${t}`)], ['Lacaze', ['/', '/contributions', '/staffing?vue=vivier', '/validations', '012/taches', '013/staffing']], ['Fontaine', ['/', '/contributions', '012/taches', '012/documents']],
-  ['Marchetti', ['/', '/validations', '/staffing', '/connaissance', '/clients', '010/validation', '010/audit']], ['Vasseur', ['/validations', '/reporting', '/connaissance', '/clients', '011/audit']], ['Noël', ADMIN.map((k) => `/administration/${k}`)],
+  ...PAGES, ...TABS.map(([who, name, tabs]): [string, string[]] => [who, tabs.map((t) => `${name.source} | ${t}`)]), ['Marchetti', ['/', '/validations', '/statistiques', '/clients']], ['Garnier', ['/', '/validations', '/chiffrages']],
+  ['Kessler', ['Renfort de l’équipe | staffing', 'Renfort de l’équipe | chiffrage', 'Renfort de l’équipe | analyse']], ['Exploitant', CONSOLE],
 ];
 /** Ces boutons quittent l'écran ou effacent la base : ils ont leurs propres tests. */
 const SKIP = /réinitialiser la démonstration|effacer|restaurer une sauvegarde/i, PRESSABLE = 'button, [role=menuitem], [role=radio], summary';
@@ -45,7 +44,7 @@ const fill = (p: Page) => p.evaluate((top) => {
 let seed = '';
 test.beforeAll(async () => {
   seed = mkdtempSync(join(tmpdir(), 'adjugo-arpente-')); const c = await chromium.launchPersistentContext(seed, options), p = await c.newPage();
-  await p.goto(SITE); await expect(p.getByText(/compte de démonstration/i).first()).toBeVisible({ timeout: 120_000 }); await p.waitForTimeout(2_000); await c.close();
+  await p.goto(HOME); await ready(p, 160_000); await p.waitForTimeout(2_000); await c.close();
 });
 test.afterAll(() => rmSync(seed, { recursive: true, force: true }));
 
@@ -54,16 +53,17 @@ for (const [who, screens, before] of LIMIT ? PLAN : []) for (const screen of scr
   const c = await chromium.launchPersistentContext(dir, options), p = await c.newPage(), faults: string[] = []; let path: string[] = [];
   p.on('pageerror', (e) => faults.push(`${path.join(' > ')} : ${e.message}`)); p.on('dialog', (d) => void d.dismiss());
   try {
-    await p.goto(SITE); for (const r of ['Commercial', 'Responsable d’activité', 'Contributeur', 'Directeur de division', 'Direction commerciale', 'Autorité financière', 'Administrateur']) { await p.getByRole('radio', { name: r, exact: true }).click({ timeout: 60_000 }); const b = p.locator('main li button', { hasText: who }); if (await b.count()) { await b.first().click(); break; } } await expect(p.locator('#contenu')).toBeVisible();
-    const goto = (h: string) => p.evaluate((x) => { location.hash = x; }, h), number = /^(\d{3})\/(.*)$/.exec(screen); let route = screen;
-    if (number) { await goto('/portefeuille?etat=toutes'); route = `${(await p.locator('table tr', { hasText: `AFF-2026-${number[1]}` }).locator('a').first().getAttribute('href'))!.slice(1)}/${number[2]}`; }
-    const home = async () => { for (let i = 0; i < 4 && (await p.locator('dialog[open]').count()); i++) await p.keyboard.press('Escape'); await goto('/recherche-vide'); await goto(route); await p.waitForTimeout(150); await p.waitForFunction(() => !document.querySelector('#contenu [aria-label="Chargement"]'), null, { timeout: 15_000 }).catch(() => {}); await p.waitForFunction(() => (document.querySelector('#contenu') as HTMLElement).innerText.length > 40, null, { timeout: 15_000 }).catch(() => {}); await p.waitForTimeout(200); };
+    await p.goto(HOME); await ready(p); if (who === 'Exploitant') { await p.getByRole('button', { name: /^Exploitant de la plateforme/ }).click(); await expect(p.getByRole('navigation', { name: 'Rubriques' }).first()).toBeVisible({ timeout: 20_000 }); } else await enter(p, who);
+    const goto = (h: string) => p.evaluate((x) => { location.hash = x; }, h), [affair, tab] = screen.split(' | '); let route = screen;
+    if (tab) { await goto('/portefeuille?etat=toutes'); const link = p.locator('#contenu').getByRole('link', { name: new RegExp(affair!) }).first(); await expect(link).toBeVisible(); route = `${(await link.getAttribute('href'))!.slice(1).split('/').slice(0, 3).join('/')}/${tab}`; }
+    const home = async () => { for (let i = 0; i < 4 && (await p.locator('dialog[open]').count()); i++) await p.keyboard.press('Escape'); await goto('/aide'); await goto(route); await p.waitForTimeout(150); await p.waitForFunction(() => !document.querySelector('#contenu [aria-label="Chargement"]'), null, { timeout: 15_000 }).catch(() => {}); await p.waitForFunction(() => (document.querySelector('#contenu') as HTMLElement).innerText.length > 40, null, { timeout: 15_000 }).catch(() => {}); await p.waitForTimeout(200); };
     if (before) { await home(); for (const n of before) await expect.poll(() => press(p, n), { timeout: 20_000 }).toBe('ok'); await p.waitForTimeout(8_000); }
     const queue: string[][] = [[]], done = new Set<string>(); let n = 0;
     for (; queue.length && n < LIMIT; n++) {
       path = queue.shift()!; await home(); let state = 'ok';
       for (const [i, name] of path.entries()) { const last = i === path.length - 1; if (i) await fill(p); state = await press(p, name); if (state === 'inactif') { await fill(p); await p.waitForTimeout(120); state = await press(p, name); } if (state === 'absent' && last && i) { await home(); state = await press(p, name); } if (state === 'inactif') break; await p.waitForTimeout(last ? 700 : 350); }
       if (await p.getByText('Cet écran ne s’est pas affiché').count()) { faults.push(`${path.join(' > ')} : écran cassé`); await p.reload(); await expect(p.locator('#contenu')).toBeVisible(); continue; }
+      for (const t of await misread(p)) faults.push(`${path.join(' > ') || 'à l’ouverture'} : affiche « ${t} »`);
       if (state !== 'ok' || path.length >= DEPTH) continue;
       const { page, list } = await buttons(p); for (const [key, name] of list) { const id = page ? key : `${path.join(' > ')} > ${key}`; if (done.has(id) || SKIP.test(name) || (!page && /^(Fermer|Annuler)$/.test(name))) continue; done.add(id); queue.push(page ? [name] : [...path, name]); }
     }

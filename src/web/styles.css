@@ -100,7 +100,7 @@
   h3 { @apply text-base font-bold; }
   .chiffres, td, time { font-variant-numeric: tabular-nums; }
   button, [role='button'], summary, select, label[for], input[type='checkbox'], input[type='radio'], input[type='range'] { cursor: pointer; }
-  button:disabled { cursor: not-allowed; }
+  button:is(:disabled, [aria-disabled=true]) { cursor: not-allowed; }
   input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--color-accent); }
   /* Un cadre qui défile sert de repère à ses textes réservés aux lecteurs d'écran ; sans quoi, placés hors du cadre, ils élargissent la page. */
   .overflow-x-auto, .overflow-y-auto { position: relative; }

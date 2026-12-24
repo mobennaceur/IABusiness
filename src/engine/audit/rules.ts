@@ -4,6 +4,7 @@ import { AUDIT_AXES } from '@shared/domain.ts';
 import { businessDaysBetween, findDates, formatDay, type Day } from '@shared/dates.ts';
 import { lcFirst, listFr, num, ofName, plural, withArticle } from '@shared/format.ts';
 import { systemsIn, technologiesIn } from '../analysis/rules.ts';
+import { isSubCriterion, markOf } from '../analysis/types.ts';
 import { slaValues, UNIT_LABEL, volumesIn, weaker, type SlaValue } from '../analysis/values.ts';
 import { clientText, isGuess, saidByClient, type Lesson, type PlanFinding } from '../planning/packages.ts';
 import { project, type Edge } from '../planning/schedule.ts';
@@ -75,9 +76,10 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
     const absent = t.findingIds.map((id) => required.find((f) => f.id === id)).filter((f): f is PlanFinding => !!f && !['eliminatoire', 'critere', 'planning', 'budget', 'livrable'].includes(f.category) && containment(stems(f.title), own) < 0.34 && containment(stems(f.title), corpusStems) < 0.6);
     if (absent.length) add('conformite', 'exigence_non_traitee', absent.length > 2 ? 'majeure' : 'mineure', D(d), absent.map((f) => `${f.code} ${f.title}`).slice(0, 5).join(' ; '), `${plural(absent.length, 'exigence rattachée', 'exigences rattachées')} à cette contribution ${absent.length > 1 ? 'ne sont pas abordées' : 'n’est pas abordée'} dans le texte.`, `Répondre explicitement à ${listFr(absent.slice(0, 5).map((f) => f.code))}, ou formuler une réserve.`, 'L’évaluateur cherche une réponse à chaque exigence ; un silence est noté comme une absence.');
   }
-  for (const c of a.findings.filter((f) => f.category === 'critere' && !/^(prix|coût|montant|(valeur|qualité|note) technique)/i.test(f.title))) {
-    const key = stems(c.title).filter((s) => s.length > 3), hit = written.filter((d) => containment(key, new Set(stems(`${d.title} ${d.content}`))) > 0.3);
-    if (written.length && !hit.length) add('conformite', 'critere_non_adresse', (c.weight ?? 0) >= 15 ? 'majeure' : 'mineure', { type: 'exigence', id: c.id, label: `${c.title}, ${c.weight} % de la note` }, null, `Le critère « ${c.title} » pèse ${c.weight} % et n’est traité explicitement dans aucune contribution.`, 'Ajouter un développement nommé d’après le critère, avec ses preuves.', 'Reprendre les mots du critère facilite la notation.');
+  const named = (f: PlanFinding) => (isSubCriterion(f) && f.value?.kind === 'critere' ? f.value.items[0]!.label : f.title);
+  for (const c of a.findings.filter((f) => f.category === 'critere' && !/^(prix|coût|montant|(valeur|qualité|note) technique)/i.test(named(f)))) {
+    const mark = markOf(c), key = stems(named(c)).filter((s) => s.length > 3), hit = written.filter((d) => containment(key, new Set(stems(`${d.title} ${d.content}`))) > 0.3);
+    if (written.length && !hit.length) add('conformite', 'critere_non_adresse', (c.weight ?? 0) >= 15 ? 'majeure' : 'mineure', { type: 'exigence', id: c.id, label: `${c.title}${mark ? `, ${mark} de la note` : ''}` }, null, `Le critère « ${named(c)} » ${mark ? `pèse ${mark}` : 'est noté'} et n’est traité explicitement dans aucune contribution.`, 'Ajouter un développement nommé d’après le critère, avec ses preuves.', 'Reprendre les mots du critère facilite la notation.');
   }
   for (const f of a.findings.filter((x) => x.category === 'contradiction' && !a.settled.has(x.id))) if (containment(stems(f.title), new Set(stems(written.filter((d) => d.section === 'hypotheses').map((d) => d.content).join(' ')))) < 0.5) add('conformite', 'reserve_absente', 'majeure', { type: 'exigence', id: f.id, label: `${f.code} ${f.title}` }, f.statement, 'Contradiction du dossier sans question posée, ni hypothèse écrite.', 'Poser la question au client, ou écrire l’hypothèse retenue dans les réserves.', 'Sans position écrite, le client pourra opposer la valeur la plus défavorable.');
   const expected = a.findings.filter((f) => f.category === 'livrable' && f.obligation === 'obligatoire' && /plan|dossier|cahier|support|rapport/.test(normalize(f.title))), forgotten = expected.filter((f) => containment(stems(f.title), corpusStems) < 0.75);

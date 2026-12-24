@@ -58,6 +58,12 @@ export function visibleSql(u: Principal, p: unknown[], a = 'a'): string {
   return `(${direct} or (${guard} and (${broad.join(' or ')})))`;
 }
 
+/** Affaire que la personne n'a pas à connaître : restreinte, et sans lien direct avec elle. Une trace qui doit rester (journal, travaux, envois) garde sa ligne et tait l'affaire. */
+export const hiddenSql = (u: Principal, p: unknown[], a = 'a'): string => `coalesce(${a}.confidentiality = 'restreinte' and not ${visibleSql(u, p, a)}, false)`;
+export const HIDDEN = 'Affaire à diffusion restreinte';
+/** Un avis nomme l'affaire et son client : il cesse d'être lu quand l'affaire n'est plus ouverte à la personne. */
+export const openNotice = (u: Principal, p: unknown[], n = 'n'): string => `(${n}.affair_id is null or exists (select 1 from affairs a where a.id = ${n}.affair_id and ${visibleSql(u, p)}))`;
+
 export interface Relation { owner: boolean; member: boolean; division: boolean; activity: boolean; global: boolean; contributor: boolean; approver: boolean }
 export type Reach = 'pilotage' | 'activite' | 'contribution';
 

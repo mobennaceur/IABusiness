@@ -35,7 +35,7 @@ export async function dashboard(c: Ctx<any, z.output<typeof filters>>): Promise<
   if (f.commercial) w.push(`a.owner_id = ${$(f.commercial)}`);
   if (f.client) w.push(`a.client_id = ${$(f.client)}`);
   if (f.type) w.push(`a.service_type = ${$(f.type)}`);
-  const all = await listAffairs(c, w.length ? w.join(' and ') : 'true', p), ids = all.map((a) => a.id), open = all.filter((a) => a.state === 'active' && !a.submittedAt && OPEN_STAGES.includes(a.stage)), waiting = all.filter((a) => a.state === 'active' && ['remise', 'resultat'].includes(a.stage) && a.submittedAt), inRange = (d: string | null) => !!d && d >= from && d <= to;
+  const all = await listAffairs(c, w.length ? w.join(' and ') : 'true', p), ids = all.map((a) => a.id), open = all.filter((a) => a.state === 'active' && !a.submittedAt && OPEN_STAGES.includes(a.stage)), waiting = all.filter((a) => a.state === 'active' && ['remise', 'resultat'].includes(a.stage) && a.submittedAt && !a.outcome), inRange = (d: string | null) => !!d && d >= from && d <= to;
   const decided = all.filter((a) => ['gagnee', 'perdue'].includes(a.outcome) && inRange(a.outcomeOn)), won = decided.filter((a) => a.outcome === 'gagnee'), sent = all.filter((a) => a.submittedAt && inRange(dayOf(a.submittedAt))), money = (list: any[]) => list.reduce((n, a) => n + (a.amount?.sell ?? 0), 0), seePrice = c.user.permissions.has('chiffrage.voir'), costs = c.user.permissions.has('chiffrage.couts.voir');
 
   /* Charge et contributions : limitées à l'activité dans la vue activité. */

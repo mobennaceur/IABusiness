@@ -1,6 +1,6 @@
 /** Briques communes aux trois niveaux de tableau de bord : période, filtres, détail derrière un chiffre. */
-import { CalendarDays, Download, Info, SlidersHorizontal, X } from 'lucide-react';
-import { useState } from 'react';
+import { CalendarDays, Download, Info, SlidersHorizontal } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { addDays, addMonths, countdown, formatDay, today, type Day } from '@shared/dates.ts';
 import { AFFAIR_STATES, OUTCOMES, SERVICE_TYPES } from '@shared/domain.ts';
@@ -8,12 +8,13 @@ import { EXPORT_RIGHT, EXPORTS, FORMATS, type ExportKey } from '@shared/exports.
 import { euros, pct, plural } from '@shared/format.ts';
 import { qs } from '../lib/api.ts';
 import { useApi, useDownload, useSession } from '../lib/hooks.tsx';
-import { Avatar, Button, Count, cx, Drawer, Field, Health, Input, Menu, Meter, Modal, outcomeTone, Priority, Scroll, Select, Tag, type MenuItem } from '../ui/index.tsx';
+import { Avatar, Button, Chip, Count, cx, Drawer, Field, Health, Input, Menu, Meter, Modal, outcomeTone, Priority, Scroll, Select, Tag, type MenuItem } from '../ui/index.tsx';
 
 const PERIODS = { '30j': '30 derniers jours', '90j': '3 derniers mois', '6m': '6 derniers mois', '12m': '12 derniers mois', annee: 'Année en cours' } as const;
 type Period = keyof typeof PERIODS | 'libre';
 const rangeOf = (p: Period, now: Day): { du: Day; au: Day } => (p === '30j' ? { du: addDays(now, -29), au: now } : p === '90j' ? { du: addDays(addMonths(now, -3), 1), au: now } : p === '6m' ? { du: addDays(addMonths(now, -6), 1), au: now } : p === 'annee' ? { du: `${now.slice(0, 4)}-01-01`, au: now } : { du: addDays(addMonths(now, -12), 1), au: now });
 export const FILTERS = ['division', 'activite', 'commercial', 'client', 'type'] as const;
+const NAMES: Record<(typeof FILTERS)[number], string> = { division: 'Division', activite: 'Activité', commercial: 'Commercial', client: 'Client', type: 'Type d’offre' };
 /** Période et filtres vivent dans l'adresse : une vue filtrée se partage par son lien. */
 export function useBoardFilters() {
   const [p, set] = useSearchParams(), key = (p.get('periode') ?? '12m') as Period, r = key === 'libre' && p.get('du') && p.get('au') ? { du: p.get('du')!, au: p.get('au')! } : rangeOf(key, today()), put = (v: Record<string, string | null>) => set((x) => { for (const [k, w] of Object.entries(v)) if (w) x.set(k, w); else x.delete(k); return x; }, { replace: true });
@@ -27,10 +28,10 @@ export function PeriodMenu({ f }: { f: BoardFilters }) {
     <Modal open={free} onClose={() => set(false)} title="Période" footer={<><Button onClick={() => set(false)}>Annuler</Button><Button kind="primaire" disabled={!v.du || !v.au || v.au < v.du} onClick={() => { f.put({ periode: 'libre', du: v.du, au: v.au }); set(false); }}>Appliquer la période</Button></>}><div className="grid gap-4 sm:grid-cols-2"><Field label="Du">{(id) => <Input id={id} type="date" value={v.du} max={v.au} onChange={(e) => put({ ...v, du: e.target.value })} />}</Field><Field label="Au">{(id) => <Input id={id} type="date" value={v.au} min={v.du} onChange={(e) => put({ ...v, au: e.target.value })} />}</Field></div></Modal></>;
 }
 export function FilterButton({ f, only }: { f: BoardFilters; only?: readonly (typeof FILTERS)[number][] }) {
-  const { refs, can } = useSession(), [open, set] = useState(false), clients = useApi<any[]>(open && can('client.voir') ? '/clients' : null, { staleTime: 60_000 }), n = Object.keys(f.chosen).length, show = (k: (typeof FILTERS)[number]) => !only || only.includes(k), sellers = refs.people.filter((p) => p.roles.includes('commercial'));
+  const { refs, can } = useSession(), [open, set] = useState(false), opener = useRef<HTMLButtonElement>(null), clients = useApi<any[]>((open || f.chosen.client) && can('client.voir') ? '/clients' : null, { staleTime: 60_000 }), n = Object.keys(f.chosen).length, show = (k: (typeof FILTERS)[number]) => !only || only.includes(k), sellers = refs.people.filter((p) => p.roles.includes('commercial'));
   const names: Record<string, string | undefined> = { division: refs.divisions.find((d) => d.id === f.chosen.division)?.name, activite: refs.activities.find((d) => d.id === f.chosen.activite)?.name, commercial: refs.people.find((d) => d.id === f.chosen.commercial)?.lastName, type: SERVICE_TYPES[f.chosen.type as 'mco'], client: clients.data?.find((c) => c.id === f.chosen.client)?.name ?? 'Client' };
-  return <>{Object.keys(f.chosen).filter((k) => show(k as 'type')).map((k) => <button key={k} type="button" onClick={() => f.put({ [k]: null })} title="Retirer ce filtre" className="inline-flex min-h-9 items-center gap-1.5 rounded-sm bg-barre-actif pr-2 pl-3 text-sm font-medium text-white hover:bg-barre">{names[k]}<X size={14} strokeWidth={2.2} aria-hidden /></button>)}
-    <Button icon={SlidersHorizontal} onClick={() => set(true)}>Filtrer{n > 0 && <Count value={n} />}</Button>
+  return <>{Object.keys(f.chosen).filter((k) => show(k as 'type')).map((k) => <Chip key={k} name={NAMES[k as 'type']} value={names[k] ?? ''} onRemove={() => { f.put({ [k]: null }); opener.current?.focus(); }} />)}
+    <Button ref={opener} icon={SlidersHorizontal} aria-haspopup="dialog" onClick={() => set(true)}>Filtrer{n > 0 && <Count value={n} />}</Button>
     <Drawer open={open} onClose={() => set(false)} label="Filtres" title={<h2 className="text-lg">Filtrer le tableau de bord</h2>} footer={<><Button onClick={() => f.put(Object.fromEntries(FILTERS.map((k) => [k, null])))} disabled={!n}>Effacer les filtres</Button><Button kind="primaire" onClick={() => set(false)}>Voir le résultat</Button></>}><div className="space-y-4">
       {show('division') && refs.divisions.length > 1 && <Field label="Division">{(id) => <Select id={id} empty="Toutes" value={f.chosen.division ?? ''} onChange={(e) => f.put({ division: e.target.value || null })} options={refs.divisions.map((d) => [d.id, d.name])} />}</Field>}
       {show('activite') && <Field label="Activité mobilisée">{(id) => <Select id={id} empty="Toutes" value={f.chosen.activite ?? ''} onChange={(e) => f.put({ activite: e.target.value || null })} options={refs.activities.map((d) => [d.id, d.name])} />}</Field>}

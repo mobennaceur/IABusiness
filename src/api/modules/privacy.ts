@@ -4,7 +4,7 @@ import { today } from '@shared/dates.ts';
 import { ofName, plural } from '@shared/format.ts';
 import { CONNECTORS, type ConnectorKind, type Use } from '@shared/connectors.ts';
 import { DEFAULT_RETENTION, REGISTER, type Retention } from '@shared/privacy.ts';
-import { visibleSql } from '../kernel/access.ts';
+import { HIDDEN, hiddenSql, visibleSql, type Principal } from '../kernel/access.ts';
 import { FILE_KEYS } from '../kernel/blobs.ts';
 import type { Host } from '../kernel/core.ts';
 import type { Db } from '../kernel/db.ts';
@@ -46,22 +46,27 @@ async function dropFiles(host: Host, db: Db, keys: string[]): Promise<void> {
   const kept = new Set((await db.q<{ key: string }>(FILE_KEYS)).map((x) => x.key));
   await host.blobs.remove(db, keys.filter((k) => !kept.has(k)));
 }
-/** Tout ce qui se rapporte à une personne, dans un fichier lisible par une machine (droit d'accès et de portabilité). */
-async function personFile(db: Db, id: string): Promise<object | null> {
+/**
+ * Tout ce qui se rapporte à une personne, dans un fichier lisible par une machine (droit d'accès et de portabilité).
+ * Ce qui touche une affaire restreinte fermée au lecteur est compté et annoncé, jamais livré : une personne habilitée complète l'envoi.
+ */
+async function personFile(db: Db, id: string, reader: Principal): Promise<object | null> {
   const u = await db.one<any>(`select u.id, u.email, u.first_name, u.last_name, u.job_title, u.phone, u.active, u.licensed, u.created_at, u.last_login_at, u.presence, u.presence_note, u.away_from, u.away_until, u.preferences, u.totp_confirmed_at is not null as second_factor, d.name as division, a.name as activity, coalesce((select array_agg(r.name order by r.name) from user_roles x join roles r on r.id = x.role_id where x.user_id = u.id), '{}') as roles from users u left join divisions d on d.id = u.division_id left join activities a on a.id = u.activity_id where u.id = $1`, [id]);
   if (!u) return null;
-  const q = (sql: string) => db.q<any>(sql, [id]);
-  return {
+  const q = (sql: string) => db.q<any>(sql, [id]); let left = 0;
+  const onAffairs = async (columns: string, from: string, who: string, order: string) => { const p: unknown[] = [id], rows = await db.q<any>(`select ${hiddenSql(reader, p)} as shut, ${columns} from ${from} where ${who} = $1 order by ${order}`, p), open = rows.filter((r) => !r.shut); left += rows.length - open.length; return open.map(({ shut: _, ...r }) => r); };
+  const out = {
     format: 'adjugo-personne', le: new Date().toISOString(), compte: u,
     competences: await q(`select s.name, k.level, k.source, k.updated_at from user_skills k join skills s on s.id = k.skill_id where k.user_id = $1 order by s.name`),
     sessions: await q(`select created_at, last_seen_at, expires_at, revoked_at, user_agent, ip, method from sessions where user_id = $1 order by created_at desc`),
-    taches: await q(`select a.reference, t.code, t.title, t.status, t.due_on, t.spent_days from tasks t join affairs a on a.id = t.affair_id where t.assignee_id = $1 order by t.due_on`),
-    contributions: await q(`select a.reference, d.title, v.version, v.status, v.created_at, v.content from deliverable_versions v join deliverables d on d.id = v.deliverable_id join affairs a on a.id = d.affair_id where v.created_by = $1 order by v.created_at`),
-    commentaires: await q(`select a.reference, c.object_type, c.body, c.created_at from comments c join affairs a on a.id = c.affair_id where c.author_id = $1 order by c.created_at`),
-    decisions: await q(`select a.reference, p.object_type, s.label, s.status, s.comment, s.decided_at from approval_steps s join approvals p on p.id = s.approval_id left join affairs a on a.id = p.affair_id where s.decided_by = $1 order by s.decided_at`),
-    notifications: await q(`select kind, title, body, created_at, read_at from notifications where user_id = $1 order by created_at desc`),
-    journal: await q(`select at, action, object_type, summary from audit_log where actor_id = $1 order by seq desc`),
+    taches: await onAffairs('a.reference, t.code, t.title, t.status, t.due_on, t.spent_days', 'tasks t join affairs a on a.id = t.affair_id', 't.assignee_id', 't.due_on'),
+    contributions: await onAffairs('a.reference, d.title, v.version, v.status, v.created_at, v.content', 'deliverable_versions v join deliverables d on d.id = v.deliverable_id join affairs a on a.id = d.affair_id', 'v.created_by', 'v.created_at'),
+    commentaires: await onAffairs('a.reference, c.object_type, c.body, c.created_at', 'comments c join affairs a on a.id = c.affair_id', 'c.author_id', 'c.created_at'),
+    decisions: await onAffairs('a.reference, p.object_type, s.label, s.status, s.comment, s.decided_at', 'approval_steps s join approvals p on p.id = s.approval_id left join affairs a on a.id = p.affair_id', 's.decided_by', 's.decided_at'),
+    notifications: await onAffairs('n.kind, n.title, n.body, n.created_at, n.read_at', 'notifications n left join affairs a on a.id = n.affair_id', 'n.user_id', 'n.created_at desc'),
+    journal: await onAffairs('l.at, l.action, l.object_type, l.summary', 'audit_log l left join affairs a on a.id = l.affair_id', 'l.actor_id', 'l.seq desc'),
   };
+  return left ? { ...out, aCompleter: [`${plural(left, 'élément')} sur des affaires à diffusion restreinte, à demander à une personne qui y a accès`] } : out;
 }
 const json = (x: unknown, name: string) => file(new TextEncoder().encode(JSON.stringify(x, null, 2)), name, 'application/json');
 const log = (c: Ctx<any, any>, action: string, type: string, id: string | null, summary: string, details?: unknown) => journal(c.db, c.user, { action, objectType: type, objectId: id, summary, details }, c.requestId);
@@ -69,8 +74,9 @@ const CLOSED = `a.closed_at is not null and a.closed_at < now() - make_interval(
 
 export const privacyRoutes: Route[] = [
   route({ method: 'GET', path: '/admin/confidentialite', tag, summary: 'Conservation, demandes en attente, destinataires et registre', access, async handler(c) {
-    const r = await retentionOf(c.db), [affairs, consultants, people, sweepAt, ai, links] = await Promise.all([
-      c.db.q<any>(`select a.id, a.reference, a.name, a.closed_at, k.name as client from affairs a join clients k on k.id = a.client_id where ${CLOSED} order by a.closed_at`, [r.affairesMois]),
+    const r = await retentionOf(c.db), p: unknown[] = [r.affairesMois], shut = hiddenSql(c.user, p), [affairs, consultants, people, sweepAt, ai, links] = await Promise.all([
+      // Une affaire restreinte arrive elle aussi à échéance : elle se supprime d'ici, sans être nommée.
+      c.db.q<any>(`select a.id, case when not ${shut} then a.reference end as reference, case when ${shut} then '${HIDDEN}' else a.name end as name, a.closed_at, case when not ${shut} then k.name end as client from affairs a join clients k on k.id = a.client_id where ${CLOSED} order by a.closed_at`, p),
       c.db.q<any>(`select id, first_name, last_name, title, updated_at from consultants where active and updated_at < now() - make_interval(months => $1::int) order by updated_at`, [r.vivierMois]),
       c.db.q<any>(`select id, first_name, last_name, email, job_title, active, last_login_at, anonymised_at from users where anonymised_at is null order by active, last_name`),
       c.db.one<any>(`select value from settings where key = 'menage'`), c.db.q<any>(`select name, kind, base_url from ai_providers where active order by name`), c.db.q<any>(`select name, kind, uses, status from connections where status <> 'suspendue' order by name`),
@@ -98,8 +104,8 @@ export const privacyRoutes: Route[] = [
     for (const a of rows) await log(c, 'supprimer', 'donnees', a.id, `Affaire ${a.reference} supprimée au terme de sa conservation`);
     return { deleted: rows.length };
   } }),
-  route({ method: 'GET', path: '/admin/utilisateurs/:id/donnees', tag, summary: 'Exporter les données d’une personne', access, async handler(c) { const p = await personFile(c.db, c.params.id!); if (!p) throw notFound('Compte'); const u = (p as any).compte; await log(c, 'exporter', 'utilisateur', c.params.id!, `Données personnelles ${ofName(`${u.firstName} ${u.lastName}`)} exportées`); return json(p, `Donnees ${u.firstName} ${u.lastName}.json`); } }),
-  route({ method: 'GET', path: '/moi/donnees', tag, summary: 'Télécharger ses propres données', access: 'connecte', async handler(c) { const p = (await personFile(c.db, c.user.id))!; await log(c, 'exporter', 'utilisateur', c.user.id, `${c.user.firstName} ${c.user.lastName} a téléchargé ses données`); return json(p, 'Mes donnees.json'); } }),
+  route({ method: 'GET', path: '/admin/utilisateurs/:id/donnees', tag, summary: 'Exporter les données d’une personne', access, async handler(c) { const p = await personFile(c.db, c.params.id!, c.user); if (!p) throw notFound('Compte'); const u = (p as any).compte; await log(c, 'exporter', 'utilisateur', c.params.id!, `Données personnelles ${ofName(`${u.firstName} ${u.lastName}`)} exportées`); return json(p, `Donnees ${u.firstName} ${u.lastName}.json`); } }),
+  route({ method: 'GET', path: '/moi/donnees', tag, summary: 'Télécharger ses propres données', access: 'connecte', async handler(c) { const p = (await personFile(c.db, c.user.id, c.user))!; await log(c, 'exporter', 'utilisateur', c.user.id, `${c.user.firstName} ${c.user.lastName} a téléchargé ses données`); return json(p, 'Mes donnees.json'); } }),
   route({ method: 'POST', path: '/admin/utilisateurs/:id/anonymisation', tag, summary: 'Anonymiser un compte fermé', access, body: z.object({ confirmation: z.string() }), async handler(c) {
     const u = await c.db.one<any>(`select * from users where id = $1`, [c.params.id]);
     if (!u) throw notFound('Compte');

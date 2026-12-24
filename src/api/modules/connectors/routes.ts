@@ -5,6 +5,7 @@ import { EVENT_KEYS, type EventKey } from '@shared/events.ts';
 import { isArchive } from '@engine/documents/archive.ts';
 import { checkSignature } from '@engine/documents/parse.ts';
 import { directory } from '../../integrations/microsoft.ts';
+import { HIDDEN, hiddenSql } from '../../kernel/access.ts';
 import type { Core, Host } from '../../kernel/core.ts';
 import { newId, newToken, sha256 } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -127,8 +128,10 @@ export const connectorRoutes: Route[] = [
     return { jobId: await enqueue(c.db, 'synchronisation', { connectionId: r.id, task, trigger: 'manuel' }, { userId: c.user.id, maxAttempts: 1 }) };
   } }),
   route({ method: 'GET', path: '/connecteurs/:id/historique', tag, feature, summary: 'Synchronisations et envois récents', access, async handler(c) {
-    await rowOf(c.db, c.params.id!);
-    return { runs: await c.db.q(`select r.*, ${PERSON('u', 'requester')} from connection_runs r left join users u on u.id = r.requested_by where r.connection_id = $1 order by r.started_at desc limit 60`, [c.params.id]), deliveries: await c.db.q(`select d.id, d.event, d.status, d.attempts, d.response_status, d.response_excerpt, d.duration_ms, d.created_at, d.delivered_at, d.payload->>'resume' as summary, a.reference from deliveries d left join affairs a on a.id = d.affair_id where d.connection_id = $1 order by d.created_at desc limit 100`, [c.params.id]) };
+    await rowOf(c.db, c.params.id!); const p: unknown[] = [c.params.id], shut = hiddenSql(c.user, p), q: unknown[] = [];
+    // Une ligne de synchronisation cite l'affaire en toutes lettres : celle qui nomme une affaire fermée à la personne est tue.
+    const secret = (await c.db.q<any>(`select a.reference, a.name from affairs a where ${hiddenSql(c.user, q)}`, q)).flatMap((a) => [a.reference, a.name] as string[]), told = (x: any) => ({ ...x, lines: ((x.lines ?? []) as { ok: boolean; text: string }[]).map((l) => (secret.some((s) => l.text.includes(s)) ? { ...l, text: HIDDEN } : l)) });
+    return { runs: (await c.db.q<any>(`select r.*, ${PERSON('u', 'requester')} from connection_runs r left join users u on u.id = r.requested_by where r.connection_id = $1 order by r.started_at desc limit 60`, [c.params.id])).map(told), deliveries: await c.db.q(`select d.id, d.event, d.status, d.attempts, d.response_status, d.response_excerpt, d.duration_ms, d.created_at, d.delivered_at, case when ${shut} then '${HIDDEN}' else d.payload->>'resume' end as summary, case when not ${shut} then a.reference end as reference from deliveries d left join affairs a on a.id = d.affair_id where d.connection_id = $1 order by d.created_at desc limit 100`, p) };
   } }),
   route({ method: 'POST', path: '/connecteurs/:id/envois/:envoi/reprise', tag, feature, summary: 'Renvoyer un événement en échec', access, async handler(c) {
     const d = await c.db.one<any>(`update deliveries set status = 'en_attente', response_excerpt = null where id = $1 and connection_id = $2 and status = 'echec' returning id`, [c.params.envoi, c.params.id]);

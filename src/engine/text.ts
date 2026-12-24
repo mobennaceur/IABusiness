@@ -1,6 +1,8 @@
 /** Traitement de texte français, sans dépendance : normalisation, phrases, racines, similarité. */
 
 export const normalize = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/\s+/g, ' ').trim();
+/** Espaces resserrés avant toute lecture par expressions : une ligne de mille espaces ferait sinon calculer pendant des minutes. */
+export const tidy = <T extends { text: string }>(p: T): T => (/\s{2,}/.test(p.text) ? { ...p, text: p.text.replace(/[ \t\u00a0\u202f]{2,}/g, ' ').replace(/\s*\n\s*/g, '\n') } : p);
 export const squash = (s: string): string => normalize(s).replace(/[^a-z0-9%€]+/g, ' ').trim();
 
 const STOP = new Set(
