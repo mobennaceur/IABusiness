@@ -7,10 +7,10 @@ import { num, pct, plural } from '@shared/format.ts';
 import { PRESENCES, type PresenceStatus } from '@shared/saas.ts';
 import { ExportMenu } from '../boards/parts.tsx';
 import { useApi, useSession } from '../lib/hooks.tsx';
-import { Avatar, Body, Button, cx, Drawer, Empty, Fact, Filter, Loader, Meter, PageHeader, PRESENCE_TONE, roleIcon, SearchBox, Segmented, Swatch, Tag } from '../ui/index.tsx';
+import { Avatar, Body, Button, cx, Drawer, Empty, Fact, Filter, Loader, Meter, PageHeader, PRESENCE_TONE, roleIcon, RoleMark, SearchBox, Segmented, Swatch, Tag } from '../ui/index.tsx';
 import { Level, RateDrawer } from './Skills.tsx';
 
-const loadTone = (r: number) => (r > 1 ? 'bg-critique' : r > 0.8 ? 'bg-attention' : 'bg-succes-vif'), loadText = (r: number) => (r > 1 ? 'Surcharge' : r > 0.8 ? 'Chargé' : r > 0.3 ? 'Charge normale' : 'Disponible');
+const loadTone = (r: number) => (r > 1 ? 'bg-critique' : r > 0.8 ? 'bg-attention' : 'bg-bleu'), loadText = (r: number) => (r > 1 ? 'Surcharge' : r > 0.8 ? 'Chargé' : r > 0.3 ? 'Charge normale' : 'Disponible');
 export function People() {
   const { me, refs, can } = useSession(), [p, set] = useSearchParams(), q = useApi<any[]>('/annuaire'), [f, setF] = useState({ q: '', activity: '', role: '', presence: '' }), [by, setBy] = useState<'activite' | 'division'>('activite'), [rate, setRate] = useState<any>(null), open = q.data?.find((x) => x.id === p.get('personne'));
   const rows = useMemo(() => (q.data ?? []).filter((x) => (!f.activity || x.activityId === f.activity) && (!f.role || x.roles.some((r: any) => r.key === f.role)) && (!f.presence || x.presence === f.presence) && `${x.firstName} ${x.lastName} ${x.jobTitle ?? ''} ${x.activity ?? ''} ${x.skills.map((s: any) => s.name).join(' ')}`.toLowerCase().includes(f.q.trim().toLowerCase())), [q.data, f]), groups = [...Map.groupBy(rows, (x) => (by === 'activite' ? x.activity : x.division) ?? 'Direction et fonctions transverses')];
@@ -27,7 +27,7 @@ export function People() {
   </>;
 }
 function PersonCard({ x, onOpen }: { x: any; onOpen(): void }) {
-  return <button type="button" onClick={onOpen} className="carte flex h-full w-full flex-col px-4 py-4 text-left transition-shadow hover:shadow-flottant"><span className="flex w-full items-start gap-3"><Avatar person={{ ...x, roles: x.roles.map((r: any) => r.key) }} size="lg" presence role /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{x.firstName} {x.lastName}</span><span className="block truncate text-xs text-gris">{x.jobTitle}</span><span className={cx('mt-0.5 block truncate text-xs', x.presence === 'disponible' ? 'text-succes' : x.presence === 'occupe' ? 'text-attention-texte' : 'text-gris')}>{PRESENCES[x.presence as PresenceStatus]}{x.presenceNote ? `, ${x.presenceNote.toLowerCase()}` : ''}</span></span></span>
+  return <button type="button" onClick={onOpen} className="carte flex h-full w-full flex-col px-4 py-4 text-left transition-shadow hover:shadow-flottant"><span className="flex w-full items-start gap-3"><Avatar person={{ ...x, roles: x.roles.map((r: any) => r.key) }} size="lg" presence /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{x.firstName} {x.lastName}</span><span className="block truncate text-xs text-gris"><RoleMark person={{ ...x, roles: x.roles.map((r: any) => r.key) }} />{x.jobTitle}</span><span className={cx('mt-0.5 block truncate text-xs', x.presence === 'disponible' ? 'text-succes' : x.presence === 'occupe' ? 'text-attention-texte' : 'text-gris')}>{PRESENCES[x.presence as PresenceStatus]}{x.presenceNote ? `, ${x.presenceNote.toLowerCase()}` : ''}</span></span></span>
     {x.skills.length > 0 && <span className="mt-3 flex flex-wrap gap-1">{x.skills.slice(0, 3).map((s: any) => <Tag key={s.id}>{s.name}</Tag>)}{x.skills.length > 3 && <span className="chiffres self-center text-xs text-gris">+{x.skills.length - 3}</span>}</span>}
     <span className="mt-auto w-full pt-4"><span className="flex justify-between text-xs text-gris"><span>{x.load.open ? plural(x.load.open, 'tâche ouverte', 'tâches ouvertes') : 'Aucune tâche ouverte'}</span><span className="chiffres">{pct(x.load.rate)}</span></span><Meter value={x.load.rate * 100} tone={loadTone(x.load.rate)} className="mt-1.5" label="Charge" /></span></button>;
 }

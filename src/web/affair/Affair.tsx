@@ -1,14 +1,16 @@
-import { ArrowRight, Check, ChevronDown, Loader2, Lock } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Loader2, Lock } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from 'react-router';
 import { countdown, formatDay, formatTime, parisToIso, timeOf } from '@shared/dates.ts';
-import { CONSULTATION_TYPES, SERVICE_TYPES } from '@shared/domain.ts';
-import { lcFirst } from '@shared/format.ts';
+import { CONSULTATION_TYPES, SERVICE_TYPES, type Stage } from '@shared/domain.ts';
+import { lcFirst, plural } from '@shared/format.ts';
 import type { Permission } from '@shared/permissions.ts';
 import { api } from '../lib/api.ts';
 import { ExportMenu } from '../boards/parts.tsx';
 import { JOB_LABELS, useAct, useApi, useJobs, useSession, type JobInfo } from '../lib/hooks.tsx';
 import { Guard } from '../shell/Guard.tsx';
+import { WIDE } from '../shell/nav.ts';
+import { origin } from '../shell/origin.ts';
 import { Body, Button, Card, cx, Empty, Health, MenuList, Meter, Notice, Priority, Skeleton, TabsNav, useFloat, type TabItem } from '../ui/index.tsx';
 import { Result } from '../pages/Portfolio.tsx';
 import { StageModal } from './Stage.tsx';
@@ -34,10 +36,11 @@ export function ClientLogo({ client, size = 44 }: { client: any; size?: number }
   const ok = client.logoStatus === 'valide' && client.logoDocumentId, { data: src } = useApi<string>(ok ? `/clients/${client.id}/logo#${client.logoDocumentId}` : null, { queryFn: async () => { const { blob } = await api.blob(`/clients/${client.id}/logo`); return new Promise<string>((done) => { const r = new FileReader(); r.onload = () => done(r.result as string); r.readAsDataURL(blob); }); }, staleTime: Infinity });
   return <span className="flex shrink-0 items-center justify-center overflow-hidden rounded-sm bg-white shadow-carte" style={{ height: size, minWidth: size * 1.3, maxWidth: size * 3.6 }}>{src ? <img src={src} alt={`Logo ${client.name}`} className="max-h-full max-w-full object-contain px-2 py-1" style={{ height: size }} /> : <span aria-hidden className="font-bold text-brume" style={{ fontSize: size * 0.4 }}>{monogram(client.name)}</span>}</span>;
 }
-/** Étapes du workflow de l'affaire : franchies, en cours, à venir. Une étape se lit au survol ; le schéma complet est dans l'onglet Workflow. */
-function Stepper({ a, base }: { a: any; base: string }) {
+/** Étapes du workflow de l'affaire : franchies, en cours, à venir. Chacune ouvre la rubrique où elle se travaille ; le schéma complet est dans l'onglet Workflow. */
+const STEP_TAB: Record<Stage, string> = { qualification: 'synthese', analyse: 'analyse', contribution: 'taches', staffing: 'staffing', audit: 'audit', chiffrage: 'chiffrage', validation: 'validation', proposition: 'proposition', remise: 'synthese', resultat: 'synthese', rex: 'rex', cloture: 'journal' };
+function Stepper({ a, base, tabs }: { a: any; base: string; tabs: string[] }) {
   const at = a.flow.findIndex((s: any) => s.key === a.step), closed = a.stage === 'cloture';
-  return <><ol className="isolate flex max-lg:hidden" aria-label="Étapes de l’affaire">{a.flow.map((s: any, i: number) => { const done = i < at || closed, now = i === at && !closed; return <li key={s.key} aria-current={now ? 'step' : undefined} className="group relative min-w-0 flex-1 px-1 text-center"><span aria-hidden className={cx('absolute top-[0.6875rem] right-1/2 left-[-50%] h-0.5', i === 0 && 'hidden', done || now ? 'bg-succes-vif' : 'bg-pilule')} /><Link to={`${base}/workflow`} title={`${s.label}. ${s.description}`} className="relative z-10 block"><span className={cx('relative mx-auto flex size-6 items-center justify-center rounded-full text-xs font-medium', done ? 'bg-succes-vif text-white' : now ? 'bg-accent text-white ring-4 ring-voile' : 'bg-pilule text-gris')}>{done ? <Check size={13} strokeWidth={3} aria-hidden /> : i + 1}</span><span className={cx('mt-1.5 block truncate text-xs', now ? 'font-medium text-accent' : done ? 'text-encre' : 'text-gris')}>{s.label}</span><span className="sr-only">{done ? ', franchie' : now ? ', en cours' : ', à venir'}</span></Link></li>; })}</ol>
+  return <><ol className="isolate flex max-lg:hidden" aria-label="Étapes de l’affaire">{a.flow.map((s: any, i: number) => { const done = i < at || closed, now = i === at && !closed; return <li key={s.key} aria-current={now ? 'step' : undefined} className="group relative min-w-0 flex-1 px-1 text-center"><span aria-hidden className={cx('absolute top-[0.6875rem] right-1/2 left-[-50%] h-0.5', i === 0 && 'hidden', done || now ? 'bg-succes-vif' : 'bg-pilule')} /><Link to={`${base}/${tabs.includes(STEP_TAB[s.phase as Stage]) ? STEP_TAB[s.phase as Stage] : 'workflow'}`} title={`${s.label}. ${s.description}`} className="relative z-10 block"><span className={cx('relative mx-auto flex size-6 items-center justify-center rounded-full text-xs font-medium', done ? 'bg-succes-vif text-white' : now ? 'bg-accent text-white ring-4 ring-voile' : 'bg-pilule text-gris')}>{done ? <Check size={13} strokeWidth={3} aria-hidden /> : i + 1}</span><span className={cx('mt-1.5 block truncate text-xs', now ? 'font-medium text-accent' : done ? 'text-encre' : 'text-gris')}>{s.label}</span><span className="sr-only">{done ? ', franchie' : now ? ', en cours' : ', à venir'}</span></Link></li>; })}</ol>
     <div className="lg:hidden"><p className="flex items-baseline justify-between gap-3 text-sm"><span className="font-medium text-accent">{a.stepLabel}</span><span className="chiffres text-xs text-gris">Étape {at + 1} sur {a.flow.length}</span></p><span aria-hidden className="mt-2 flex gap-1">{a.flow.map((s: any, i: number) => <span key={s.key} className={cx('h-1 flex-1 rounded-full', i < at || closed ? 'bg-succes-vif' : i === at ? 'bg-accent' : 'bg-pilule')} />)}</span></div></>;
 }
 /** Rubriques ; les moins consultées tiennent dans un menu, qui prend le nom de celle qui est ouverte. */
@@ -47,7 +50,7 @@ function Tabs({ main, more }: { main: TabItem[]; more: TabItem[] }) {
 }
 function MoreMenu({ items, close }: { items: TabItem[]; close(): void }) { return <MenuList close={close} items={items.map((t) => ({ label: t.label, run: () => { location.hash = t.to; } }))} />; }
 function Frame({ a }: { a: any }) {
-  const { has } = useSession(), base = `/affaires/${a.id}`, set = new Set<string>(a.can), can = (...p: Permission[]) => p.some((x) => set.has(x)), limited = a.reach === 'contribution', jobs = useJobs(a.id), tasks = useApi<any>(`/affaires/${a.id}/taches`), live = jobs.find((j) => ['en_attente', 'en_cours'].includes(j.status)), [move, setMove] = useState(false), { pathname } = useLocation();
+  const { has, can: canAny } = useSession(), base = `/affaires/${a.id}`, set = new Set<string>(a.can), can = (...p: Permission[]) => p.some((x) => set.has(x)), limited = a.reach === 'contribution', jobs = useJobs(a.id), tasks = useApi<any>(`/affaires/${a.id}/taches`), live = jobs.find((j) => ['en_attente', 'en_cours'].includes(j.status)), [move, setMove] = useState(false), { pathname } = useLocation(), back = origin(canAny(...WIDE));
   const missing = a.gates.filter((g: any) => !g.ok).length, open = a.stage !== 'cloture' && a.state === 'active', steer = can('affaire.modifier', 'affaire.deroger'), phases = a.flow.map((s: any) => s.phase), next = a.flow.find((s: any) => s.key === a.next), alert = (k: string) => a.health.alerts.some((x: any) => x.tab === k && x.level === 'risque');
   const mine = (tasks.data?.tasks ?? []).filter((t: any) => t.mine && ['a_faire', 'en_cours', 'bloquee'].includes(t.status)).length;
   const main: TabItem[] = [
@@ -58,11 +61,12 @@ function Frame({ a }: { a: any }) {
     ...(phases.includes('chiffrage') && can('chiffrage.voir') ? [{ to: `${base}/chiffrage`, label: 'Chiffrage' }] : []), ...(can('deck.voir') ? [{ to: `${base}/proposition`, label: 'Proposition' }] : []),
   ], more: TabItem[] = [{ to: `${base}/calendrier`, label: 'Calendrier' }, { to: `${base}/workflow`, label: 'Workflow' }, ...(!limited ? [{ to: `${base}/validation`, label: 'Validations' }, { to: `${base}/rex`, label: 'Retour d’expérience' }, { to: `${base}/journal`, label: 'Journal' }] : [])];
   return <div className="flex min-h-full flex-col">
-    <header className="px-4 pt-5 sm:px-6">
+    <header className="px-4 pt-3.5 sm:px-6">
+      <Link to={back.to} className="mb-1.5 inline-flex min-h-6 items-center gap-1 text-xs text-gris hover:text-accent"><ArrowLeft size={13} aria-hidden />{back.label}</Link>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <span className="max-sm:hidden"><ClientLogo client={a.client} size={46} /></span>
-        <div className="min-w-0 flex-1 basis-72"><h1 className="flex items-start gap-2.5"><span className="mt-1"><Priority value={a.priority} /></span><span className="min-w-0">{a.name}</span></h1><p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-gris"><span className="font-medium text-encre">{a.client.name}</span><span className="chiffres">{a.reference}</span><span>{SERVICE_TYPES[a.serviceType as 'mco']}, {CONSULTATION_TYPES[a.consultationType as 'RFP'].split(',')[0]}</span>{a.confidentiality === 'restreinte' && <span className="inline-flex items-center gap-1 text-attention-texte"><Lock size={12} aria-hidden />Diffusion restreinte</span>}</p></div>
-        <div className="flex flex-wrap items-center gap-2"><ExportMenu document="dossier" path={`/affaires/${a.id}/rapports/dossier`} />{steer && next && open && <Button kind={missing ? 'secondaire' : 'primaire'} icon={ArrowRight} onClick={() => setMove(true)}>{missing ? `${missing} condition${missing > 1 ? 's' : ''} avant « ${next.label} »` : `Passer à « ${next.label} »`}</Button>}</div>
+        <div className="min-w-0 flex-1 basis-72"><h1 className="flex items-start gap-2.5"><span className="flex h-[1lh] items-center"><Priority value={a.priority} /></span><span className="min-w-0">{a.name}</span></h1><p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-gris"><span className="font-medium text-encre">{a.client.name}</span><span className="chiffres">{a.reference}</span><span>{SERVICE_TYPES[a.serviceType as 'mco']}, {CONSULTATION_TYPES[a.consultationType as 'RFP'].split(',')[0]}</span>{a.confidentiality === 'restreinte' && <span className="inline-flex items-center gap-1 text-attention-texte"><Lock size={12} aria-hidden />Diffusion restreinte</span>}</p></div>
+        <div className="flex flex-wrap items-center gap-2"><ExportMenu document="dossier" path={`/affaires/${a.id}/rapports/dossier`} />{steer && next && open && <Button kind={missing ? 'secondaire' : 'primaire'} icon={ArrowRight} onClick={() => setMove(true)}>{`Passer à « ${next.label} »${missing ? `, ${plural(missing, 'condition')} à lever` : ''}`}</Button>}</div>
       </div>
       <Card flush as="div" className="mt-4">
         <div className="grid gap-x-8 gap-y-4 px-5 pt-4 pb-4 sm:grid-cols-2 xl:grid-cols-[1.1fr_1.6fr_1fr]">
@@ -70,7 +74,7 @@ function Frame({ a }: { a: any }) {
           <div className="min-w-0"><p className="text-xs text-gris">Situation</p><div className="mt-0.5 text-sm">{a.outcome || a.state !== 'active' ? <Result a={a} /> : <Health level={a.health.level} summary={a.health.summary} inline />}</div></div>
           {a.health.total > 0 && <div className="sm:max-xl:col-span-2"><p className="flex justify-between text-xs text-gris"><span>Tâches validées</span><span className="chiffres">{a.health.done} sur {a.health.total}</span></p><Meter value={a.health.progress} className="mt-2" /></div>}
         </div>
-        <div className="px-4 pb-3"><Stepper a={a} base={base} /></div>
+        <div className="px-4 pb-3"><Stepper a={a} base={base} tabs={[...main, ...more].map((x) => x.to.slice(base.length + 1))} /></div>
         {live && <p role="status" className="flex items-center gap-2 px-5 pb-2 text-xs text-accent"><Loader2 size={13} className="animate-[tourner_800ms_linear_infinite]" aria-hidden /><span className="font-medium">{JOB_LABELS[live.type] ?? 'Travail en cours'}</span><span className="chiffres">{live.step ?? 'En attente'}{live.progress ? `, ${Math.round(live.progress)} %` : ''}</span></p>}
         <div className="border-t border-filet px-2"><Tabs main={main} more={more} /></div>
       </Card>

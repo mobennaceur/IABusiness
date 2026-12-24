@@ -8,7 +8,7 @@ export const OFFERS: OfferSeed[] = [
   {
     activity: 'architecture', state: 'publiee', name: 'Cadrage et architecture du système d’information', serviceTypes: ['forfait', 'hybride'], sectors: [],
     positioning: 'Nous aidons une direction informatique à décider avant d’investir. En six à dix semaines, l’équipe dresse l’état des lieux du système d’information, compare les scénarios et remet une trajectoire chiffrée. L’offre s’arrête à la décision : la réalisation fait l’objet d’une autre offre.',
-    pitch: 'Vous devez moderniser sans tout remplacer ? Nous vous rendons une architecture cible, trois scénarios chiffrés et les dossiers prêts à être présentés en comité.',
+    pitch: 'Architecture cible, trois scénarios chiffrés et dossiers prêts pour un comité de décision, sans remplacement complet de l’existant.',
     structure: [['Socle', 'État des lieux, cartographie applicative et technique, dette recensée.'], ['Trajectoire', 'Scénarios, coûts sur cinq ans, feuille de route.']], problems: ['Plusieurs applications échangent sans référentiel commun', 'Les coûts d’exploitation augmentent sans explication', 'Un projet a été arrêté faute de vision d’ensemble'],
     needs: ['Dossier d’architecture technique et applicative', 'Interopérabilité avec les applications existantes', 'Interfaces et API entre le nouveau système et l’existant', 'Tenue de la charge et temps de réponse', 'Documentation de l’architecture cible'],
     method: [['Collecte', 'Entretiens avec les métiers et l’exploitation, relevé des flux et des contrats.'], ['Analyse', 'Cartographie, notation de la dette, risques.'], ['Scénarios', 'Trois trajectoires comparées sur le coût, le délai et le risque.'], ['Décision', 'Restitution en comité et dossier d’architecture.']],
@@ -20,7 +20,7 @@ export const OFFERS: OfferSeed[] = [
   {
     activity: 'developpement', state: 'publiee', name: 'Applications métier sur mesure', serviceTypes: ['forfait', 'hybride', 'mco'], sectors: ['Secteur public', 'Habitat social', 'Transport'],
     positioning: 'Conception, développement et maintenance d’applications web pour des processus que les progiciels couvrent mal. L’équipe livre toutes les deux semaines et reste responsable du résultat jusqu’à la fin de la garantie.',
-    pitch: 'Un progiciel vous impose sa façon de travailler ? Nous construisons l’application qui suit la vôtre, livrée par morceaux utiles, et nous la maintenons ensuite.',
+    pitch: 'Application construite sur les processus du métier, livrée par lots utilisables, puis maintenue par la même équipe.',
     structure: [['Construction', 'Atelier, maquettes, développement par itérations, recette.'], ['Vie de l’application', 'Garantie de trois mois, puis maintenance corrective et évolutive.']], problems: ['Des agents ressaisissent la même information dans plusieurs outils', 'L’outil actuel n’est plus maintenu', 'Les demandes des usagers se perdent entre les services'],
     needs: ['Portail web pour les usagers et les agents', 'Saisie, suivi et validation des demandes en ligne', 'Notifications par courriel et par SMS', 'Tableaux de bord de suivi pour les responsables', 'Accessibilité conforme au RGAA', 'Reprise des données de l’ancienne application', 'Gestion des habilitations par profil'],
     method: [['Ateliers', 'Règles de gestion et maquettes validées avec les utilisateurs clés.'], ['Itérations', 'Une version démontrée toutes les deux semaines.'], ['Recette', 'Scénarios écrits avec les métiers, anomalies suivies jusqu’à leur fermeture.'], ['Mise en service', 'Site pilote, puis généralisation.']],
@@ -32,7 +32,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'mobile', state: 'publiee', name: 'Applications mobiles de terrain', serviceTypes: ['forfait', 'hybride'], sectors: ['Transport', 'Énergie', 'Habitat social'],
-    positioning: 'Applications Android et iOS pour des équipes itinérantes. Elles restent utilisables sans réseau et se synchronisent au retour de la connexion.', pitch: 'Vos techniciens notent encore sur papier ? Ils saisissent, photographient et signent sur place, même en sous-sol.',
+    positioning: 'Applications Android et iOS pour des équipes itinérantes. Elles restent utilisables sans réseau et se synchronisent au retour de la connexion.', pitch: 'Saisie, photo et signature sur place, y compris sans réseau, avec synchronisation au retour de la connexion.',
     structure: [['Application', 'Une base de code pour Android et iOS.'], ['Parc', 'Distribution et gestion des terminaux.']], problems: ['Les comptes rendus remontent avec plusieurs jours de retard', 'Le réseau est absent sur une partie des sites', 'Les photos d’intervention se perdent'],
     needs: ['Application mobile pour les agents de terrain', 'Fonctionnement hors connexion et synchronisation', 'Prise de photo, signature et géolocalisation', 'Lecture de QR code', 'Notifications sur le téléphone', 'Déploiement et gestion des terminaux mobiles'],
     method: [['Immersion', 'Deux journées avec les équipes sur le terrain.'], ['Prototype', 'Une version testable au bout de quatre semaines.'], ['Pilote', 'Un site, trente utilisateurs, un mois.'], ['Déploiement', 'Par vagues, avec un relais par site.']],
@@ -43,7 +43,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'data', state: 'publiee', name: 'Plateforme de données et décisionnel', serviceTypes: ['forfait', 'hybride', 'mco'], sectors: [],
-    positioning: 'Mise en place d’une plateforme qui réunit les données de gestion, les fiabilise et les restitue aux directions. L’offre couvre l’ingestion, la modélisation, la restitution et l’exploitation.', pitch: 'Chaque direction arrive en comité avec ses propres chiffres ? Nous construisons une source commune et les tableaux de bord qui en découlent.',
+    positioning: 'Mise en place d’une plateforme qui réunit les données de gestion, les fiabilise et les restitue aux directions. L’offre couvre l’ingestion, la modélisation, la restitution et l’exploitation.', pitch: 'Une source de données commune aux directions, et les tableaux de bord qui s’appuient dessus.',
     structure: [['Collecte', 'Connexions aux sources, contrôles de qualité.'], ['Entrepôt', 'Modèle commun, historique.'], ['Restitution', 'Tableaux de bord et exports.']], problems: ['Les indicateurs diffèrent selon les services', 'Les tableaux sont assemblés à la main chaque mois', 'Les données contiennent des doublons'],
     needs: ['Tableaux de bord décisionnels et indicateurs de pilotage', 'Entrepôt de données ou lakehouse', 'Alimentation quotidienne depuis les applications de gestion', 'Qualité des données et suppression des doublons', 'Reporting mensuel automatisé', 'Droits d’accès aux données par profil'],
     method: [['Inventaire', 'Sources, propriétaires, règles de calcul.'], ['Premier domaine', 'Un domaine complet en huit semaines.'], ['Extension', 'Un domaine toutes les six semaines.'], ['Transfert', 'Vos équipes ajoutent elles-mêmes un indicateur.']],
@@ -54,7 +54,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'data', state: 'publiee', name: 'Prévision et intelligence artificielle appliquée', serviceTypes: ['forfait'], sectors: ['Transport', 'Énergie', 'Distribution'],
-    positioning: 'Modèles de prévision, d’aide à la décision et d’assistance documentaire, mis en service et surveillés dans la durée. Une preuve de valeur précède toujours l’industrialisation.', pitch: 'Avant d’investir dans l’IA, vérifiez en six semaines qu’elle répond à votre question.',
+    positioning: 'Modèles de prévision, d’aide à la décision et d’assistance documentaire, mis en service et surveillés dans la durée. Une preuve de valeur précède toujours l’industrialisation.', pitch: 'Preuve de valeur en six semaines sur vos données, avec un bilan chiffré avant tout investissement.',
     structure: [['Preuve de valeur', 'Six semaines, sur vos données.'], ['Mise en service', 'Intégration, surveillance, réentraînement.']], problems: ['Les pannes sont constatées trop tard', 'La demande est difficile à prévoir', 'Les agents cherchent longtemps une réponse dans les documents'],
     needs: ['Modèle de prédiction des pannes ou des volumes', 'Maintenance prédictive', 'Assistant conversationnel sur une base documentaire', 'Explication des résultats d’un modèle', 'Surveillance d’un modèle en production'],
     method: [['Cadrage', 'Décision visée, données disponibles, seuil de réussite.'], ['Expérimentation', 'Comparaison avec la méthode actuelle.'], ['Industrialisation', 'Chaîne d’entraînement, supervision, retour arrière.']],
@@ -65,7 +65,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'cloud', state: 'publiee', name: 'Migration et exploitation cloud', serviceTypes: ['forfait', 'mco', 'hybride'], sectors: [],
-    positioning: 'Transfert d’un parc applicatif vers un cloud public ou souverain, puis exploitation avec un suivi des coûts. L’offre s’adresse aux organisations qui quittent une salle informatique ou un hébergeur.', pitch: 'Nous déplaçons vos applications par vagues, sans arrêt en journée, et vous voyez chaque mois ce que coûte chacune.',
+    positioning: 'Transfert d’un parc applicatif vers un cloud public ou souverain, puis exploitation avec un suivi des coûts. L’offre s’adresse aux organisations qui quittent une salle informatique ou un hébergeur.', pitch: 'Applications déplacées par vagues, sans arrêt en journée, avec le coût de chacune suivi chaque mois.',
     structure: [['Préparer', 'Inventaire, stratégie par application, zone d’accueil.'], ['Déplacer', 'Vagues de migration, bascules répétées.'], ['Exploiter', 'Supervision, sauvegardes, coûts.']], problems: ['Le bail de la salle informatique prend fin', 'La facture d’hébergement augmente sans maîtrise', 'Les sauvegardes ne sont jamais testées'],
     needs: ['Hébergement cloud en France ou dans l’Union européenne', 'Migration de serveurs et d’applications', 'Haute disponibilité et plan de reprise d’activité', 'Sauvegarde et restauration testées', 'Suivi et réduction des coûts d’hébergement', 'Infrastructure décrite en code', 'Supervision continue de la plateforme'],
     method: [['Inventaire', 'Dépendances, contraintes, données sensibles.'], ['Zone d’accueil', 'Réseau, identités, journalisation, budgets.'], ['Vagues', 'Répétition à blanc, bascule, retour arrière prêt.'], ['Exploitation', 'Comité mensuel, revue des coûts.']],
@@ -77,7 +77,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'cloud', state: 'publiee', name: 'Plateforme de conteneurs managée', serviceTypes: ['forfait', 'mco', 'regie', 'hybride'], sectors: [],
-    positioning: 'Conception et exploitation de plateformes Kubernetes et OpenShift, avec la chaîne de déploiement qui les alimente.', pitch: 'Vos équipes livrent quand elles sont prêtes, sur une plateforme que nous tenons à jour.',
+    positioning: 'Conception et exploitation de plateformes Kubernetes et OpenShift, avec la chaîne de déploiement qui les alimente.', pitch: 'Plateforme tenue à jour par nos équipes, livraisons à l’initiative des vôtres.',
     structure: [['Plateforme', 'Clusters, réseau, stockage, sécurité.'], ['Chaîne de livraison', 'Construction, contrôle, déploiement.']], problems: ['Les mises en production demandent un week-end', 'Chaque équipe installe ses propres outils', 'Les versions de Kubernetes ne sont plus maintenues'],
     needs: ['Exploitation de clusters Kubernetes ou OpenShift', 'Chaîne d’intégration et de déploiement continus', 'Ingénieurs DevOps confirmés', 'Mises à jour sans interruption', 'Observabilité des applications conteneurisées'],
     method: [['Évaluation', 'Applications candidates, prérequis.'], ['Socle', 'Clusters et règles de sécurité en six semaines.'], ['Accompagnement', 'Une équipe pilote, puis les suivantes.']],
@@ -88,7 +88,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'cybersecurite', state: 'publiee', name: 'Sécurité opérationnelle et conformité', serviceTypes: ['forfait', 'mco', 'hybride'], sectors: [],
-    positioning: 'Évaluation, mise en conformité et surveillance de la sécurité d’un système d’information. L’offre couvre les obligations NIS 2, ISO 27001 et RGPD, et les tests techniques qui les accompagnent.', pitch: 'Savoir où vous êtes vulnérable, corriger dans le bon ordre, puis garder l’œil ouvert.',
+    positioning: 'Évaluation, mise en conformité et surveillance de la sécurité d’un système d’information. L’offre couvre les obligations NIS 2, ISO 27001 et RGPD, et les tests techniques qui les accompagnent.', pitch: 'Évaluation des vulnérabilités, corrections classées par risque, puis surveillance continue.',
     structure: [['Évaluer', 'Audit, tests d’intrusion, analyse de risques.'], ['Corriger', 'Plan de sécurité, identités, durcissement.'], ['Surveiller', 'Détection et réponse aux incidents.']], problems: ['Une attaque a visé une organisation voisine', 'Les droits d’accès ne sont jamais revus', 'Une obligation réglementaire approche'],
     needs: ['Authentification multifacteur et connexion unique', 'Gestion des identités et des habilitations', 'Journalisation et traçabilité des accès', 'Tests d’intrusion et correction des vulnérabilités', 'Conformité RGPD et analyse d’impact', 'Chiffrement des données au repos et en transit', 'Plan d’assurance sécurité', 'Conformité ISO 27001 ou NIS 2'],
     method: [['Analyse de risques', 'Méthode EBIOS Risk Manager.'], ['Plan de traitement', 'Actions classées par risque et par coût.'], ['Mise en œuvre', 'Identités, durcissement, journalisation.'], ['Contrôle', 'Tests et revue annuelle.']],
@@ -100,7 +100,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'amoa', state: 'publiee', name: 'Conduite du changement et formation', serviceTypes: ['forfait', 'hybride', 'regie'], sectors: ['Secteur public', 'Santé', 'Habitat social'],
-    positioning: 'Préparer, former et accompagner les utilisateurs d’un nouvel outil, du premier message au bilan six mois après l’ouverture. L’offre comprend le pilotage du projet et ses instances.', pitch: 'Un outil que personne n’ouvre n’a pas été livré. Nous mesurons l’usage et nous revenons là où il reste faible.',
+    positioning: 'Préparer, former et accompagner les utilisateurs d’un nouvel outil, du premier message au bilan six mois après l’ouverture. L’offre comprend le pilotage du projet et ses instances.', pitch: 'Usage mesuré après l’ouverture, et retour sur le terrain là où il reste faible.',
     structure: [['Piloter', 'Instances, planning, risques.'], ['Former', 'Parcours par métier.'], ['Ancrer', 'Relais, mesure de l’usage.']], problems: ['L’ancien outil continue d’être utilisé en parallèle', 'Les équipes découvrent le projet le jour de l’ouverture'],
     needs: ['Plan de formation des utilisateurs et des administrateurs', 'Supports de formation et guides utilisateurs', 'Accompagnement au changement', 'Comité de pilotage et comité de projet', 'Rapport d’avancement mensuel', 'Assistance renforcée au démarrage', 'Déploiement par site pilote puis généralisation'],
     method: [['Diagnostic', 'Métiers touchés, freins, relais.'], ['Préparation', 'Messages, supports, calendrier.'], ['Formation', 'En salle, à distance, au poste.'], ['Suivi', 'Mesure de l’usage à un, trois et six mois.']],
@@ -111,7 +111,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'qualite', state: 'publiee', name: 'Recette et automatisation des tests', serviceTypes: ['forfait', 'regie', 'hybride'], sectors: [],
-    positioning: 'Stratégie de test, recette fonctionnelle et automatisation, au sein du projet ou en équipe indépendante.', pitch: 'Vous signez la recette avec des preuves : chaque exigence est reliée à un test passé.',
+    positioning: 'Stratégie de test, recette fonctionnelle et automatisation, au sein du projet ou en équipe indépendante.', pitch: 'Recette signée sur preuves : chaque exigence est reliée à un test passé.',
     structure: [['Préparer', 'Stratégie, cahier de tests.'], ['Exécuter', 'Campagnes, anomalies.'], ['Automatiser', 'Non-régression.']], problems: ['Des anomalies déjà corrigées reviennent', 'La recette repose sur deux personnes', 'Les performances ne sont vérifiées qu’en production'],
     needs: ['Cahier de recette et scénarios de test', 'Tests de performance et de montée en charge', 'Tests de non-régression automatisés', 'Vérification d’aptitude et de service régulier', 'Suivi des anomalies jusqu’à leur correction', 'Matrice de couverture des exigences'],
     method: [['Stratégie', 'Risques, périmètre, critères de sortie.'], ['Conception', 'Scénarios reliés aux exigences.'], ['Campagnes', 'Exécution, tri, contre-vérification.'], ['Bilan', 'Procès-verbal et couverture.']],
@@ -122,7 +122,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'exploitation', state: 'publiee', name: 'Centre de services et infogérance applicative', serviceTypes: ['mco', 'hybride'], sectors: [],
-    positioning: 'Support aux utilisateurs, exploitation et maintien en condition d’applications, avec des engagements mesurés et une réversibilité préparée dès la première année.', pitch: 'Un seul numéro, des délais tenus, et la possibilité de repartir avec tout ce qui vous appartient.',
+    positioning: 'Support aux utilisateurs, exploitation et maintien en condition d’applications, avec des engagements mesurés et une réversibilité préparée dès la première année.', pitch: 'Point de contact unique, délais mesurés et réversibilité préparée dès la première année.',
     structure: [['Prise en charge', 'Trois mois, avec le prestataire sortant.'], ['Service courant', 'Support, exploitation, évolutions.'], ['Réversibilité', 'Dossier de sortie tenu à jour.']], problems: ['Les incidents se répètent sans analyse de fond', 'Le prestataire actuel part avec la connaissance', 'Les délais de réponse ne sont pas mesurés'],
     needs: ['Maintien en condition opérationnelle des applications', 'Support utilisateur de niveaux 1, 2 et 3', 'Astreinte en dehors des heures ouvrées', 'Engagements de service assortis de pénalités', 'Prise en charge auprès du prestataire sortant', 'Réversibilité et transfert de compétences', 'Rapport d’activité mensuel', 'Gestion des incidents, des problèmes et des changements'],
     method: [['Prise en charge', 'Transfert de connaissances, observation, reprise progressive.'], ['Stabilisation', 'Résorption du stock, premiers indicateurs.'], ['Régime établi', 'Amélioration continue, comité mensuel.'], ['Réversibilité', 'Répétée une fois par an.']],
@@ -134,7 +134,7 @@ export const OFFERS: OfferSeed[] = [
   },
   {
     activity: 'exploitation', state: 'soumise', name: 'Administration de bases de données', serviceTypes: ['mco', 'regie'], sectors: [],
-    positioning: 'Administration, mise à niveau et optimisation de bases Oracle et PostgreSQL, à distance ou sur site, en service partagé ou avec des administrateurs dédiés.', pitch: 'Des administrateurs disponibles, une revue trimestrielle et des sauvegardes réellement restaurées.',
+    positioning: 'Administration, mise à niveau et optimisation de bases Oracle et PostgreSQL, à distance ou sur site, en service partagé ou avec des administrateurs dédiés.', pitch: 'Administrateurs disponibles, revue trimestrielle et restaurations de sauvegarde vérifiées.',
     structure: [['Service partagé', 'Surveillance et interventions.'], ['Administrateur dédié', 'Présence dans vos équipes.']], problems: ['Une seule personne connaît les bases', 'Les versions ne sont plus supportées'],
     needs: ['Administration de bases Oracle et PostgreSQL', 'Montée de version de base de données', 'Haute disponibilité avec Data Guard', 'Optimisation des performances des requêtes'], method: [['État des lieux', 'Versions, sauvegardes, points faibles.'], ['Mise à niveau', 'Correctifs et configuration.'], ['Suivi', 'Revue trimestrielle.']],
     services: [['Administration', 'Surveillance, sauvegardes, correctifs.'], ['Migration', 'Montées de version, passage à PostgreSQL.']], skills: ['Oracle', 'PostgreSQL', 'Data Guard', 'RMAN', 'Tuning SQL'], expertises: ['Quatre administrateurs Oracle'], deliverables: ['Rapport d’état des bases', 'Procédures de restauration', 'Compte rendu trimestriel'], strengths: ['Une restauration complète est testée chaque trimestre'],

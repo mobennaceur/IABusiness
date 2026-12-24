@@ -5,7 +5,7 @@
  */
 import { FACTORS, type Confidence, type FactorKey, type LineNature, type Seniority, type WorkFamily } from '@shared/domain.ts';
 import { diffDays } from '@shared/dates.ts';
-import { lcFirst, listFr, num, plural, round } from '@shared/format.ts';
+import { lcFirst, lineAmount, listFr, num, plural, round } from '@shared/format.ts';
 import { certificationsIn, flowsIn, isExchange, isTakeover, systemsIn, technologiesIn, traineesOf } from '../analysis/rules.ts';
 import { clientText, isGuess, isRequirement, saidByClient, slaOf, volumeOf, type Lesson, type PlanFinding } from '../planning/packages.ts';
 import { clientHours, contractLength, coverage, monthsAfter, slaValues, UNIT_LABEL } from '../analysis/values.ts';
@@ -282,15 +282,15 @@ export interface Totals {
 }
 /** Récapitulatif. Une ligne récurrente porte une charge mensuelle, multipliée par la durée. Le coût n'est donné que s'il est connu pour toutes les lignes. */
 export function totalize(lines: PricedLine[], months: number, adjustment?: { days: number; amount: number } | null): Totals {
-  const mult = (l: PricedLine) => (l.nature === 'recurrent' ? months : 1), sell = (l: PricedLine) => l.days * (l.dailyRate ?? 0) * mult(l), sum = (f: (l: PricedLine) => number, ls = lines) => ls.reduce((n, l) => n + f(l), 0);
-  const incomplete = lines.filter((l) => l.missing || (l.days > 0 && l.dailyRate === null)).length, costed = lines.every((l) => l.days === 0 || l.dailyCost !== null), adj = adjustment?.amount ?? 0, total = sum(sell) + adj, base = costed ? sum((l) => l.days * (l.dailyCost ?? 0) * mult(l)) : null, worked = sum((l) => l.days * mult(l));
+  const mult = (l: PricedLine) => (l.nature === 'recurrent' ? months : 1), sell = (l: PricedLine) => lineAmount(l, months), sum = (f: (l: PricedLine) => number, ls = lines) => ls.reduce((n, l) => n + f(l), 0);
+  const incomplete = lines.filter((l) => l.missing || (l.days > 0 && l.dailyRate === null)).length, costed = lines.every((l) => l.days === 0 || l.dailyCost !== null), adj = Math.round(adjustment?.amount ?? 0), total = sum(sell) + adj, base = costed ? sum((l) => l.days * (l.dailyCost ?? 0) * mult(l)) : null, worked = sum((l) => l.days * mult(l));
   // Une provision pour aléas correspond à des jours qui seront probablement travaillés : elle porte un coût, sans quoi la marge serait surestimée.
   const cost = base === null ? null : base + (worked ? ((adjustment?.days ?? 0) * base) / worked : 0);
-  const group = (key: (l: PricedLine) => string) => [...Map.groupBy(lines, key)].map(([label, ls]) => ({ label, days: round(sum((l) => l.days * mult(l), ls), 1), sell: Math.round(sum(sell, ls)) })).filter((g) => g.days > 0);
+  const group = (key: (l: PricedLine) => string) => [...Map.groupBy(lines, key)].map(([label, ls]) => ({ label, days: round(sum((l) => l.days * mult(l), ls), 1), sell: sum(sell, ls) })).filter((g) => g.days > 0);
   const days = sum((l) => l.days * mult(l));
   return {
-    days: round(days, 1), oneOff: Math.round(sum(sell, lines.filter((l) => l.nature === 'ponctuel'))), transition: Math.round(sum(sell, lines.filter((l) => l.nature === 'transition'))), monthly: Math.round(sum((l) => l.days * (l.dailyRate ?? 0), lines.filter((l) => l.nature === 'recurrent'))), recurring: Math.round(sum(sell, lines.filter((l) => l.nature === 'recurrent'))),
-    sell: Math.round(total), cost: cost === null ? null : Math.round(cost), margin: cost === null ? null : Math.round(total - cost), marginRate: cost === null || !total ? null : (total - cost) / total, adjustment: Math.round(adj), adjustmentDays: round(adjustment?.days ?? 0, 1),
+    days: round(days, 1), oneOff: sum(sell, lines.filter((l) => l.nature === 'ponctuel')), transition: sum(sell, lines.filter((l) => l.nature === 'transition')), monthly: sum((l) => lineAmount(l, 1), lines.filter((l) => l.nature === 'recurrent')), recurring: sum(sell, lines.filter((l) => l.nature === 'recurrent')),
+    sell: total, cost: cost === null ? null : Math.round(cost), margin: cost === null ? null : Math.round(total - cost), marginRate: cost === null || !total ? null : (total - cost) / total, adjustment: adj, adjustmentDays: round(adjustment?.days ?? 0, 1),
     lines: lines.length, incomplete, byLot: group((l) => l.lot || l.phase), byProfile: group((l) => l.profileName ?? 'Profil à définir').sort((a, b) => b.sell - a.sell), averageRate: days ? (total - adj) / days : null,
   };
 }

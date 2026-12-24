@@ -19,6 +19,8 @@ export function workload(quantity: number, driver: string): string {
 }
 export const fileSize = (n: number): string => (n < 1024 ? `${n} o` : n < 1_048_576 ? `${NUM.format(n / 1024)} Ko` : `${NUM.format(n / 1_048_576)} Mo`);
 export const round = (n: number, d = 2): number => Math.round((n + Number.EPSILON) * 10 ** d) / 10 ** d;
+/** Montant d'une ligne de chiffrage, à l'euro. Le montant du mois est arrondi avant d'être multiplié par la durée : les montants affichés s'additionnent alors jusqu'au total. */
+export const lineAmount = (l: { days: number; dailyRate: number | null; nature: string }, months: number): number => Math.round(Number((l.days * (l.dailyRate ?? 0)).toFixed(4))) * (l.nature === 'recurrent' ? months : 1);
 export const fullName = (u: { firstName: string; lastName: string } | null | undefined): string => (u ? `${u.firstName} ${u.lastName}` : '');
 /** « d'Élodie Bastide », « de Marc Delattre » : à écrire devant le nom d'une personne. */
 export const ofName = (name: string): string => { const s = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); return /^(?:[aeiouh]|y(?![aeiou]))/.test(s) ? `d’${name}` : `de ${name}`; };

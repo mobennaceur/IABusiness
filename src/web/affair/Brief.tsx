@@ -7,7 +7,8 @@ import { useAct } from '../lib/hooks.tsx';
 import { Button, Empty, Input, Modal, Tag, Textarea } from '../ui/index.tsx';
 import { useAffair } from './Affair.tsx';
 
-export const OriginTag = ({ origin }: { origin: Origin | string | null | undefined }) => { const o = ORIGINS[origin as Origin]; return o && origin !== 'humain' ? <Tag tone={origin === 'claude' || origin === 'agent' ? 'info' : 'neutre'} title={o.help}>{o.label}</Tag> : null; };
+/** Origine d'un contenu. Ce qu'écrit un modèle est signalé partout ; ce que calcule une règle ne l'est que dans la fiche de détail (« full »). */
+export const OriginTag = ({ origin, full }: { origin: Origin | string | null | undefined; full?: boolean }) => { const o = ORIGINS[origin as Origin]; return o && origin !== 'humain' && (origin !== 'regles' || full) ? <Tag tone={origin === 'claude' || origin === 'agent' ? 'info' : 'neutre'} title={o.help}>{o.label}</Tag> : null; };
 /** Synthèse exécutive : chaque affirmation renvoie aux constats sur lesquels elle repose. */
 export function Brief({ brief }: { brief: any }) {
   const { base, can, open } = useAffair(), [edit, setEdit] = useState(false);

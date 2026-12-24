@@ -1,7 +1,10 @@
 import { ArrowLeftRight, Bot, Briefcase, Building2, Calculator, CheckCheck, Compass, CreditCard, FilePlus2, FolderKanban, GraduationCap, Inbox, Layers, Library, ListChecks, Plug, Settings2, UserSearch, Workflow, type LucideIcon } from 'lucide-react';
+import type { Permission } from '@shared/permissions.ts';
 import { settingsOnly, useApi, useSession } from '../lib/hooks.tsx';
 
-export interface NavEntry { to: string; label: string; icon: LucideIcon; count?: number; badge?: 'Nouveau'; tone?: 'bleu' | 'marque'; /** Sous-pages qui gardent l'entrée allumée. */ also?: string[] }
+export interface NavEntry { to: string; label: string; icon: LucideIcon; count?: number; badge?: 'Nouveau'; tone?: 'bleu' | 'marque' }
+/** Droits qui ouvrent le portefeuille. */
+export const WIDE: Permission[] = ['affaire.voir.toutes', 'affaire.voir.division', 'affaire.voir.activite', 'affaire.creer'];
 export interface NavGroup { label: string; items: NavEntry[] }
 /** Onglets de l'en-tête : les vues transverses, une par question. */
 export function useTabs(): { to: string; label: string; end?: boolean }[] {
@@ -13,14 +16,14 @@ export function useNav(): NavGroup[] {
   const groups: { label: string; items: (NavEntry | false)[] }[] = [
     { label: 'Appels d’offres', items: [
       intake && { to: '/receptions', label: 'Réceptions', icon: Inbox, count: waiting },
-      work && { to: '/mes-affaires', label: 'Mes affaires', icon: Briefcase, also: ['/affaires/'] },
-      work && can('affaire.voir.toutes', 'affaire.voir.division', 'affaire.voir.activite', 'affaire.creer') && { to: '/portefeuille', label: 'Portefeuille', icon: FolderKanban },
+      work && { to: '/mes-affaires', label: 'Mes affaires', icon: Briefcase },
+      work && can(...WIDE) && { to: '/portefeuille', label: 'Portefeuille', icon: FolderKanban },
       can('affaire.creer') && { to: '/affaires/nouvelle', label: 'Nouvelle affaire', icon: FilePlus2 },
       work && { to: '/taches', label: 'Tâches', icon: ListChecks, count: me.counters.tasks },
       (can('chiffrage.valider', 'deck.valider', 'chiffrage.modifier', 'staffing.gerer') || me.counters.approvals > 0) && { to: '/validations', label: 'Validations', icon: CheckCheck, count: me.counters.approvals, tone: 'marque' },
       can('chiffrage.voir') && { to: '/chiffrages', label: 'Chiffrages', icon: Calculator },
     ] },
-    { label: 'Intelligence', items: [
+    { label: 'Ressources', items: [
       work && has('agents') && { to: '/agents', label: 'Agents IA', icon: Bot, badge: 'Nouveau' },
       has('offres') && can('offre.voir') && { to: '/offres', label: 'Catalogue d’offres', icon: Layers },
       can('connaissance.voir') && { to: '/connaissances', label: 'Connaissances', icon: Library },

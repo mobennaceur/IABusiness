@@ -12,10 +12,12 @@ import { Assistant } from './Assistant.tsx';
 import { Finder } from './Finder.tsx';
 import { Mark, Wordmark } from './Mark.tsx';
 import { Notifications } from './Notifications.tsx';
-import { useNav, useTabs, type NavEntry } from './nav.ts';
+import { useNav, useTabs, WIDE, type NavEntry } from './nav.ts';
+import { origin, remember } from './origin.ts';
 
 export function Shell({ children }: { children: ReactNode }) {
   const [open, set] = useState(false), [slim, setSlim] = useLocal('barre-reduite', false), tabs = useTabs(), { me, can } = useSession(), where = useLocation();
+  remember(where.pathname, where.search);
   useEffect(() => { set(false); document.getElementById('contenu')?.scrollTo(0, 0); }, [where.pathname]);
   return <div className="flex h-dvh flex-col overflow-hidden">
     <a href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById('contenu')?.focus(); }} className="sr-only z-50 bg-white px-3 py-2 focus:not-sr-only focus:absolute">Aller au contenu</a>
@@ -37,15 +39,15 @@ export function Shell({ children }: { children: ReactNode }) {
 
 /* ---------- Barre latérale ---------- */
 function Side({ slim }: { slim?: boolean }) {
-  const { me } = useSession(), nav = useNav();
+  const { me, can } = useSession(), nav = useNav(), { pathname } = useLocation(), inside = pathname.startsWith('/affaires/') && pathname !== '/affaires/nouvelle', entries = nav.flatMap((g) => g.items.map((i) => i.to)), came = origin(can(...WIDE)).path, from = !inside ? null : entries.includes(came) ? came : entries.includes('/portefeuille') ? '/portefeuille' : '/mes-affaires';
   return <div className="flex min-h-0 flex-1 flex-col">
     <Link to="/profil" title="Mon profil" className={cx('flex items-center gap-3 rounded-sm pt-4 pb-3.5', slim ? 'justify-center' : 'px-4')}><Avatar person={{ ...me, roles: me.roles.map((r) => r.key) }} size={slim ? 'md' : 'lg'} presence ring="#1c1b2b" />{!slim && <span className="min-w-0"><span className="block truncate text-md font-medium">{me.firstName} {me.lastName}</span><span className="flex items-center gap-1.5 truncate text-xs" style={{ color: { disponible: '#4bd08d', occupe: '#ffb057', absent: '#a7aebd' }[me.presence] }}>{PRESENCES[me.presence]}{me.presence === 'absent' && me.awayUntil ? ` jusqu’au ${formatDay(me.awayUntil, 'court')}` : ''}</span></span>}</Link>
     {!slim && <Finder />}
-    <nav aria-label="Navigation principale" className={cx('mt-2 min-h-0 flex-1 overflow-y-auto pb-4', slim ? 'px-2' : 'px-0')}>{nav.map((g) => <div key={g.label} className="mt-3 first:mt-1">{slim ? <span className="mx-3 my-2 block h-px bg-white/10 first:hidden" aria-hidden /> : <p className="px-4 pb-1 text-xs text-barre-texte/75">{g.label}</p>}{g.items.map((i) => <SideLink key={i.to} item={i} slim={slim} />)}</div>)}{!slim && <Shortcuts />}</nav>
+    <nav aria-label="Navigation principale" className={cx('mt-2 min-h-0 flex-1 overflow-y-auto pb-4', slim ? 'px-2' : 'px-0')}>{nav.map((g) => <div key={g.label} className="mt-3 first:mt-1">{slim ? <span className="mx-3 my-2 block h-px bg-white/10 first:hidden" aria-hidden /> : <p className="px-4 pb-1 text-xs text-barre-texte/75">{g.label}</p>}{g.items.map((i) => <SideLink key={i.to} item={i} slim={slim} from={from} />)}</div>)}{!slim && <Shortcuts />}</nav>
   </div>;
 }
-function SideLink({ item: i, slim }: { item: NavEntry; slim?: boolean }) {
-  const { pathname } = useLocation(), on = pathname === i.to || (i.to !== '/affaires/nouvelle' && pathname.startsWith(`${i.to}/`)) || (!!i.also && pathname !== '/affaires/nouvelle' && i.also.some((x) => pathname.startsWith(x)));
+function SideLink({ item: i, slim, from }: { item: NavEntry; slim?: boolean; /** Dans une affaire, l'entrée d'où l'on vient. */ from: string | null }) {
+  const { pathname } = useLocation(), on = pathname === i.to || (i.to !== '/affaires/nouvelle' && pathname.startsWith(`${i.to}/`)) || i.to === from;
   return <Link to={i.to} aria-current={on ? 'page' : undefined} title={slim ? `${i.label}${i.count ? `, ${i.count}` : ''}` : undefined} className={cx('relative flex min-h-9 items-center gap-3 text-sm transition-colors', slim ? 'mb-0.5 justify-center rounded-sm' : 'px-4', on ? 'bg-barre-actif font-medium text-white' : 'text-barre-texte hover:bg-white/6 hover:text-white')}><i.icon size={17} strokeWidth={1.8} aria-hidden className={cx('shrink-0', on && 'text-[#6ea4ff]')} />{slim ? <>{!!i.count && <span className="absolute top-1.5 right-2 size-2 rounded-full bg-bleu" />}<span className="sr-only">{i.label}</span></> : <><span className="min-w-0 flex-1 truncate">{i.label}</span>{!!i.count && <Count value={i.count} tone={i.tone ?? 'bleu'} />}{i.badge && <span className="rounded-xs bg-marque-fonce px-1.5 py-0.5 text-2xs leading-none font-medium text-white">{i.badge}</span>}</>}</Link>;
 }
 /** Bas de la barre, comme les catégories de la référence : les activités pour qui les pilote, sinon les affaires suivies. */

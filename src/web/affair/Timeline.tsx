@@ -1,12 +1,12 @@
 import { CalendarSync } from 'lucide-react';
 import { useMemo } from 'react';
-import { useNavigate } from 'react-router';
-import { addDays, dayOf, diffDays, formatDay, isBusinessDay, maxDay, minDay, today } from '@shared/dates.ts';
+import { Link, useNavigate } from 'react-router';
+import { addDays, dayOf, diffDays, formatDay, isBusinessDay, maxDay, minDay, today, type Day } from '@shared/dates.ts';
 import { PHASES, type Phase } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import { api } from '../lib/api.ts';
 import { useAct, useApi, useWidth } from '../lib/hooks.tsx';
-import { pointsOf } from '../timeline/points.ts';
+import { pointsOf, type Point } from '../timeline/points.ts';
 import { Rail } from '../timeline/Rail.tsx';
 import { Button, cx, Empty, Loader, Notice, Scroll, Section, Swatch, useAsk } from '../ui/index.tsx';
 import { useAffair, Wrap } from './Affair.tsx';
@@ -14,10 +14,17 @@ import { useAffair, Wrap } from './Affair.tsx';
 export function Timeline() {
   const { a, base, can, open } = useAffair(), q = useApi<any>(`${base}/taches`), ask = useAsk(), shift = useAct(() => api.post<any>(`${base}/plan/recaler`), { done: (r) => (r.feasible ? 'Planning recalé sur la date de remise' : `Planning recalé, mais il manque ${plural(r.length - r.window, 'jour ouvré', 'jours ouvrés')}`) });
   return <Wrap className="space-y-8"><Loader query={q}>{(d) => { const points = pointsOf(a, d.tasks), alerts = a.submittedAt ? [] : a.health.alerts; return <>
-    <Section title="De la réception à la remise"><Scroll><div className="min-w-[46rem]"><Rail points={points} /></div></Scroll></Section>
+    <Section title="De la réception à la remise"><div className="max-sm:hidden"><Scroll matrice><div className="min-w-[46rem]"><Rail points={points} /></div></Scroll></div><Steps points={points} /></Section>
     <Section title="Alertes" count={alerts.length} intro="Calculées à partir des échéances, des dépendances et du chemin critique. Les personnes concernées sont prévenues une fois par jour tant que la situation dure.">{alerts.length ? <ul className="grid gap-2 md:grid-cols-2">{alerts.map((x: any, i: number) => <li key={i}><Notice tone={x.level === 'risque' ? 'critique' : 'attention'} title={x.title}>{x.detail}</Notice></li>)}</ul> : <p className="text-sm text-gris">Aucune alerte. {a.health.margin > 0 && `Il reste ${plural(a.health.margin, 'jour ouvré', 'jours ouvrés')} de marge avant la remise.`}</p>}</Section>
-    <Section title="Planning des contributions" actions={can('tache.affecter') && open && d.tasks.length > 0 && <Button small icon={CalendarSync} busy={shift.isPending} onClick={async () => { if ((await ask({ title: 'Recaler le planning', action: 'Recaler', body: 'Les dates des tâches non terminées seront recalculées à partir d’aujourd’hui, selon leurs dépendances et leur charge.' })) !== null) shift.mutate(); }}>Recaler</Button>}>{d.tasks.length ? <Gantt data={d} affair={a} /> : <Empty title="Aucune tâche planifiée" />}</Section>
+    <Section title="Planning des contributions" actions={can('tache.affecter') && open && d.tasks.length > 0 && <Button small icon={CalendarSync} busy={shift.isPending} onClick={async () => { if ((await ask({ title: 'Recaler le planning', action: 'Recaler', body: 'Les dates des tâches non terminées seront recalculées à partir d’aujourd’hui, selon leurs dépendances et leur charge.' })) !== null) shift.mutate(); }}>Recaler</Button>}>{d.tasks.length ? <><div className="max-sm:hidden"><Gantt data={d} affair={a} /></div><Dated tasks={d.tasks} /></> : <Empty title="Aucune tâche planifiée" />}</Section>
   </>; }}</Loader></Wrap>;
+}
+/** Sur téléphone, la frise et le planning se lisent en listes datées. */
+const POINT = { fait: ['bg-succes-vif', 'Fait'], retard: ['bg-critique', 'En retard'], encours: ['bg-accent', 'Aujourd’hui'], avenir: ['bg-brume', ''] } as const;
+const Steps = ({ points }: { points: Point[] }) => <ol className="sm:hidden">{points.map((p) => <li key={p.key} className="flex items-baseline gap-3 border-b border-filet py-2.5 text-sm last:border-b-0"><span aria-hidden className={cx('size-2 shrink-0 rounded-full', POINT[p.state][0])} /><span className="chiffres w-20 shrink-0">{formatDay(p.day, 'court')}</span><span className="min-w-0 flex-1 font-medium">{p.label}{p.note && <span className="block text-xs font-normal text-gris">{p.note.replace(/\d{4}-\d\d-\d\d/, (x) => formatDay(x as Day, 'court'))}</span>}</span>{POINT[p.state][1] && <span className={cx('text-xs', p.state === 'retard' ? 'text-critique' : 'text-gris')}>{POINT[p.state][1]}</span>}</li>)}</ol>;
+function Dated({ tasks }: { tasks: any[] }) {
+  const { base } = useAffair(), live = tasks.filter((t) => !['annulee', 'validee'].includes(t.status) && t.dueOn).sort((x, y) => x.dueOn.localeCompare(y.dueOn)), done = tasks.filter((t) => t.status === 'validee').length;
+  return <div className="sm:hidden"><p className="mb-1 text-xs text-gris">{plural(live.length, 'tâche')} à venir ou en retard{done > 0 && `, ${plural(done, 'validée')}`}.</p><ul>{live.map((t) => <li key={t.id} className="border-b border-filet last:border-b-0"><Link to={`${base}/taches?tache=${t.id}`} className="flex items-baseline gap-3 py-2.5 text-sm"><span className={cx('chiffres w-16 shrink-0', t.late && 'font-medium text-critique')}>{formatDay(t.dueOn, 'court')}</span><span className="min-w-0 flex-1"><span className="font-medium">{t.title}</span><span className="block text-xs text-gris">{t.assignee ? `${t.assignee.firstName} ${t.assignee.lastName}` : 'Sans responsable'}{t.late ? ', en retard' : t.status === 'bloquee' ? ', bloquée' : ''}</span></span></Link></li>)}</ul></div>;
 }
 const ROW = 26;
 function Gantt({ data, affair }: { data: any; affair: any }) {

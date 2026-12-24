@@ -31,7 +31,7 @@ export function Avatar({ person, size = 'md', presence, role, ring }: { person: 
 export function RoleMark({ person, className }: { person: Someone; className?: string }) { const roles = useMaybeSession()?.refs.people.find((x) => x.id === person.id)?.roles ?? person.roles, Icon = roleIcon(roles); return <Icon size={13} strokeWidth={2} aria-hidden className={cx('mr-1.5 inline-block align-[-2px] text-accent', className)} />; }
 export function Person({ person, small, sub, bare, presence }: { person: Someone | null | undefined; small?: boolean; sub?: ReactNode; bare?: boolean; presence?: boolean }) {
   if (!person) return <span className="text-gris-clair">Non attribué</span>;
-  return <span className="inline-flex min-w-0 items-center gap-2"><Avatar person={person} size={small ? 'sm' : 'md'} presence={presence} />{!bare && <span className="min-w-0 truncate">{person.firstName} {person.lastName}{sub && <span className="block truncate text-xs text-gris">{sub}</span>}</span>}</span>;
+  return <span className={cx('inline-flex min-w-0 items-center gap-2', small && !sub && '-my-0.5')}><Avatar person={person} size={small ? 'sm' : 'md'} presence={presence} />{!bare && <span className="min-w-0 truncate">{person.firstName} {person.lastName}{sub && <span className="block truncate text-xs text-gris">{sub}</span>}</span>}</span>;
 }
 /** Équipe en avatars superposés ; au-delà, le nombre restant. */
 export function Team({ people, max = 5, size = 'sm' }: { people: Someone[]; max?: number; size?: 'xs' | 'sm' | 'md' }) {

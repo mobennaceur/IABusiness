@@ -1,6 +1,7 @@
 /** Rapprochement entre les exigences d'un client et ce que l'entreprise sait faire : preuves citées, niveaux, écarts. Calcul pur, sans modèle d'IA. */
 import { round } from '@shared/format.ts';
 import type { CoverageLevel, CoveredRequirement, RequirementGap, Verdict } from '@shared/offers.ts';
+import { durations } from './analysis/values.ts';
 import { cosine, isBlank, type Vector } from './semantic.ts';
 import { containment, normalize, stems, truncate } from './text.ts';
 
@@ -61,7 +62,7 @@ function judge(o: OfferSide, all: Requirement[], tops: Top[], bests: number[], c
     // Un engagement chiffré se juge sur le chiffre : un texte voisin qui promet moins est une preuve contraire.
     if (pledge?.verdict === 'insuffisant') { level = null; note = `${pledge.asked} demandé, ${pledge.best} au mieux dans cette offre`; }
     else if (pledge?.verdict === 'tenu' && pledge.evidence) { level = 'couverte'; evidence = pledge.evidence; }
-    else if (pledge && level) { level = 'partielle'; note = pledge.verdict === 'a_verifier' ? `${pledge.asked} demandé, ${pledge.best} écrit sur une autre base de calcul` : `Niveau demandé, ${pledge.asked}, non chiffré dans cette offre`; }
+    else if (pledge && level) { level = 'partielle'; note = pledge.verdict === 'a_verifier' ? `${pledge.asked} demandé, ${pledge.best} écrit sur une autre base de calcul` : best && durations(normalize(best.text)).length ? `${pledge.asked} demandé ; le délai écrit dans cette offre vise un autre cas` : `Niveau demandé, ${pledge.asked}, non chiffré dans cette offre`; }
     else if (level && best) { note = reserve(o, r, best); if (note) level = 'partielle'; }
     if (mine) { domain += w; size++; }
     if (level && evidence) { got += level === 'couverte' ? w : w / 2; covered.push({ ...brief(r), level, near: round(top, 2), evidence, ...(note ? { note } : {}) }); } else if (mine) gaps.push({ ...brief(r), ...(note ? { note } : {}) });

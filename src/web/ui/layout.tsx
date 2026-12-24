@@ -1,7 +1,7 @@
 /** Structure des pages : titre sur la page bleutée, contenu dans des cartes blanches. Une carte ne se pose jamais dans une autre. */
 import { AlertTriangle, Check, CircleAlert, Info, type LucideIcon } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import { Button, Count, cx } from './base.tsx';
 
 const Surface = createContext<'page' | 'carte'>('page');
@@ -31,7 +31,7 @@ export function Scroll({ children, className, matrice }: { children: ReactNode; 
   useLayoutEffect(() => {
     const t = matrice ? null : box.current?.querySelector('table');
     if (!t) return;
-    const heads = [...(t.tHead?.rows[0]?.cells ?? [])].flatMap((c) => Array.from({ length: c.colSpan }, () => (c.querySelector('.sr-only') || c.textContent === 'N°' ? '' : ([...c.childNodes].find((n) => n.nodeType === 3)?.textContent ?? c.textContent ?? '').trim())));
+    const heads = [...(t.tHead?.rows[0]?.cells ?? [])].flatMap((c) => Array.from({ length: c.colSpan }, () => (c.dataset.nom ? c.dataset.nom : c.querySelector('.sr-only') || c.textContent === 'N°' ? '' : ([...c.childNodes].find((n) => n.nodeType === 3)?.textContent ?? c.textContent ?? '').trim())));
     t.setAttribute('role', 'table');
     for (const r of t.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr, :scope > tfoot > tr')) {
       const cells = [...r.cells], lead = cells.find((c) => c.hasAttribute('data-titre')) ?? cells.find((c) => c.querySelector('a, button, h3') && !c.querySelector('select')) ?? cells.find((c) => (c.textContent ?? '').trim());
@@ -40,13 +40,14 @@ export function Scroll({ children, className, matrice }: { children: ReactNode; 
       for (const c of cells) { c.dataset.l = c === lead ? '' : heads[k] ?? ''; c.toggleAttribute('data-titre', c === lead); c.setAttribute('role', 'cell'); k += c.colSpan; }
     }
   });
-  return <Plate><div ref={box} className={cx('overflow-x-auto', !matrice && 'empile', className)}>{children}</div></Plate>;
+  return <Plate><div ref={box} className={cx('defile overflow-x-auto', !matrice && 'empile', className)}>{children}</div></Plate>;
 }
 export interface TabItem { to: string; label: string; count?: number | null; alert?: boolean; end?: boolean; icon?: LucideIcon; badge?: string }
 /** Onglets de la charte : texte simple, trait framboise sous l'onglet ouvert. */
 export function TabsNav({ items, label, className }: { items: TabItem[]; label: string; className?: string }) {
-  const bar = useRef<HTMLElement>(null);
-  useEffect(() => { bar.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  const bar = useRef<HTMLElement>(null), { pathname } = useLocation();
+  // L'onglet ouvert reste visible dans sa barre. La page, elle, ne bouge pas.
+  useEffect(() => { const box = bar.current, on = box?.querySelector<HTMLElement>('[aria-current="page"]'); if (!box || !on) return; const left = on.offsetLeft - box.offsetLeft, right = left + on.offsetWidth; if (left < box.scrollLeft) box.scrollLeft = left - 12; else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth + 12; }, [pathname]);
   return <nav ref={bar} aria-label={label} className={cx('flex gap-1 overflow-x-auto [scrollbar-width:none]', className)}>{items.map((t) => <NavLink key={t.to} to={t.to} end={t.end} className={({ isActive }) => cx('relative inline-flex min-h-10 items-center gap-2 px-3 text-sm whitespace-nowrap transition-colors after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:transition-colors', isActive ? 'font-medium text-encre after:bg-marque' : 'text-gris after:bg-transparent hover:text-encre')}>{t.icon && <t.icon size={15} strokeWidth={1.9} aria-hidden />}{t.label}{!!t.count && <Count value={t.count} tone={t.alert ? 'marque' : 'gris'} />}{t.badge && <span className="rounded-xs bg-marque-fonce px-1.5 py-px text-2xs font-medium text-white">{t.badge}</span>}</NavLink>)}</nav>;
 }
 export function Empty({ title, children, action, icon: Icon }: { title: string; children?: ReactNode; action?: ReactNode; icon?: LucideIcon }) { return <Plate><div className="flex flex-col items-start gap-2 py-2 text-sm">{Icon && <span className="mb-1 flex size-9 items-center justify-center rounded-full bg-voile text-accent"><Icon size={18} strokeWidth={1.9} aria-hidden /></span>}<p className="text-md font-bold">{title}</p>{children && <div className="max-w-[68ch] text-gris">{children}</div>}{action && <div className="mt-2 flex flex-wrap gap-2">{action}</div>}</div></Plate>; }

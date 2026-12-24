@@ -3,7 +3,7 @@
 export interface TaskNode { id: string; activityId: string | null; gate: string | null; start?: string | null }
 export interface Edge { from: string; to: string }
 export interface Box { x: number; y: number; w: number; h: number }
-export const FLOW = { w: 212, h: 96, colGap: 58, rowGap: 14, lanePad: 16, gate: 64, label: 158 };
+export const FLOW = { w: 236, h: 104, colGap: 54, rowGap: 14, lanePad: 16, gate: 136, label: 158 };
 
 /** Rang de chaque tâche : plus long chemin depuis une tâche sans prédécesseur. */
 export function ranks(ids: string[], edges: Edge[]): Map<string, number> {
@@ -59,9 +59,9 @@ export function rounded(points: [number, number][], r = 8): string {
   for (let i = 1; i < points.length - 1; i++) { const [px, py] = points[i - 1]!, [x, y] = points[i]!, [nx, ny] = points[i + 1]!, a = Math.min(r, Math.hypot(x - px, y - py) / 2), b = Math.min(r, Math.hypot(nx - x, ny - y) / 2), ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx - x), vy = Math.sign(ny - y); d += `L${x - ux * a} ${y - uy * a}Q${x} ${y} ${x + vx * b} ${y + vy * b}`; }
   return `${d}L${points.at(-1)![0]} ${points.at(-1)![1]}`;
 }
-/** Chemin d'un lien du flux. Un lien qui saute des colonnes emprunte l'intervalle entre deux couloirs pour ne traverser aucune tâche. */
+/** Chemin d'un lien du flux. Un jalon est un trait : les liens s'arrêtent dessus. Un lien qui saute des colonnes emprunte l'intervalle entre deux couloirs pour ne traverser aucune tâche. */
 export function flowPath(l: FlowLayout, e: Edge, gates: Set<string>, n: number): { d: string; end: [number, number] } {
-  const a = l.boxes.get(e.from)!, b = l.boxes.get(e.to)!, ga = gates.has(e.from), gb = gates.has(e.to), sx = a.x + a.w, tx = b.x, far = l.col.get(e.to)! - l.col.get(e.from)! > 1, spread = 9 + (n % 5) * 6;
+  const a = l.boxes.get(e.from)!, b = l.boxes.get(e.to)!, ga = gates.has(e.from), gb = gates.has(e.to), sx = a.x + (ga ? a.w / 2 : a.w), tx = b.x + (gb ? b.w / 2 : 0), far = l.col.get(e.to)! - l.col.get(e.from)! > 1, spread = 9 + (n % 5) * 6;
   let sy = ga ? (gb ? l.height / 2 : b.y + b.h / 2) : a.y + a.h / 2, ty = gb ? (ga ? l.height / 2 : a.y + a.h / 2) : b.y + b.h / 2;
   if (far && !ga && !gb && blocked(l, sx, tx, sy, e)) { const lane = l.lanes.find((x) => sy >= x.y && sy < x.y + x.h)!, y = ty > sy ? lane.y + lane.h : lane.y; return { d: rounded([[sx, sy], [sx + spread, sy], [sx + spread, y], [tx - spread, y], [tx - spread, ty], [tx, ty]]), end: [tx, ty] }; }
   if (far && (ga || gb) && blocked(l, sx, tx, ga ? ty : sy, e)) { const at = ga ? ty : sy, lane = l.lanes.find((x) => at >= x.y && at < x.y + x.h)!, y = lane.y + lane.h - 5 - (n % 3) * 2; return ga ? { d: rounded([[sx, y], [tx - spread, y], [tx - spread, ty], [tx, ty]]), end: [tx, ty] } : { d: rounded([[sx, sy], [sx + spread, sy], [sx + spread, y], [tx, y]]), end: [tx, y] }; }
