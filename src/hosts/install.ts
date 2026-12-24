@@ -6,6 +6,7 @@ import { createCore, type Core, type CoreOptions } from '../api/kernel/core.ts';
 import { checkIsolation, Db, migrate, type RawDriver } from '../api/kernel/db.ts';
 import { recoverJobs, enqueue } from '../api/kernel/jobs.ts';
 import { dropShowcase } from '../api/kernel/tables.ts';
+import { ensureWorkflow } from '../api/modules/workflow-engine.ts';
 import { runBilling } from '../api/modules/platform/billing.ts';
 import { installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
 import { installDemo } from '../db/seed/demo.ts';
@@ -41,6 +42,8 @@ export async function boot(o: BootOptions): Promise<Booted> {
         await host.db.remove('settings', { key: LOADING });
       }
     }
+    // Entreprises ouvertes avant l'arrivée des workflows : elles reçoivent le workflow livré, et leurs affaires y sont rattachées.
+    for (const t of await root.q<{ id: string }>(`select id from tenants t where purged_at is null and not exists (select 1 from workflows w where w.tenant_id = t.id)`)) await (await core.at(t.id)).db.tx(ensureWorkflow);
     await recoverJobs(core);
   } catch (e) { runner.stop(); throw e; }
   runner.kick();

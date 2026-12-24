@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { AFFAIR_STATES, OUTCOMES, STAGES, stageFlow, type Stage } from '@shared/domain.ts';
+import { AFFAIR_STATES, OUTCOMES } from '@shared/domain.ts';
+import { flowOf, PHASE_ORDER, stepOf } from '@shared/workflow.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { canInAffair, rightsOn, visibleSql, type AffairRow } from '../kernel/access.ts';
+import { canInAffair, rightsOn, visibleSql } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
@@ -13,13 +14,17 @@ import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { closedFindings, fieldNames, healthOf, loadPlan, pendingApprovals, peopleNames, PERSON, thresholds } from './common.ts';
-import { completeGate, gatesFor, neighbours, reopenGate, stageLabel } from './lifecycle.ts';
+import { startApproval, effects } from './approvals.ts';
+import { completeGate, reopenGate } from './lifecycle.ts';
+import { autoAdvance, enterStep, factsOf, gatesFor, graphOf, phaseStep, pickWorkflow, routeOf, runActions, shortFlow, stepKey, trace } from './workflow-engine.ts';
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/, 'date attendue au format AAAA-MM-JJ'), instant = z.string().datetime({ offset: true, message: 'date et heure attendues' });
 export const affairInput = z.object({
   name: z.string().trim().min(3, 'trois caractères au moins').max(160), clientId: z.string().min(1, 'client à choisir'), consultationRef: z.string().trim().max(80).nullish(), consultationType: z.enum(['RFI', 'RFP', 'RFQ']), serviceType: z.enum(['forfait', 'regie', 'mco', 'hybride']),
   ownerId: z.string().optional(), divisionId: z.string().nullish(), estimatedBudget: z.number().positive().max(1e10).nullish(), publishedOn: day.nullish(), receivedOn: day.nullish(), questionsDueOn: day.nullish(), dueAt: instant.nullish(), defenseOn: day.nullish(), priority: z.enum(['P1', 'P2', 'P3', 'P4']).default('P3'), confidentiality: z.enum(['standard', 'restreinte']).default('standard'), summary: z.string().trim().max(4000).nullish(),
 });
+/** Une phase vient-elle avant une autre dans une réponse ? Vaut pour tous les workflows. */
+const earlier = (a: string, b: string) => PHASE_ORDER.indexOf(a as never) < PHASE_ORDER.indexOf(b as never), upTo = (a: string, b: string) => !earlier(b, a);
 
 export async function nextReference(db: Db): Promise<string> {
   await db.q(`select pg_advisory_xact_lock(712027)`);
@@ -33,10 +38,11 @@ const FROM = `from affairs a join clients c on c.id = a.client_id join users o o
 export async function decorate(c: Ctx<any, any>, rows: any[]): Promise<any[]> {
   const ids = rows.map((r) => r.id), [plans, pend, names, t] = [await loadPlan(c.db, ids), await pendingApprovals(c.db, ids), await peopleNames(c.db), await thresholds(c.db)];
   const amounts = ids.length ? new Map((await c.db.q<any>(`select distinct on (affair_id) affair_id, (totals->>'sell')::float8 as sell, status from estimate_versions where affair_id = any($1::text[]) order by affair_id, (status = 'approuve') desc, created_at desc`, [ids])).map((x) => [x.affairId, x])) : new Map();
-  const rights = await rightsOn(c.db, c.user, ids);
+  const rights = await rightsOn(c.db, c.user, ids), graphs = new Map(await Promise.all([...new Set(rows.map((r) => r.workflowVersionId as string | null))].map(async (v) => [v, await graphOf(c.db, v)] as const)));
   return rows.map((r) => {
     const { projection, ...health } = healthOf(r, plans.get(r.id)!, t, pend.get(r.id) ?? [], names), amount = amounts.get(r.id), mine = rights.get(r.id)!, seePrice = mine.can('chiffrage.voir');
-    return { ...r, health, flow: stageFlow(r.serviceType, r.consultationType), seePrice, amount: seePrice && amount ? { sell: amount.sell, status: amount.status } : null, awardedAmount: seePrice ? r.awardedAmount : null, estimatedBudget: mine.can('affaire.modifier') || mine.reach !== 'contribution' ? r.estimatedBudget : null, criticalCount: projection.critical.size };
+    const graph = graphs.get(r.workflowVersionId)!;
+    return { ...r, health, step: stepKey(r), stepLabel: stepOf(graph, stepKey(r))?.label ?? r.stage, flow: shortFlow(graph, r), seePrice, amount: seePrice && amount ? { sell: amount.sell, status: amount.status } : null, awardedAmount: seePrice ? r.awardedAmount : null, estimatedBudget: mine.can('affaire.modifier') || mine.reach !== 'contribution' ? r.estimatedBudget : null, criticalCount: projection.critical.size };
   });
 }
 export const listAffairs = async (c: Ctx<any, any>, where = 'true', params: unknown[] = [], order = 'a.due_at nulls last') => {
@@ -90,16 +96,18 @@ export const affairRoutes: Route[] = [
     },
   }),
   route({
-    method: 'POST', path: '/affaires', tag: 'Affaires', summary: 'Créer une affaire', access: { profil: 'affaire.creer' }, body: affairInput,
+    method: 'POST', path: '/affaires', tag: 'Affaires', summary: 'Créer une affaire', access: { profil: 'affaire.creer' }, body: affairInput.extend({ workflowId: z.string().nullish().describe('Workflow à suivre ; choisi d’après la consultation s’il n’est pas donné') }),
     async handler(c) {
-      const b = c.body, ownerId = b.ownerId ?? c.user.id;
+      const { workflowId, ...b } = c.body, ownerId = b.ownerId ?? c.user.id;
       if (ownerId !== c.user.id && !c.user.permissions.has('affaire.modifier.toutes')) throw forbidden('Vous ne pouvez créer une affaire qu’à votre nom.');
       checkDates(b); await checkRefs(c.db, { ...b, ownerId });
       const id = newId('aff'), reference = await nextReference(c.db), divisionId = b.divisionId ?? (await c.db.one<any>(`select division_id from users where id = $1`, [ownerId]))?.divisionId ?? null;
-      await c.db.insert('affairs', { ...b, id, reference, ownerId, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: c.user.id });
-      await c.db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: 'qualification', actorId: c.user.id });
+      const { versionId, graph } = await pickWorkflow(c.db, { ...b, divisionId }, workflowId), first = stepOf(graph, graph.start)!;
+      await c.db.insert('affairs', { ...b, id, reference, ownerId, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: c.user.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: first.auto });
+      await c.db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: c.user.id });
       await journal(c.db, c.user, { action: 'creer', objectType: 'affaire', objectId: id, affairId: id, summary: `Affaire ${reference} créée : ${b.name}` }, c.requestId);
       await notify(c.db, [ownerId], { kind: 'affaire', title: `Affaire ${reference} confiée`, body: b.name, link: `/affaires/${id}`, affairId: id }, c.user.id);
+      if (first.onEnter.length) await runActions({ host: c.host, db: c.db, affair: (await c.db.one<any>(`select * from affairs where id = $1`, [id]))!, step: first, actor: c.user, requestId: c.requestId }, first.onEnter);
       return { id, reference };
     },
   }),
@@ -109,9 +117,9 @@ export const affairRoutes: Route[] = [
       const row = (await c.db.q<any>(`select ${HEAD} ${FROM} where a.id = $1`, [c.affair.id]))[0], [full] = await decorate(c, [row]);
       const members = alphabetical(await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, 'membre' as via from affair_members m join users u on u.id = m.user_id where m.affair_id = $1`, [c.affair.id]), 'lastName', 'firstName');
       const contributors = await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, count(*)::int as tasks, count(*) filter (where t.status = 'validee')::int as done, max(ac.name) as activity from tasks t join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = $1 and t.status <> 'annulee' group by u.id order by count(*) desc`, [c.affair.id]);
-      const history = await c.db.q(`select h.id, h.from_stage, h.to_stage, h.reason, h.waived, h.at, ${PERSON('u', 'actor')} from stage_history h left join users u on u.id = h.actor_id where h.affair_id = $1 order by h.at`, [c.affair.id]);
-      const { flow, next, previous } = neighbours(c.affair), closed = c.reach === 'contribution' ? [...(await closedFindings(c.db, c.affair.id, c.user.id)).hidden] : [], counts = await c.db.one(`select (select count(*)::int from documents where affair_id = $1 and deleted_at is null and ($2 or (confidentiality = 'standard' and kind not in ('chiffrage', 'proposition')))) as documents, (select count(*)::int from findings where affair_id = $1 and status = 'propose' and $3) as to_review, (select count(*)::int from client_questions where affair_id = $1 and status = 'a_poser' and coalesce(finding_id, '') <> all($4::text[])) as questions`, [c.affair.id, c.reach !== 'contribution', c.can('analyse.revoir'), closed]);
-      return { ...full, members, contributors, history, next, previous, flow, counts, reach: c.reach, relation: c.relation, gates: c.affair.state === 'active' ? await gatesFor(c.db, c.affair) : [], dateGaps: c.reach === 'contribution' ? [] : await dateGaps(c.db, c.affair as any), can: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => canInAffair(c.user, c.relation, p)) };
+      const history = await c.db.q(`select h.id, h.from_stage, h.to_stage, h.from_step, h.to_step, h.step_label, h.reason, h.waived, h.at, ${PERSON('u', 'actor')} from stage_history h left join users u on u.id = h.actor_id where h.affair_id = $1 order by h.at`, [c.affair.id]);
+      const way = await routeOf(c.db, c.affair), { flow, previous } = way, next = way.next?.key ?? null, closed = c.reach === 'contribution' ? [...(await closedFindings(c.db, c.affair.id, c.user.id)).hidden] : [], counts = await c.db.one(`select (select count(*)::int from documents where affair_id = $1 and deleted_at is null and ($2 or (confidentiality = 'standard' and kind not in ('chiffrage', 'proposition')))) as documents, (select count(*)::int from findings where affair_id = $1 and status = 'propose' and $3) as to_review, (select count(*)::int from client_questions where affair_id = $1 and status = 'a_poser' and coalesce(finding_id, '') <> all($4::text[])) as questions`, [c.affair.id, c.reach !== 'contribution', c.can('analyse.revoir'), closed]);
+      return { ...full, members, contributors, history, next, previous, flow, stepDoing: way.step.description ?? '', stepApprovals: way.step.approvals, stepAuto: way.step.auto, workflow: await c.db.one(`select w.id, w.name, w.standard, w.affair_id is not null as own, v.number, v.id as version_id, exists (select 1 from workflow_versions n where n.workflow_id = w.id and n.status = 'publiee' and n.id <> v.id) as outdated from workflow_versions v join workflows w on w.id = v.workflow_id where v.id = $1`, [c.affair.workflowVersionId]), counts, reach: c.reach, relation: c.relation, gates: c.affair.state === 'active' ? await gatesFor(c.db, c.affair) : [], dateGaps: c.reach === 'contribution' ? [] : await dateGaps(c.db, c.affair as any), can: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => canInAffair(c.user, c.relation, p)) };
     },
   }),
   route({
@@ -121,7 +129,7 @@ export const affairRoutes: Route[] = [
       const b = patchOf(c);
       if (b.ownerId && b.ownerId !== c.affair.ownerId && !c.user.permissions.has('affaire.modifier.toutes')) throw forbidden('Seule une direction peut changer le commercial responsable.');
       checkDates({ ...c.affair, ...b }); await checkRefs(c.db, b);
-      if ((b.serviceType && b.serviceType !== c.affair.serviceType) || (b.consultationType && b.consultationType !== c.affair.consultationType)) { const flow = stageFlow(b.serviceType ?? c.affair.serviceType, b.consultationType ?? c.affair.consultationType); if (!flow.includes(c.affair.stage as Stage)) throw conflict(`Le parcours demandé ne comporte pas l’étape en cours (${stageLabel(c.affair.stage)}). Revenez d’abord à l’analyse.`); }
+      if ((b.serviceType && b.serviceType !== c.affair.serviceType) || (b.consultationType && b.consultationType !== c.affair.consultationType)) { const graph = await graphOf(c.db, c.affair.workflowVersionId as string), next = { ...c.affair, ...b } as any, key = stepKey(next); if (!flowOf(graph, graph.start, [], await factsOf(c.db, next)).includes(key)) throw conflict(`Le parcours demandé ne comporte pas l’étape en cours (${stepOf(graph, key)?.label ?? key}). Revenez d’abord à l’analyse.`); }
       await c.db.update('affairs', c.affair.id, { ...b, updatedAt: new Date().toISOString() });
       const changed = Object.keys(b).filter((k) => JSON.stringify(b[k]) !== JSON.stringify(c.affair[k]));
       if (changed.length) await journal(c.db, c.user, { action: 'modifier', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: `Affaire modifiée : ${fieldNames(changed)}`, details: { avant: Object.fromEntries(changed.map((k) => [k, c.affair[k] ?? null])), apres: Object.fromEntries(changed.map((k) => [k, b[k]])) } }, c.requestId);
@@ -143,33 +151,52 @@ export const affairRoutes: Route[] = [
     async handler(c) {
       if (c.affair.stage !== 'qualification') throw conflict('La décision se prend pendant la qualification.');
       const no = c.body.decision === 'no_go';
-      await c.db.update('affairs', c.affair.id, { goDecision: c.body.decision, goReason: c.body.reason, goBy: c.user.id, goAt: new Date().toISOString(), ...(no ? { state: 'abandonnee', stage: 'rex', stageSince: new Date().toISOString(), outcome: 'abandonnee', outcomeOn: today(), outcomeNote: c.body.reason } : {}) });
-      if (no) await c.db.insert('stage_history', { id: newId('stg'), affairId: c.affair.id, fromStage: 'qualification', toStage: 'rex', reason: c.body.reason, actorId: c.user.id });
+      await c.db.update('affairs', c.affair.id, { goDecision: c.body.decision, goReason: c.body.reason, goBy: c.user.id, goAt: new Date().toISOString() });
+      if (no) await stop(c, c.body.reason);
       await journal(c.db, c.user, { action: 'decision', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: no ? 'Décision de ne pas répondre' : 'Décision de répondre', details: c.body }, c.requestId);
     },
   }),
   route({
     method: 'POST', path: '/affaires/:affairId/etape', tag: 'Cycle de vie', summary: 'Changer d’étape', access: { affaire: ['affaire.modifier', 'affaire.deroger'] },
-    body: z.object({ to: z.enum(Object.keys(STAGES) as [Stage, ...Stage[]]), reason: z.string().trim().max(1000).optional(), waive: z.array(z.string()).max(10).default([]) }),
+    body: z.object({ to: z.string().min(1).max(60).describe('Clé de l’étape visée'), reason: z.string().trim().max(1000).optional(), waive: z.array(z.string()).max(20).default([]) }),
     async handler(c) {
-      const a = c.affair, { flow, next, previous } = neighbours(a), to = c.body.to;
+      const a = c.affair, { graph, step, next, previous } = await routeOf(c.db, a), to = stepOf(graph, c.body.to);
       if (a.state === 'suspendue') throw conflict('L’affaire est suspendue. Réactivez-la d’abord.');
-      if (previous.includes(to)) {
+      const go = { host: c.host, db: c.db, actor: c.user, affair: a, from: step, requestId: c.requestId };
+      if (to && previous.includes(to.key)) {
         if (!c.body.reason || c.body.reason.length < 5) throw invalid('Un retour en arrière demande un motif.');
-        if (a.submittedAt && flow.indexOf(to) < flow.indexOf('remise')) throw conflict('L’offre est déjà remise : le dossier ne peut plus revenir en construction.');
-        const back = flow.indexOf(to);
-        await reopenGate(c.db, a.id, [...(back <= flow.indexOf('audit') ? ['audit'] : []), ...(back <= flow.indexOf('validation') ? ['validation'] : []), ...(back <= flow.indexOf('proposition') ? ['proposition'] : [])]);
-        await move(c, to, c.body.reason, []);
-        return { stage: to };
+        if (a.submittedAt && earlier(to.phase, 'remise')) throw conflict('L’offre est déjà remise : le dossier ne peut plus revenir en construction.');
+        await reopenGate(c.db, a.id, (['audit', 'validation', 'proposition'] as const).filter((p) => upTo(to.phase, p)));
+        await enterStep({ ...go, from: undefined, to, reason: c.body.reason });
+        return { stage: to.phase, step: to.key };
       }
-      if (to !== next) throw invalid(`L’étape suivante est « ${next ? stageLabel(next) : 'aucune'} ».`);
-      if (to === 'cloture') c.need('affaire.cloturer');
-      const gates = await gatesFor(c.db, a), missing = gates.filter((g) => !g.ok), refused = missing.filter((g) => !c.body.waive.includes(g.key) || !g.waivable);
+      if (!to || to.key !== next?.key) throw invalid(`L’étape suivante est « ${next?.label ?? 'aucune'} ».`);
+      if (to.phase === 'cloture') c.need('affaire.cloturer');
+      const gates = await gatesFor(c.db, a, step), missing = gates.filter((g) => !g.ok), refused = missing.filter((g) => !c.body.waive.includes(g.key) || !g.waivable);
       if (refused.length) throw conflict(`Conditions non remplies : ${refused.map((g) => g.label.toLowerCase()).join(', ')}.`, refused);
       if (missing.length) { c.need('affaire.deroger', 'Une dérogation relève d’une direction.'); if (!c.body.reason || c.body.reason.length < 10) throw invalid('Une dérogation demande un motif précis.'); }
-      await move(c, to, c.body.reason ?? null, missing.map((g) => ({ key: g.key, label: g.label, detail: g.detail })));
-      if (to === 'cloture') await c.db.update('affairs', a.id, { closedAt: new Date().toISOString() });
-      return { stage: to };
+      await enterStep({ ...go, to, reason: c.body.reason ?? null, waived: missing.map((g) => ({ key: g.key, label: g.label, detail: g.detail })) });
+      return { stage: to.phase, step: to.key };
+    },
+  }),
+  route({
+    method: 'POST', path: '/affaires/:affairId/points', tag: 'Cycle de vie', summary: 'Cocher ou décocher un point de contrôle de l’étape', access: { affaire: 'affaire.modifier' }, body: z.object({ key: z.string().max(80), done: z.boolean() }),
+    async handler(c) {
+      const { step } = await routeOf(c.db, c.affair), rule = step.gates.find((g) => g.key === 'manuel' && g.id === c.body.key), at = `${step.key}/${c.body.key}`;
+      if (!rule) throw notFound('Point de contrôle de l’étape en cours');
+      const { [at]: _gone, ...rest } = (c.affair.stepChecks ?? {}) as Record<string, unknown>;
+      await c.db.update('affairs', c.affair.id, { stepChecks: c.body.done ? { ...rest, [at]: { by: `${c.user.firstName} ${c.user.lastName}`, userId: c.user.id, at: new Date().toISOString() } } : rest });
+      await journal(c.db, c.user, { action: c.body.done ? 'cocher' : 'decocher', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: `${rule.label} : ${c.body.done ? 'fait' : 'à refaire'}` }, c.requestId);
+    },
+  }),
+  route({
+    method: 'POST', path: '/affaires/:affairId/etape/validation', tag: 'Cycle de vie', summary: 'Demander la validation de l’étape en cours', access: { affaire: 'affaire.modifier' }, body: z.object({ note: z.string().trim().max(600).optional() }),
+    async handler(c) {
+      const a = c.affair, { step } = await routeOf(c.db, a);
+      if (!step.approvals.length) throw conflict('Cette étape ne demande pas de validation.');
+      if (await c.db.one(`select 1 from approvals where object_type = 'etape' and affair_id = $1 and object_id = $2 and status = 'en_cours'`, [a.id, step.key])) throw conflict('Une demande est déjà en attente de décision.');
+      const activityIds = (await c.db.q<any>(`select distinct activity_id as id from tasks where affair_id = $1 and activity_id is not null and status <> 'annulee'`, [a.id])).map((x) => x.id as string);
+      return { id: await startApproval(c, { type: 'etape', objectId: step.key, summary: c.body.note || `Étape « ${step.label} »`, context: { serviceType: a.serviceType, divisionId: a.divisionId, activityIds, ownerId: a.ownerId, regles: step.approvals, etape: step.label } }) };
     },
   }),
   route({
@@ -179,8 +206,7 @@ export const affairRoutes: Route[] = [
       if (a.stage === 'cloture' || a.state === 'abandonnee') throw conflict('Cette affaire est terminée.');
       if (to === 'abandonnee') {
         if (a.submittedAt) throw conflict('L’offre est remise : renseignez le résultat de la consultation.');
-        await c.db.update('affairs', a.id, { state: to, stage: 'rex', stageSince: new Date().toISOString(), outcome: 'abandonnee', outcomeOn: today(), outcomeNote: c.body.reason });
-        await c.db.insert('stage_history', { id: newId('stg'), affairId: a.id, fromStage: a.stage, toStage: 'rex', reason: c.body.reason, actorId: c.user.id });
+        await stop(c, c.body.reason);
       } else await c.db.update('affairs', a.id, { state: to, updatedAt: new Date().toISOString() });
       await journal(c.db, c.user, { action: 'etat', objectType: 'affaire', objectId: a.id, affairId: a.id, summary: `Affaire ${AFFAIR_STATES[to].toLowerCase()}`, details: c.body }, c.requestId);
     },
@@ -211,13 +237,15 @@ export const affairRoutes: Route[] = [
   }),
 ];
 
-async function move(c: Ctx<any, any>, to: Stage, reason: string | null, waived: unknown[]): Promise<void> {
-  const a: AffairRow = c.affair;
-  await c.db.update('affairs', a.id, { stage: to, stageSince: new Date().toISOString(), updatedAt: new Date().toISOString() });
-  await c.db.insert('stage_history', { id: newId('stg'), affairId: a.id, fromStage: a.stage, toStage: to, reason, waived, actorId: c.user.id });
-  await journal(c.db, c.user, { action: waived.length ? 'deroger' : 'etape', objectType: 'affaire', objectId: a.id, affairId: a.id, summary: `Passage de « ${stageLabel(a.stage)} » à « ${stageLabel(to)} »${waived.length ? `, avec ${plural(waived.length, 'dérogation')}` : ''}`, details: { motif: reason, derogations: waived } }, c.requestId);
-  await notify(c.db, [a.ownerId], { kind: 'etape', title: `${a.reference} passe à l’étape ${stageLabel(to)}`, body: a.name, link: `/affaires/${a.id}`, affairId: a.id }, c.user.id);
+/** Réponse arrêtée : l'affaire passe au retour d'expérience, seule étape qui lui reste. */
+async function stop(c: Ctx<any, any>, reason: string): Promise<void> {
+  const graph = await graphOf(c.db, c.affair.workflowVersionId as string);
+  await enterStep({ host: c.host, db: c.db, actor: c.user, affair: c.affair, to: phaseStep(graph, 'rex')!, reason, silent: true, values: { state: 'abandonnee', outcome: 'abandonnee', outcomeOn: today(), outcomeNote: reason } });
 }
+effects.etape = async (c, a, outcome) => {
+  await trace(c.db, a.affairId, a.objectId, 'validation', `Validation ${{ approuve: 'obtenue', refuse: 'refusée', a_corriger: 'à reprendre' }[outcome]}`, outcome === 'approuve');
+  await autoAdvance(c.host, c.db, a.affairId, c.requestId);
+};
 export async function affairName(db: Db, id: string): Promise<{ reference: string; name: string; clientName: string; ownerId: string; divisionId: string | null; serviceType: string; consultationType: string; dueAt: string | null; consultationRef: string | null; launchedOn: string | null; receivedOn: string | null; clientId: string }> {
   const a = await db.one<any>(`select a.reference, a.name, a.owner_id, a.division_id, a.service_type, a.consultation_type, a.due_at, a.consultation_ref, a.launched_on, a.received_on, a.client_id, c.name as client_name from affairs a join clients c on c.id = a.client_id where a.id = $1`, [id]);
   if (!a) throw notFound('Affaire');

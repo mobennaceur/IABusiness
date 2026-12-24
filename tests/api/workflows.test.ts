@@ -1,0 +1,74 @@
+/** Workflows de bout en bout : édition, publication, étapes propres à l'entreprise, automatismes, validations, délais, adaptation à une affaire. */
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { Client } from '../../src/api/client.ts';
+import { today } from '../../src/shared/dates.ts';
+import { standardGraph, type WorkflowGraph, type WorkflowStep } from '../../src/shared/workflow.ts';
+import { chaseLate } from '../../src/api/modules/workflow-engine.ts';
+import { bench, refusal, type Bench } from '../banc.ts';
+
+let b: Bench, admin: Client, seller: Client, id: string, workflow: string;
+const legal = (): WorkflowGraph => {
+  const g = standardGraph(), base: Omit<WorkflowStep, 'key' | 'phase' | 'label'> = { owner: 'commercial', delay: null, gates: [], approvals: [], auto: false, onEnter: [], onLeave: [], onLate: [], x: 0, y: 0 };
+  g.steps.push({ ...base, key: 'cadrage', phase: 'qualification', label: 'Cadrage juridique', description: 'Relire les clauses avant d’engager l’équipe.', delay: { days: 2, from: 'entree' }, gates: [{ key: 'manuel', required: true, id: 'clauses', label: 'Clauses de pénalités relues' }, { key: 'taches_etape', required: true }], approvals: [{ label: 'Accord de la direction', by: 'direction_commerciale' }], auto: true,
+    onEnter: [{ kind: 'tache', title: 'Relire le CCAP', assignee: 'commercial', priority: 'P2', dueDays: 1, deliverable: 'Note juridique' }, { kind: 'notification', to: ['directeur_division'], title: 'Cadrage juridique ouvert' }], onLate: [{ kind: 'notification', to: ['direction_commerciale'], title: 'Cadrage juridique en retard' }] });
+  g.links.push({ id: 'qualification_cadrage', from: 'qualification', to: 'cadrage', when: { mode: 'toutes', tests: [{ fact: 'type_offre', op: 'parmi', value: ['mco'] }] } }, { id: 'cadrage_analyse', from: 'cadrage', to: 'analyse', when: null });
+  return g;
+};
+beforeAll(async () => { b = await bench(); admin = await b.as('Noël'); seller = await b.as('Roussel'); });
+afterAll(() => b?.close());
+const state = () => seller.get<any>(`/affaires/${id}`);
+
+it('installe un workflow par défaut et y rattache toutes les affaires', async () => {
+  const [w] = await admin.get<any[]>('/workflows'); expect(w).toMatchObject({ isDefault: true, standard: true, live: { number: 1, steps: 12 } }); expect(await b.db.one(`select count(*)::int as n from affairs where workflow_version_id is null or step is null`)).toEqual({ n: 0 });
+});
+it('édite en brouillon, refuse de publier un graphe incomplet, puis publie une version figée', async () => {
+  const made = await admin.post<any>('/workflows', { name: 'Marchés de maintenance' }); workflow = made.id;
+  const broken = legal(); broken.links = broken.links.filter((l) => l.id !== 'cadrage_analyse'); const draft = await admin.put<any>(`/workflows/${workflow}/brouillon`, { graph: broken }); expect(draft.issues.some((i: any) => i.message.includes('Cadrage juridique'))).toBe(true);
+  expect((await refusal(admin.post(`/workflows/${workflow}/publication`))).message).toContain('ne peut pas être publié');
+  expect((await refusal(admin.put(`/workflows/${workflow}/brouillon`, { graph: legal(), seen: '2020-01-01T00:00:00Z' }))).message).toContain('modifié entre-temps'); await admin.put(`/workflows/${workflow}/brouillon`, { graph: legal(), seen: draft.updatedAt });
+  await admin.post(`/workflows/${workflow}/publication`, { note: 'Cadrage juridique pour la maintenance' }); await admin.patch(`/workflows/${workflow}`, { applies: { serviceTypes: ['mco'] } });
+  await expect(b.db.q(`update workflow_versions set graph = '{}' where workflow_id = $1`, [workflow])).rejects.toThrow(/ne se modifie pas/);
+  const g = legal(); g.steps[0]!.owner = 'user:usr_inconnu0000000000000'; expect((await refusal(admin.put(`/workflows/${workflow}/brouillon`, { graph: g }))).message).toContain('Personnes'); expect((await refusal(seller.post('/workflows', { name: 'Non' }))).status).toBe(403);
+});
+it('simule un parcours selon la consultation', async () => {
+  const run = async (facts: object) => (await admin.post<any>('/workflows/simulation', { graph: legal(), facts })).path.map((x: any) => x.key); expect(await run({ type_offre: 'mco', type_consultation: 'RFP' })).toContain('cadrage'); expect(await run({ type_offre: 'forfait', type_consultation: 'RFP' })).not.toContain('cadrage');
+});
+it('choisit le workflow d’après la consultation, et insère l’étape de l’entreprise', async () => {
+  const client = (await seller.get<any[]>('/clients'))[0].id, make = (serviceType: string) => seller.post<any>('/affaires', { name: `Affaire ${serviceType}`, clientId: client, consultationType: 'RFP', serviceType, dueAt: new Date(Date.now() + 40 * 864e5).toISOString() });
+  const other = await make('forfait'); expect((await seller.get<any>(`/affaires/${other.id}`)).workflow.standard).toBe(true);
+  id = (await make('mco')).id; const a = await state(); expect(a.workflow.name).toBe('Marchés de maintenance'); expect(a.flow.map((s: any) => s.key).slice(0, 3)).toEqual(['qualification', 'cadrage', 'analyse']); expect(a.next).toBe('cadrage');
+});
+it('exécute les actions à l’entrée : tâche affectée et datée, livrable, notification, délai', async () => {
+  await seller.post(`/affaires/${id}/decision`, { decision: 'go', reason: 'Marché stratégique' });
+  const gates = (await state()).gates.filter((g: any) => !g.ok); if (gates.length) { const boss = await b.as('Vasseur'); await boss.post(`/affaires/${id}/etape`, { to: 'cadrage', waive: gates.map((g: any) => g.key), reason: 'Dossier attendu demain matin' }); } else await seller.post(`/affaires/${id}/etape`, { to: 'cadrage' });
+  const a = await state(); expect(a).toMatchObject({ stage: 'qualification', step: 'cadrage', stepLabel: 'Cadrage juridique', stepAuto: true }); expect(a.stepDueOn > today()).toBe(true);
+  const task = await b.db.one<any>(`select t.*, d.title as deliverable from tasks t left join deliverables d on d.task_id = t.id where t.affair_id = $1`, [id]); expect(task).toMatchObject({ title: 'Relire le CCAP', origin: 'workflow', assigneeId: a.ownerId, deliverable: 'Note juridique', priority: 'P2' });
+  const w = await seller.get<any>(`/affaires/${id}/workflow`); expect(w.current).toBe('cadrage'); expect(w.events.map((e: any) => e.kind)).toEqual(expect.arrayContaining(['entree', 'tache', 'notification'])); expect(w.events.every((e: any) => e.ok)).toBe(true);
+});
+it('tient l’étape fermée tant que point de contrôle, tâche et validation manquent, puis passe seule', async () => {
+  expect((await state()).gates.map((g: any) => [g.key, g.ok, g.waivable])).toEqual([['manuel:clauses', false, false], ['taches_etape', false, false], ['validations', false, false]]);
+  expect((await refusal((await b.as('Vasseur')).post(`/affaires/${id}/etape`, { to: 'analyse', waive: ['validations', 'manuel:clauses', 'taches_etape'], reason: 'Passage forcé pour essai' }))).message).toContain('Conditions non remplies');
+  await seller.post(`/affaires/${id}/points`, { key: 'clauses', done: true }); expect((await state()).step).toBe('cadrage'); expect((await refusal(seller.post(`/affaires/${id}/points`, { key: 'autre', done: true }))).status).toBe(404);
+  const r = await seller.post<any>(`/affaires/${id}/etape/validation`, { note: 'Pénalités plafonnées à 10 %' }); expect((await refusal(seller.post(`/affaires/${id}/etape/validation`))).message).toContain('déjà en attente');
+  const boss = await b.as('Vasseur'), ask = (await boss.get<any[]>('/validations')).find((x) => x.id === r.id); expect(ask).toMatchObject({ objectType: 'etape', policyName: 'Étape « Cadrage juridique »' }); await boss.post(`/validations/${ask.steps[0].id}/decision`, { decision: 'approuve' }); expect((await state()).step).toBe('cadrage');
+  // Dernière condition : la tâche. Son annulation ou sa validation suffit, et le passage suit dans la même écriture.
+  const t = await b.db.one<any>(`select id from tasks where affair_id = $1`, [id]); await seller.post(`/affaires/${id}/taches/${t!.id}/statut`, { status: 'annulee', reason: 'Relecture faite par le cabinet' });
+  const a = await state(); expect([a.step, a.stage]).toEqual(['analyse', 'analyse']); expect(a.history.at(-1)).toMatchObject({ toStep: 'analyse', actor: null });
+});
+it('revient en arrière avec un motif, et ne double pas les tâches', async () => {
+  expect((await refusal(seller.post(`/affaires/${id}/etape`, { to: 'cadrage' }))).message).toContain('motif'); await seller.post(`/affaires/${id}/etape`, { to: 'cadrage', reason: 'Nouvelle version du CCAP reçue' });
+  const n = async () => (await b.db.one<any>(`select count(*)::int as n from tasks where affair_id = $1 and status not in ('validee', 'annulee')`, [id]))!.n; expect(await n()).toBe(1); expect((await state()).gates.find((g: any) => g.key === 'validations').detail).toBe('À demander');
+});
+it('signale une fois une étape en retard et lance les actions prévues', async () => {
+  await b.db.update('affairs', id, { stepDueOn: '2026-01-05' }); expect(await chaseLate(b.host, b.db)).toBe(1); expect(await chaseLate(b.host, b.db)).toBe(0);
+  const boss = (await b.db.one<any>(`select id from users where last_name = 'Vasseur'`))!; expect(await b.db.one(`select 1 as ok from notifications where user_id = $1 and title = 'Cadrage juridique en retard'`, [boss.id])).toEqual({ ok: 1 });
+});
+it('n’applique une nouvelle version qu’aux affaires suivantes, et change celle d’une affaire sur demande motivée', async () => {
+  const g = legal(); g.steps.find((s) => s.key === 'cadrage')!.label = 'Revue des clauses'; await admin.put(`/workflows/${workflow}/brouillon`, { graph: g }); await admin.post(`/workflows/${workflow}/publication`); let a = await state(); expect(a.stepLabel).toBe('Cadrage juridique'); expect(a.workflow).toMatchObject({ number: 1, outdated: true });
+  await seller.put(`/affaires/${id}/workflow`, { workflowId: workflow, reason: 'Passer à la version en cours' }); a = await state(); expect(a.stepLabel).toBe('Revue des clauses'); expect(a.workflow).toMatchObject({ number: 2, outdated: false });
+});
+it('adapte le workflow à une seule affaire, sans laisser retirer un contrôle obligatoire en silence', async () => {
+  const { graph } = await seller.get<any>(`/affaires/${id}/workflow`), light = structuredClone(graph); light.steps.find((s: any) => s.key === 'audit').gates = []; const bare = await refusal(seller.post(`/affaires/${id}/workflow/personnalisation`, { graph: light, reason: 'Réponse courte' })); expect(bare.status).toBe(403); expect(bare.message).toContain('audit qualité clos');
+  const more = structuredClone(graph); more.steps.find((s: any) => s.key === 'proposition').gates.push({ key: 'manuel', required: true, id: 'relecture', label: 'Relecture à voix haute' }); await seller.post(`/affaires/${id}/workflow/personnalisation`, { graph: more, reason: 'Client exigeant sur la forme' });
+  expect((await state()).workflow).toMatchObject({ own: true, name: expect.stringContaining('Parcours de AFF-') }); expect((await admin.get<any[]>('/workflows')).some((w) => w.name.startsWith('Parcours de'))).toBe(false);
+});

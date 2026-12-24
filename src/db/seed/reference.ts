@@ -1,5 +1,5 @@
 /** Référentiels livrés avec l'application. Les valeurs chiffrées sont des valeurs de démonstration, à remplacer par celles du cabinet. */
-import type { ApprovalObject, Resolver } from '@shared/domain.ts';
+import type { PolicyObject, Resolver } from '@shared/domain.ts';
 import type { EffortRef, ServiceItem } from '@engine/pricing/build.ts';
 
 export const DIVISIONS = [
@@ -72,7 +72,7 @@ export const SERVICES: ServiceItem[] = [
   s('REV-01', 'Plan de réversibilité', 'Réversibilité', 'forfait', 'ponctuel', 5, 8, 13, 'service_manager', 'senior', 'Rédaction initiale puis tenue à jour annuelle du plan de réversibilité.'),
 ];
 
-export interface PolicySeed { name: string; objectType: ApprovalObject; conditions: Record<string, unknown>; steps: { label: string; resolver: Resolver }[] }
+export interface PolicySeed { name: string; objectType: PolicyObject; conditions: Record<string, unknown>; steps: { label: string; resolver: Resolver }[] }
 /** Les circuits sont lus dans l'ordre : le premier dont les conditions sont remplies s'applique. */
 export const POLICIES: PolicySeed[] = [
   { name: 'Chiffrage à enjeu', objectType: 'chiffrage', conditions: { anyOf: { minAmount: 1000000, maxMarginRate: 0.28, riskLevels: ['eleve'] } }, steps: [{ label: 'Validation des responsables d’activité', resolver: 'responsable_activite' }, { label: 'Validation du directeur de division', resolver: 'directeur_division' }, { label: 'Validation commerciale', resolver: 'direction_commerciale' }, { label: 'Validation financière', resolver: 'autorite_financiere' }] },

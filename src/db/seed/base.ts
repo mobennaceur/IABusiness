@@ -4,6 +4,7 @@ import { analyzeTemplate } from '@engine/deck/template.ts';
 import { DEFAULT_ROLES } from '@shared/permissions.ts';
 import { newId } from '../../api/kernel/crypto.ts';
 import type { Db } from '../../api/kernel/db.ts';
+import { ensureWorkflow } from '../../api/modules/workflow-engine.ts';
 import { ACTIVITIES, DEFAULT_SETTINGS, DIVISIONS, EFFORT_REFS, INTEGRATIONS, POLICIES, PROFILES, SERVICES } from './reference.ts';
 
 export interface BaseIds { divisions: Record<string, string>; activities: Record<string, string>; roles: Record<string, string>; profiles: Record<string, string> }
@@ -18,6 +19,7 @@ export async function installBase(db: Db, template: Uint8Array, firm = 'Votre en
     await t.insert('effort_references', EFFORT_REFS.map((r, position) => ({ id: newId('aba'), ...r, position })));
     await t.insert('service_catalog', SERVICES.map((s, position) => ({ id: newId('srv'), ...s, position })));
     await t.insert('approval_policies', POLICIES.map((p, position) => ({ id: newId('cir'), ...p, position })));
+    await ensureWorkflow(t);
     await t.insert('integrations', INTEGRATIONS.map((i) => ({ id: newId('int'), ...i })));
     await t.insert('deck_templates', { id: newId('mdl'), name: 'Modèle Adjugo', description: 'Modèle livré avec l’application : bleu nuit et bleu marine, Open Sans.', isDefault: true, analysis: await analyzeTemplate(template) });
   });

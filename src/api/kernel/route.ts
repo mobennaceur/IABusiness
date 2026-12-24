@@ -81,6 +81,8 @@ function parse<T>(schema: z.ZodType<T> | undefined, value: unknown, what: string
   return r.success ? r.data : refuse(r.error, what);
 }
 
+/** Appelées après chaque écriture réussie sur une affaire, dans la même transaction : passages automatiques du workflow. */
+export const afterAffairWrite: ((host: Host, db: Db, affair: AffairRow, requestId: string) => Promise<void>)[] = [];
 /** Ne garde que les champs transmis. */
 export const patchOf = (c: Ctx<any, any>): Record<string, any> => Object.fromEntries(Object.entries(c.body as object).filter(([k]) => c.sent.has(k)));
 
@@ -138,7 +140,9 @@ export function mount(core: Core, routes: Route[]): Hono {
         ctx.query = parse(r.query, Object.fromEntries(new URL(request.url).searchParams), 'Paramètres');
         if (unreadable) throw invalid('Le corps de la requête n’est pas un JSON lisible.');
         ctx.body = parse(r.body, raw, 'Saisie');
-        return r.handler(ctx);
+        const out = await r.handler(ctx);
+        if (ctx.affair && r.method !== 'GET') for (const next of afterAffairWrite) await next(ctx.host, db, ctx.affair, requestId);
+        return out;
       };
       const base = auth?.host.db ?? core.platform, out = r.method === 'GET' || r.external ? await run(base) : await base.tx(run);
       if (r.method !== 'GET') core.kick();

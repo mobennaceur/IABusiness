@@ -3,7 +3,8 @@
  * le jeu ne peut donc contenir que des états que l'application sait produire. Les dates sont ensuite étalées sur les semaines écoulées.
  */
 import type { Hono } from 'hono';
-import { stageFlow, type Stage } from '@shared/domain.ts';
+import { stageFlow, STAGES, type Stage } from '@shared/domain.ts';
+import { ensureWorkflow } from '../../api/modules/workflow-engine.ts';
 import { addBusinessDays, addDays, businessDaysBetween, dayOf, formatDay, isBusinessDay, maxDay, minDay, nextBusinessDay, parisToIso, previousBusinessDay, today, type Day } from '@shared/dates.ts';
 import { schedule } from '@engine/planning/schedule.ts';
 import { durationOf } from '@engine/planning/packages.ts';
@@ -208,15 +209,15 @@ async function finish(db: Db, affairId: string, user: Record<string, string>, by
 
 /** Reprise d'historique : affaires closes ou en attente de décision, avec prix approuvé et enseignements. */
 async function installPast(db: Db, now: Day, user: Record<string, string>, org: Record<string, string>, base: BaseIds): Promise<void> {
-  const count = new Map<string, number>();
+  const count = new Map<string, number>(), version = await ensureWorkflow(db);
   await db.tx(async (t) => {
     for (const p of [...PAST].sort((a, b) => b.months - a.months)) {
       const decision = biz(monthsAgo(now, p.months)), sent = p.outcome ? previousBusinessDay(addDays(decision, -28)) : previousBusinessDay(addDays(now, -18)), received = previousBusinessDay(addDays(sent, -p.lead)), year = received.slice(0, 4), n = (count.get(year) ?? 0) + 1, id = newId('aff'), reference = `AFF-${year}-${String(n).padStart(3, '0')}`, flow = stageFlow(p.type, 'RFP'), owner = user[p.owner]!, due = parisToIso(biz(addDays(sent, 1)), '12:00'), end = biz(addDays(decision, 10));
       count.set(year, n);
-      await t.insert('affairs', { id, reference, name: p.name, clientId: org[p.client], consultationType: 'RFP', serviceType: p.type, ownerId: owner, divisionId: base.divisions[p.division], receivedOn: received, launchedOn: biz(addDays(received, 1)), dueAt: due, priority: 'P2', stage: p.outcome ? 'cloture' : 'resultat', stageSince: `${p.outcome ? end : sent}T15:00:00Z`, goDecision: 'go', goReason: 'Décision reprise de l’historique', goBy: owner, goAt: `${biz(addDays(received, 1))}T10:00:00Z`, submittedAt: parisToIso(sent, '16:30'), submissionChannel: 'Plateforme de dématérialisation', outcome: p.outcome, outcomeOn: p.outcome ? decision : null, outcomeNote: p.rex?.motif ?? p.motif ?? null, awardedAmount: p.outcome === 'gagnee' ? Math.round(p.amount * 0.97) : null, closedAt: p.outcome ? `${end}T15:00:00Z` : null, summary: 'Affaire antérieure à la mise en service de Adjugo, reprise pour l’historique.', createdBy: owner, createdAt: `${received}T09:00:00Z` });
+      await t.insert('affairs', { id, reference, name: p.name, clientId: org[p.client], consultationType: 'RFP', serviceType: p.type, ownerId: owner, divisionId: base.divisions[p.division], receivedOn: received, launchedOn: biz(addDays(received, 1)), dueAt: due, priority: 'P2', stage: p.outcome ? 'cloture' : 'resultat', step: p.outcome ? 'cloture' : 'resultat', workflowVersionId: version, stageSince: `${p.outcome ? end : sent}T15:00:00Z`, goDecision: 'go', goReason: 'Décision reprise de l’historique', goBy: owner, goAt: `${biz(addDays(received, 1))}T10:00:00Z`, submittedAt: parisToIso(sent, '16:30'), submissionChannel: 'Plateforme de dématérialisation', outcome: p.outcome, outcomeOn: p.outcome ? decision : null, outcomeNote: p.rex?.motif ?? p.motif ?? null, awardedAmount: p.outcome === 'gagnee' ? Math.round(p.amount * 0.97) : null, closedAt: p.outcome ? `${end}T15:00:00Z` : null, summary: 'Affaire antérieure à la mise en service de Adjugo, reprise pour l’historique.', createdBy: owner, createdAt: `${received}T09:00:00Z` });
       const total = businessDaysBetween(received, p.outcome ? end : now);
       const past = p.outcome ? flow : flow.slice(0, flow.indexOf('resultat') + 1);
-      await t.insert('stage_history', past.map((stage, i) => ({ id: newId('stg'), affairId: id, fromStage: i ? past[i - 1] : null, toStage: stage, actorId: owner, at: `${addBusinessDays(received, Math.min(total, Math.round((i / past.length) * total)))}T14:00:00Z` })));
+      await t.insert('stage_history', past.map((stage, i) => ({ id: newId('stg'), affairId: id, fromStage: i ? past[i - 1] : null, toStage: stage, fromStep: i ? past[i - 1] : null, toStep: stage, stepLabel: STAGES[stage].label, actorId: owner, at: `${addBusinessDays(received, Math.min(total, Math.round((i / past.length) * total)))}T14:00:00Z` })));
       const estimateId = newId('chf'), versionId = newId('chv'), sell = p.amount, cost = Math.round(sell * (1 - p.margin));
       await t.insert('estimates', { id: estimateId, affairId: id, label: 'Offre de référence', kind: p.type, currentVersion: 1, approvedVersionId: null, createdBy: owner });
       await t.insert('estimate_versions', { id: versionId, estimateId, affairId: id, version: 1, status: 'approuve', origin: 'humain', note: 'Total repris de l’historique, sans détail par ligne', horizonMonths: p.type === 'mco' ? 36 : 12, totals: { days: p.days, oneOff: p.type === 'mco' ? 0 : sell, transition: 0, monthly: p.type === 'mco' ? Math.round(sell / 36) : 0, recurring: p.type === 'mco' ? sell : 0, sell, cost, margin: sell - cost, marginRate: p.margin, adjustment: 0, adjustmentDays: 0, lines: 0, incomplete: 0, byLot: [], byProfile: [], averageRate: sell / p.days }, createdBy: owner, createdAt: `${addDays(sent, -4)}T10:00:00Z`, approvedAt: `${addDays(sent, -2)}T10:00:00Z` });

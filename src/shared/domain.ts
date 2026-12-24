@@ -196,8 +196,12 @@ export type WorkFamily = keyof typeof WORK_FAMILIES;
 
 /* ---------- Validation ---------- */
 
-export type ApprovalObject = 'chiffrage' | 'staffing' | 'proposition';
-export const APPROVAL_OBJECTS: Record<ApprovalObject, string> = { chiffrage: 'Chiffrage', staffing: 'Staffing', proposition: 'Proposition' };
+/** Objets dont le circuit se règle en administration. */
+export type PolicyObject = 'chiffrage' | 'staffing' | 'proposition';
+export const POLICY_OBJECTS: Record<PolicyObject, string> = { chiffrage: 'Chiffrage', staffing: 'Staffing', proposition: 'Proposition' };
+/** Une étape de workflow porte ses propres valideurs. */
+export type ApprovalObject = PolicyObject | 'etape';
+export const APPROVAL_OBJECTS: Record<ApprovalObject, string> = { ...POLICY_OBJECTS, etape: 'Étape' };
 export type ApprovalStatus = 'en_cours' | 'approuve' | 'refuse' | 'a_corriger' | 'annule';
 export const APPROVAL_STATUSES: Record<ApprovalStatus, string> = {
   en_cours: 'En cours', approuve: 'Approuvé', refuse: 'Refusé', a_corriger: 'Correction demandée', annule: 'Annulé',
