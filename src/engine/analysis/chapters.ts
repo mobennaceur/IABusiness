@@ -41,7 +41,7 @@ export function natureOf(name: string, opening: readonly string[]): Place | null
 
 /** Suit les titres au fil des passages. Un nouveau document repart d'un plan vide. */
 export class Outline {
-  private open: { rank: number; norm: string }[] = [];
+  private open: { rank: number; norm: string; raw: string }[] = [];
   private doc: string | null = null;
   private nature: Place | null = null;
   constructor(private readonly passages: readonly SourcePassage[]) {}
@@ -49,11 +49,13 @@ export class Outline {
   at(p: SourcePassage): this {
     if (p.versionId !== this.doc) { this.doc = p.versionId; this.open = []; this.nature = natureOf(p.document, this.passages.filter((x) => x.versionId === p.versionId).slice(0, 14).filter((x) => x.text.length < 160).map((x) => x.text)); }
     const title = p.kind === 'titre' ? p.text : p.section;
-    if (title && normalize(title) !== this.open.at(-1)?.norm) { const rank = rankOf(title); this.open = [...this.open.filter((x) => x.rank < rank), { rank, norm: normalize(title) }]; }
+    if (title && normalize(title) !== this.open.at(-1)?.norm) { const rank = rankOf(title); this.open = [...this.open.filter((x) => x.rank < rank), { rank, norm: normalize(title), raw: title }]; }
     return this;
   }
   /** Titres ouverts, du plus proche au plus général. */
   get trail(): string[] { return this.open.map((x) => x.norm).reverse(); }
+  /** Les mêmes, tels qu'écrits. */
+  get titles(): string[] { return this.open.map((x) => x.raw).reverse(); }
   get hint(): Category | null { for (const t of this.trail) { const h = hintOf(t); if (h) return h; } return null; }
   get place(): Place | null { for (const t of this.trail) { const w = placeOf(t); if (w) return w; } return this.nature; }
 }

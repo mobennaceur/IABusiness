@@ -75,6 +75,8 @@ function inOrder(t: string, before: string | undefined, after: string | undefine
 const MAIL = /^(?:De|À|A|Cc|Cci|Envoyé(?: le)?|Date|Objet|From|To|Sent|Subject) ?: ?\S/;
 const looksLikeHeading = (t: string): boolean => {
   if (t.length > 130 || /[;:,]$/.test(t)) return false;
+  // « 118 To de sauvegardes. Nous avons constaté » : une phrase qui commence par un nombre, pas un titre numéroté. Une phrase finie au milieu de la ligne trahit un texte courant.
+  if (/^\d+\s(?:[KMGTP]o|[km]?€|%|k?Wh?|h|j|Mbit\/s|Gbit\/s)(?![\p{L}])/u.test(t) || /[\p{Ll}\d)»]{2}\.\s+\p{Lu}\p{Ll}/u.test(t.replace(/^(?:article|chapitre|section|annexe|partie|lot)\s+[\dA-Z][\d.A-Z]*\.?\s/i, ''))) return false;
   if (ARTICLE.test(t)) return !/[.!?]$/.test(t) || t.length < 70;
   const m = t.match(NUMBERED);
   return !!m && /^[A-ZÀÂÉÈÊÎÔÛÇ«]/.test(m[2]!) && !/[.!?]$/.test(t) && m[2]!.split(' ').length <= 16 && !/^\d{1,2}\s+(janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/i.test(t);
@@ -95,6 +97,8 @@ export function parseText(text: string, ext: string): ParsedDocument {
   const bars = (l: string | undefined): number => (l && !l.trim().startsWith('|') ? l.split(/\s\|\s|\t/).length : 0);
   /** Une ligne courte, isolée au-dessus de son texte : « Contraintes », « Ce qu'on attend ». */
   const lone = (t: string, i: number): boolean => { const next = rows[i + 1]?.trim() ?? ''; return plain && !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l)) && t.length > 3 && t.length < 70 && /^[A-ZÀ-Ý]/.test(t) && !/[.,;:]$| : /.test(t) && !rows[i - 1]?.trim() && !!next && !/^(?:bonjour|bonsoir|cordialement|bien |salutations|merci)/i.test(t) && (BULLET.test(rows[i + 1]!) || orderOf(rows[i + 1]) !== null || next.length > t.length); };
+  /** Un titre en capitales, seul entre deux lignes vides : « RÈGLES COMMUNES À TOUS LES BESOINS ». */
+  const shouted = (t: string, i: number): boolean => plain && t.length > 11 && t.length < 90 && t === t.toUpperCase() && /\p{Lu}{3,}[^\p{L}]+\p{Lu}/u.test(t) && !/[.,;:!?@]$|\d{4,}/.test(t) && !rows[i - 1]?.trim() && !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l));
   for (const [i, line] of rows.entries()) {
     // « ===== » sous une ligne en fait un titre ; seul, ce trait ne dit rien.
     if (/^\s*([=_*~-])\1{3,}\s*$/.test(line)) { flush(); continue; }
@@ -107,7 +111,7 @@ export function parseText(text: string, ext: string): ParsedDocument {
     if (follows && !md && !BULLET.test(line) && !t.startsWith('|') && (/^\s{2,}\S/.test(line) || /^[a-zà-ÿ(]/.test(t))) { const last = passages.at(-1)!; last.text = `${last.text} ${t}`; item = true; continue; }
     // Colonnes séparées par des barres ou des tabulations, sans cadre : au moins deux lignes de même forme.
     if (!md && bars(line) > 1 && (bars(rows[i + 1]) === bars(line) || bars(rows[i - 1]) === bars(line))) { if (buffer.length) flush(); sheet.push(line.split(/\s\|\s|\t/).map((c) => c.trim())); continue; }
-    if (md || looksLikeHeading(t) || lone(t, i)) { flush(); section = (md ? md[1]! : t).trim(); passages.push({ page: null, section, kind: 'titre', text: section }); continue; }
+    if (md || looksLikeHeading(t) || lone(t, i) || shouted(t, i)) { flush(); section = (md ? md[1]! : t).trim(); passages.push({ page: null, section, kind: 'titre', text: section }); continue; }
     if (BULLET.test(line)) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(BULLET, '') }); item = true; continue; }
     if (/^\|.*\|$/.test(t)) { if (buffer.length) flush(); if (/^\|[\s:|-]+\|$/.test(t)) ruled ||= sheet.length === 1; else sheet.push(t.slice(1, -1).split('|').map((c) => c.trim())); continue; }
     if (sheet.length) flush();
@@ -117,7 +121,7 @@ export function parseText(text: string, ext: string): ParsedDocument {
   return { passages, pages: null, warnings: [] };
 }
 
-const HEADER = /^(perimetres?|themes?|rubriques?|criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|ref|repere|id|n°|code|obligatoire|caractere|importance|criticite|besoins?|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?)\b/;
+const HEADER = /^(perimetres?|themes?|rubriques?|criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|ref|repere|id|n°|code|obligatoire|caractere|importance|criticite|besoins?|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?|precisions?|details?|remarques?|informations?|contenu|sens|usage|situation|objet|classe|attendus?|statut|mode|format|acteur|montant|taux|part|frequence)\b/;
 /** Une ligne de tableau devient « En-tête : valeur | En-tête : valeur », lisible hors de son tableau. */
 function rowsToPassages(rows: (string | number | boolean | null)[][], section: string | null, page: number | null = null, /** Le document déclare sa première ligne comme en-tête. */ headed = false, /** Feuille de classeur : une phrase seule sur sa ligne est une consigne, pas une donnée. */ free = false): Passage[] {
   const clean = rows.map((r) => r.map((c) => String(c ?? '').replace(/\s+/g, ' ').trim())).filter((r) => r.some(Boolean));
@@ -266,7 +270,10 @@ interface Line { text: string; y: number; x: number; size: number; /** Police de
 function tableAt(lines: Line[], i: number, /** Colonnes du tableau que le bas de la page précédente a coupé. */ cut?: number[]): { rows: string[][]; next: number; ref: number[]; goes: boolean } | null {
   const first = lines[i]!, near = lines.slice(i, i + 4).filter((l) => l.page === first.page && l.cells.length > 1), fits = (l: Line) => !!cut && l.cells.every((x) => cut.some((c) => Math.abs(c - x) < Math.max(6, l.size * 0.6))), goes = !!cut && first.cells.length > 1 && fits(first);
   if (first.cells.length < 2 || (near.length < 2 && !goes)) return null;
-  const ref = goes ? cut! : near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells, body: Line[] = [];
+  // Une colonne alignée à droite touche presque la suivante : « 9,4 To Oracle 19c ». Un début de fragment repris au même endroit par trois lignes au moins est celui d'une colonne.
+  const wide = near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells, block = lines.slice(i, i + 16).filter((l) => l.page === first.page && l.cells.length > 1), starts = block.flatMap((l) => l.bits.slice(1).filter((b, k) => b.x - l.bits[k]!.end > l.size * 0.3).map((b) => b.x)), extra: number[] = [];
+  for (const x of starts) if (![...wide, ...extra].some((c) => Math.abs(c - x) < 10) && starts.filter((y) => Math.abs(y - x) < 0.8).length >= 3) extra.push(x);
+  const ref = goes ? cut! : extra.length ? [...wide, ...extra].sort((a, b) => a - b) : wide, body: Line[] = [];
   const columnOf = (x: number) => { let c = 0; for (let k = 1; k < ref.length; k++) if (x >= ref[k]! - Math.min(14, (ref[k]! - ref[k - 1]!) * 0.2)) c = k; return c; };
   /** La plus longue valeur d'une colonne touche presque la suivante : le début exact de la colonne fait foi. */
   const aligned = (l: Line) => l.bits.some((b, k) => k > 0 && b.x - l.bits[k - 1]!.end > l.size * 0.8 && ref.slice(1).some((x) => Math.abs(b.x - x) < 1.5));

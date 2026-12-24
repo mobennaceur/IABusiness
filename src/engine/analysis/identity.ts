@@ -4,13 +4,15 @@ import { normalize, truncate } from '../text.ts';
 import { hintOf, placeOf, rankOf } from './chapters.ts';
 import type { SourcePassage } from './types.ts';
 
-const UP = 'A-ZÀ-ÖØ-Þ', HEAD = 'Ville|Commune|Mairie|Communauté (?:d[’\']agglomération|urbaine|de communes)|Métropole|Région|Département|Conseil (?:départemental|régional)|Établissement(?: public)?|Régie|Syndicat(?: mixte| intercommunal)?|Banque|Mutuelle|Coopérative|Groupe|Groupement(?: hospitalier)?|Société|Agence|Office|Centre (?:hospitalier|national|départemental|de gestion)|Hôpitaux|Hôpital|Université|Institut|Ministère|Chambre|Caisse|Port|Ateliers|Laiteries|Assurances|Habitat|Énergies|Fédération|Fondation|Association|Compagnie|Maison';
+const UP = 'A-ZÀ-ÖØ-Þ', HEAD = 'Service départemental d[’\']incendie et de secours|SDIS|CHRU|CHU|CCAS|Centre (?:communal|intercommunal) d[’\']action sociale|Groupement d[’\']intérêt (?:public|économique)|Musée|Lycée|Collège|Rectorat|Académie|Préfecture|Opéra|Théâtre|Ville|Commune|Mairie|Communauté (?:d[’\']agglomération|urbaine|de communes)|Métropole|Région|Département|Conseil (?:départemental|régional)|Établissement(?: public)?|Régie|Syndicat(?: mixte| intercommunal)?|Banque|Mutuelle|Coopérative|Groupe|Groupement(?: hospitalier)?|Société|Agence|Office|Centre (?:hospitalier|national|départemental|de gestion)|Hôpitaux|Hôpital|Université|Institut|Ministère|Chambre|Caisse|Port|Ateliers|Laiteries|Assurances|Habitat|Énergies|Fédération|Fondation|Association|Compagnie|Maison';
 /** Une tête reconnue (ville, régie, banque…) suivie d'un nom propre. */
 const ORGANISATION = new RegExp(`(?<![\\p{L}-])(?!(?:Région|Zone) (?:Azure|AWS|Amazon|GCP|Google|OCI|OVH|Cloud))(?:${HEAD})(?:(?: (?:de la|de l[’']|des|du|de|d[’']))? ?[${UP}][\\p{L}’'-]+)+`, 'gu');
 const HEAD_NORM = new RegExp(`^(?:l[ae]s? |l')?(?:${normalize(HEAD).replace(/\(\?: /g, '(?: ')}|cooperatives?|laboratoires?|etablissements|transports?|chu|sdis|sivom|smic\\w*)\\b`);
 /** Vocabulaire d'une page de garde : une ligne qui ne tient que de lui ne nomme personne. */
 const PAPER = /\b(?:marches?|cahier|reglement|appel d'offres|consultation|annexe|partie|procedure|date limite|remise des|dossier|version|sommaire|objet|lots?|prestations?|services? (?:informatique|de la commande)|direction|commande publique|acte d'engagement|confidentiel|document|page|titre)\b/;
 const STREET = "(?:rue|avenue|av\\.|boulevard|bd|place|quai|route|chemin|allée|cours|impasse|square|parvis|esplanade|zone|za|zi|parc|cs|bp)", ADDRESS = new RegExp(`^([${UP}][\\p{L}\\d&.’' -]{2,60}?)\\s*[–,|-]\\s*\\d{1,4}(?:\\s?(?:bis|ter))?,?\\s+${STREET}\\b`, 'iu');
+/** « Le pouvoir adjudicateur est le Service départemental … de l'Aubrelle (SDIS de l'Aubrelle), établissement public » : le dossier dit lui-même qui achète, et comment il s'abrège. */
+const DECLARED = /(?:pouvoir adjudicateur|entité adjudicatrice|ma[iî]tre d[’']ouvrage|acheteur(?: public)?|organisme acheteur)\s(?:est|désigne)\s(?:l[’']\s?|la |le |les )?(\p{Lu}[^,.;()]{3,110}?)(?=\s\(|[,.;]|$)(?:\s\((?:ci-après\s)?(?:dénommée?\s)?[«“"]?\s?(?:l[’']\s?|la |le |les )?([^)»”"]{2,60}?)\s?[»”"]?\))?/iu;
 const OPENS = /^(?:acheteur|pouvoir adjudicateur|entité adjudicatrice|ma[iî]tre d[’']ouvrage|nom du client|client|organisme|émetteur|société émettrice)(?: public)?\s?:\s*(.{3,90})$/i;
 
 /** « LAITERIES COOPÉRATIVES DU VERNOIS » → « Laiteries coopératives du Vernois » : la casse des noms propres est reprise du reste du dossier. */
@@ -32,6 +34,7 @@ export function buyerIn(passages: readonly SourcePassage[], known = ''): Buyer {
   const first = new Set<string>(); for (const [i, p] of passages.entries()) {
     const t = p.text.trim(), said = t.match(OPENS)?.[1], near = t.match(ADDRESS)?.[1], opening = !first.has(p.versionId) || passages.slice(Math.max(0, i - 8), i).some((x) => x.versionId !== p.versionId) || i < 8; first.add(p.versionId);
     if (said && !PAPER.test(normalize(said))) vote(said, 60);
+    const told = t.match(DECLARED); if (told && /^\p{Lu}/u.test(told[1]!) && !/^(?:représenté|chargé|tenu)/i.test(told[1]!)) { const name = told[1]!.replace(/[\s’',-]+$/, ''); vote(name, 80); if (told[2] && /^\p{Lu}/u.test(told[2])) shorts.set(normalize(name), normalize(told[2])); }
     if (near && !PAPER.test(normalize(near)) && !/^\p{Ll}/u.test(near)) vote(near, 25);
     // Page de garde en capitales.
     if (opening && t.length < 110 && t === t.toUpperCase() && HEAD_NORM.test(normalize(t)) && !PAPER.test(normalize(t))) vote(lower(t, texts), 40);
@@ -43,17 +46,19 @@ export function buyerIn(passages: readonly SourcePassage[], known = ''): Buyer {
   for (const x of votes.values()) { const own = x.name.replace(new RegExp(`^(?:${HEAD})(?:\\s(?:de la |de l[’']|des |du |de |d[’'])?)`, 'u'), '').trim(); if (own.length > 3 && own !== x.name && /^\p{Lu}/u.test(own)) { const seen = texts.filter((t) => t.includes(own)).length; x.score += Math.min(10, seen); if (/^Société\s/.test(x.name) && texts.some((t) => t.includes(own) && !t.includes(x.name))) x.name = own; } }
   const best = [...votes.values()].sort((a, b) => b.score - a.score || b.name.length - a.name.length)[0], name = best?.name, all = [name, known].filter((x): x is string => !!x && x.length > 2);
   // « L'Agglomération », « la Régie » : le dossier abrège souvent le nom en gardant sa majuscule.
-  const text = texts.join(' \n '), short = (n: string): string[] => normalize(n).split(/[^a-z]+/).filter((w) => w.length > 4 && [...text.matchAll(/(?:\b[Ll]a |\b[Ll]e |[LldD][’'])(\p{Lu}\p{Ll}{4,})(?!\p{L})/gu)].some((m) => normalize(m[1]!) === w));
-  const own = all.flatMap((x) => { const n = normalize(x), w = n.split(' '), lead = w[0]!; return [n, ...short(x), ...(shorts.get(n) ? [shorts.get(n)!] : []), ...(lead.length > 3 && !HEAD_NORM.test(n) ? [lead] : [])]; });
+  const text = texts.join(' \n '), short = (n: string): string[] => normalize(n).split(/[^a-z]+/).filter((w) => w.length > 4 && w !== 'service' && [...text.matchAll(/(?:\b[Ll]a |\b[Ll]e |[LldD][’'])(\p{Lu}\p{Ll}{4,})(?!\p{L})/gu)].some((m) => normalize(m[1]!) === w));
+  // « SDIS de l'Aubrelle » s'écrit aussi « le SDIS » dans le corps du texte.
+  const cap = (s: string | undefined): string[] => { const w = s?.match(/^([a-z]{3,8}) (?:de |du |d'|des |la |le )/)?.[1]; return w && new RegExp(`(?<![\\p{L}])${w.toUpperCase()}(?![\\p{L}])`, 'u').test(text) ? [w] : []; };
+  const own = all.flatMap((x) => { const n = normalize(x), w = n.split(' '), lead = w[0]!, s = shorts.get(n); return [n, ...short(x), ...(s ? [s, ...cap(s)] : []), ...cap(n), ...(lead.length > 3 && !HEAD_NORM.test(n) ? [lead] : [])]; });
   return { ...(name ? { name } : {}), aliases: [...new Set(own)] };
 }
 export const organisationIn = (texts: string[]): string | undefined => buyerIn(texts.map((text, i) => ({ id: `t${i}`, versionId: 't', document: '', page: null, section: null, kind: 'texte', text }))).name;
 
-const BOILER = /^(?:bonjour|bonsoir|madame|monsieur|cher|chere|mesdames|messieurs|a l'attention|de ?:|a ?:|cc ?:|cci ?:|envoye|date|tel|page|version|sommaire|table des matieres|confidentiel|ref|reference|consultation n|marche n|marche public|appel d'offres|procedure|date limite|direction|service|departement (?:informatique|achats)|reglement|cahier des|partie|article|chapitre|annexe|lot|dossier de consultation|demande de prix|document)\b|\d{2} \d{2} \d{2}|@|^\d+ (?:rue|avenue|quai|place|boulevard)/;
+const BOILER = /^(?:bonjour|bonsoir|madame|monsieur|cher|chere|mesdames|messieurs|a l'attention|de ?:|a ?:|cc ?:|cci ?:|envoye|date|tel|page|version|sommaire|table des matieres|confidentiel|ref|reference|consultation n|marche n|marche public|appel d'offres|procedure|date limite|direction|service|departement (?:informatique|achats)|reglement|cahier des|partie|article|chapitre|annexe|lot|dossier de consultation|demande de prix|document)\b|\d{2} \d{2} \d{2}|@|^\d+(?: ?(?:bis|ter))?,? (?:rue|avenue|quai|place|boulevard|allee|route|chemin|cours|impasse|esplanade|parvis)\b|^(?:groupement|pole|cellule|bureau|unite|ecole|mission|division) (?:des?|du|departementale?|regionale?|informatique|achats?)\b/, /** Ce qui s'achète : une ligne de couverture qui le dit nomme le besoin mieux que toute autre. */ NEED = /\b(?:conception|realisation|refonte|mise en (?:place|oeuvre|service)|maintenance|hebergement|infogerance|migration|acquisition|fourniture|deploiement|developpement|integration|modernisation|remplacement|evolutions?|creation|exploitation|externalisation|assistance|accompagnement|audit|application|logiciel|plateforme|portail|solution|outil|progiciel|site (?:web|internet)|infrastructure|supervision|sauvegardes?|securisation|tierce maintenance|tma)\b/;
 /** Nom de la pièce devant l'intitulé : « Appel d'offres – », « Cahier des charges pour ». */
 const PIECE_NAME = /^(?:appel d['’]offres(?: ouvert| restreint)?|consultation|cahier des charges(?: [a-zà-ÿ]+){0,2}|cahier des clauses[^–:-]{0,60}|expression (?:de|des|du) besoins?|note de cadrage|règlement de (?:la )?consultation|demande de (?:prix|propositions?|devis)|marché(?: public)?(?: de services)?|projet|rfp|rfq|rfi|dce)\s*(?:n°\s*\S+\s*)?(?:\s[-–]\s|\s?:\s|\s(?=pour\s|relatif|relative|portant\s))(?:pour (?:la |le |l['’]|les )?|relati(?:f|ve) (?:à la |à l['’]|au |aux )|portant sur (?:la |le |l['’]|les )?)?/i;
 /** Intitulé du besoin : l'objet d'un courriel ou d'un marché, à défaut la première ligne de la page de garde qui en parle. */
-export function subjectIn(passages: readonly SourcePassage[], buyer: string | undefined): string | undefined {
+export function subjectIn(passages: readonly SourcePassage[], buyer: string | undefined, aliases: readonly string[] = []): string | undefined {
   for (const p of passages.slice(0, 60)) {
     const m = p.text.match(/^(?:objet(?: d(?:u marché|e la consultation|e l['’]appel d['’]offres))?|intitulé(?: du marché)?)\s?:\s*(.{8,200})$/i)?.[1]; if (!m) continue;
     const s = m.replace(/^(?:(?:TR|RE|RÉ|FW|FWD)\s?:\s*)+/i, '').replace(/^(?:demande de prix|consultation|appel d['’]offres|demande de (?:devis|proposition))\s*(?:n°\s*\S+\s*)?[-–:]\s*/i, '').replace(/\s*[-–,]\s*(?:retour|réponse|réponses|offres?)\s(?:attendue?s?|souhaitée?s?|avant|à remettre)\b.*$/i, '').replace(/[.\s]+$/, '');
@@ -61,10 +66,11 @@ export function subjectIn(passages: readonly SourcePassage[], buyer: string | un
   }
   const own = buyer ? normalize(buyer) : null;
   // « Appel d'offres – Refonte de l'intranet » : le nom de la pièce tombe, le besoin reste. Un titre de chapitre (« Situation actuelle ») n'en est pas un.
-  for (const p of passages.slice(0, 25)) {
-    const whole = p.text.trim(), t = whole.replace(PIECE_NAME, '').trim(), n = normalize(t); if (p.kind === 'tableau' || p.kind === 'liste' || t.length < 9 || whole.length > 130 || /[.;:,]$/.test(t)) continue;
-    if (BOILER.test(n) || (own && (n === own || n.startsWith(own))) || (rankOf(whole) >= 2 && rankOf(whole) < 6) || (p.kind === 'titre' && t === whole && (hintOf(n) === 'contexte' || hintOf(n) === 'critere' || hintOf(n) === 'planning' || (placeOf(n) !== null && n.split(' ').length < 5)))) continue;
-    return capitalize(t);
+  const starts = [...new Set(passages.map((p) => p.versionId))].flatMap((v) => passages.filter((p) => p.versionId === v).slice(0, 25)), covers = [...starts.filter((p) => p.kind === 'texte' && NEED.test(normalize(p.text))), ...passages.slice(0, 25)];
+  for (const p of covers) {
+    const whole = p.text.trim(), t = whole.replace(PIECE_NAME, '').trim(), n = normalize(t); if (p.kind === 'tableau' || p.kind === 'liste' || t.length < 9 || whole.length > 200 || /[.;:,]$/.test(t)) continue;
+    if (BOILER.test(n) || (own && (n === own || n.startsWith(own))) || aliases.includes(n) || (rankOf(whole) >= 2 && rankOf(whole) < 6) || (p.kind === 'titre' && t === whole && (hintOf(n) === 'contexte' || hintOf(n) === 'critere' || hintOf(n) === 'planning' || (placeOf(n) !== null && n.split(' ').length < 5)))) continue;
+    return truncate(capitalize(t), 160);
   }
   const object = passages.slice(0, 60).map((p) => p.text.match(/(?:a|ont) pour objet\s(?:de\s|d['’])?(.{12,220}?)(?:\.|;|$)/i)?.[1] ?? p.text.match(/(?:consultation|marché|présente?)\s(?:porte|portent)\ssur\s(.{12,220}?)(?:\.|;|$)/i)?.[1]).find(Boolean);
   if (object) return truncate(capitalize(object.replace(/^(?:l['’]|la |le |les )/i, '').replace(/\set\s(?:l['’]|la |le |les )/i, ' et ').replace(buyer ? new RegExp(`\\s(?:de la|de l[’']|du|des|de|d[’'])\\s?${buyer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i') : /$^/, '')), 150);

@@ -15,7 +15,7 @@ const JUDGED = /^.*?(?:jugée?s?|notée?s?|évaluée?s?|appréciée?s?|classée?
 const criterionLabel = (s: string): string => s.replace(/^[\s,;]+/, '').replace(JUDGED, '').replace(/^(?:et|puis|ainsi que)\s+/i, '').replace(/^crit[èe]re\s*(?:n°\s*)?\d+\s*[-–:.]?\s*/i, '').replace(/^(?:les?|la|l['’])\s*(?=\p{L}{3})/iu, '').replace(/\s+(?:compte(?:nt|ra|ront)?|(?:est|sont|sera|seront)?\s*(?:pondérée?s?|notée?s?|évaluée?s?)|représentent?|valent|vaut|interviennent|intervient)(?:\s+(?:pour|à|sur|à hauteur de))?$/i, '').replace(/\s+(?:pour|à|sur|:)$/i, '').trim();
 /** Critères et poids d'une phrase : « prix (35 points) », « Prix : 40 points », « Critère 2 - Valeur technique : coefficient 6 ». */
 function scoresIn(source: string): [string, string, boolean][] {
-  const s = source.replace(/\s*:\s*$/, '');
+  const s = source.replace(/[\s:;,.]+$/, '');
   const one = s.match(/^([^:]{3,80}?)\s*:\s*(?:(coef\p{L}*\.?)\s*(?:de\s*)?)?(\d{1,3}(?:[.,]\d+)?)\s*(%|points?\b|pts?\b)?\s*\.?$/iu);
   const found: [string, string, boolean][] = one && (one[2] || one[4]) ? [[one[1]!, one[3]!, one[4] !== '%']] : [...s.replace(/^[^:]*:\s*/, '').matchAll(/([A-Za-zÀ-ÿ’' -]{4,90}?)\s*(?:\(|:|,)?\s*(?:(coef[a-z]*\.?)\s*(?:de\s*)?)?(\d{1,3}(?:[.,]\d+)?)\s*(%|points?\b|pts?\b)?/gi)].flatMap((m) => (m[2] || m[4] ? [[m[1]!, m[3]!, m[4] !== '%'] as [string, string, boolean]] : []));
   return found.map(([l, w, p]): [string, string, boolean] => [criterionLabel(l), w, p]).filter(([l]) => l.length > 2 && l.length < 80);
