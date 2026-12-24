@@ -69,6 +69,7 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
   }
   for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) await x.run();
   await db.insert('usage_counters', counters);
+  await db.q(`insert into platform_settings (key, value) values ('cycle', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ day: now, at: new Date().toISOString(), tenants: ORGS.length + 1, notes: steps.length })]);
   const refs = new Map((await db.q<any>(`select id, slug from tenants`)).map((t) => [t.slug as string, t.id as string]));
   await db.insert('error_events', [
     { id: newId('err'), fingerprint: 'demo-1', tenantRef: refs.get('ondarra'), source: 'connecteur', place: 'Synchronisation des fichiers SharePoint', message: 'Microsoft Graph a refusé le secret de l’application : il a expiré.', detail: 'Exemple livré avec la démonstration. Le code d’origine serait AADSTS7000222.', occurrences: 4, firstAt: `${addDays(now, -2)}T07:12:00Z`, lastAt: `${addDays(now, -1)}T16:40:00Z` },

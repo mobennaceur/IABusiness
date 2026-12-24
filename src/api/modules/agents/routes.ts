@@ -12,7 +12,7 @@ import { agentSettings, launch, launchTeam } from './runner.ts';
 import { toolsOf } from './tools.ts';
 
 const feature = 'agents' as const, tag = 'Agents IA', use = { affaire: 'agent.utiliser' as const }, key = z.enum(AGENT_KEYS as [AgentKey, ...AgentKey[]]);
-const RUN = `r.id, r.parent_id, r.agent, r.trigger, r.instruction, r.target, r.status, r.engine, r.model, r.summary, r.stats, r.error, r.input_tokens, r.output_tokens, r.cost_usd, r.created_at, r.started_at, r.finished_at, ${PERSON('u', 'author')}`;
+const RUN = `r.id, r.parent_id, r.affair_id, r.agent, r.trigger, r.instruction, r.target, r.status, r.engine, r.model, r.summary, r.stats, r.error, r.input_tokens, r.output_tokens, r.cost_usd, r.created_at, r.started_at, r.finished_at, ${PERSON('u', 'author')}`;
 const PROPOSAL = `p.id, p.run_id, p.affair_id, p.agent, p.kind, p.title, p.detail, p.payload, p.sources, p.confidence, p.status, p.result, p.decision_note, p.created_at, p.decided_at, r.engine, ${PERSON('d', 'decider')}`;
 /** Lire le dossier et bâtir le plan demandent le droit de piloter l'affaire. */
 const mayLaunch = (c: Ctx<any, any>, agents: AgentKey[]) => { if (agents.some((a) => a === 'analyse' || a === 'plan') && !c.can('analyse.lancer')) throw forbidden('Lancer l’analyse ou le plan revient à la personne qui porte l’affaire.'); };

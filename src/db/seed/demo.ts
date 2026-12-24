@@ -280,6 +280,8 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
   await db.q(`select set_config('app.reprise', 'oui', true)`);
   const moments = await db.q<any>(`select c.table_name, c.column_name, exists (select 1 from information_schema.columns k where k.table_schema = 'public' and k.table_name = c.table_name and k.column_name = 'affair_id') as direct from information_schema.columns c where c.table_schema = 'public' and c.data_type = 'timestamp with time zone' and c.table_name not in ('affairs', 'sessions', 'users', 'jobs', 'settings', 'schema_migrations', 'audit_log', 'clients', 'consultants', 'integrations', 'knowledge', 'rate_cards', 'deck_templates', 'api_keys', 'approval_policies', 'blobs')`);
   const LINK: Record<string, string> = { document_versions: `document_id in (select id from documents where affair_id = $3)`, deliverable_versions: `deliverable_id in (select id from deliverables where affair_id = $3)`, approval_steps: `approval_id in (select id from approvals where affair_id = $3)`, slides: `deck_id in (select id from decks where affair_id = $3)` };
+  // La durée mesurée d'une mission reste la sienne : seul son début change de date.
+  const spans = await db.q<any>(`select id, extract(epoch from finished_at - started_at)::float8 as s from agent_runs where finished_at is not null`);
   for (const m of marks) {
     const days = Math.max(1, businessDaysBetween(m.start, m.end)), last = Date.now() - 20 * 60_000;
     // Le plan existe avant que la première tâche commence : tout ce qui précède sa création se resserre sur les premiers jours, le reste occupe la suite.
@@ -299,6 +301,7 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
     await db.q(`update client_questions set asked_on = $2 where affair_id = $1 and asked_on is not null`, [m.id, previousBusinessDay(addDays(now, -1))]);
     await shift('audit_log', 'at', 'affair_id = $3');
   }
+  await db.q(`update agent_runs r set finished_at = r.started_at + make_interval(secs => x.s) from unnest($1::text[], $2::float8[]) as x(id, s) where r.id = x.id`, [spans.map((x) => x.id), spans.map((x) => x.s)]);
   // Le catalogue et les workflows existaient avant ces affaires : chacun retrouve une date d'écriture, de validation et de publication.
   const at = (day: Day, time: string) => parisToIso(day, time), log = (type: string, id: string, by: Record<string, string>) => Promise.all(Object.entries(by).map(([action, v]) => db.q(`update audit_log set at = $3 where object_type = $1 and object_id = $2 and action = $4`, [type, id, v, action])));
   for (const [i, o] of (await db.q<any>(`select o.id, v.id as version, v.status from offers o join offer_versions v on v.offer_id = o.id order by o.reference`)).entries()) {

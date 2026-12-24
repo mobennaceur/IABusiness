@@ -443,7 +443,8 @@ begin
     if plafond is not null and places > plafond then raise exception 'Plafond de % licences atteint.', plafond using errcode = 'P0402'; end if;
     if abo.status in ('active', 'impayee') and places > abo.paid_seats then
       jours := greatest(abo.period_end - jour + 1, 0); duree := abo.period_end - abo.period_start + 1;
-      update subscriptions set paid_seats = places, updated_at = now() where id = abo.id;
+      -- Une place par ligne : une création groupée passe ici une fois pour chaque compte, et chacun se paie.
+      update subscriptions set paid_seats = abo.paid_seats + 1, updated_at = now() where id = abo.id;
     end if;
   end if;
   insert into seat_events (id, tenant_id, on_day, user_id, user_label, delta, seats_after, billable_days, period_days, unit_amount_cents, reason)

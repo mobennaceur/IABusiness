@@ -13,8 +13,8 @@ const link = (from: string, to: string, when: WorkflowGraph['links'][number]['wh
 const express = (): WorkflowGraph => ({
   start: 'qualification',
   steps: [
-    step('qualification', [0, 0], { delay: { days: 2, from: 'entree' }, onEnter: [agent('analyse')] }),
-    step('analyse', [1, 0], { gates: [{ key: 'analyse', required: true }] }),
+    step('qualification', [0, 0], { delay: { days: 2, from: 'entree' } }),
+    step('analyse', [1, 0], { gates: [{ key: 'analyse', required: true }], onEnter: [agent('analyse')] }),
     step('contribution', [2, 0], { gates: [{ key: 'plan', required: true }, { key: 'contributions', required: false }], delay: { days: 5, from: 'remise' } }),
     step('proposition', [3, 0], { gates: [{ key: 'deck', required: true }] }),
     step('remise', [4, 0]), step('resultat', [5, 0]), step('rex', [6, 0]), step('cloture', [7, 0]),
@@ -25,8 +25,8 @@ const express = (): WorkflowGraph => ({
 const strategic = (): WorkflowGraph => ({
   start: 'qualification',
   steps: [
-    step('qualification', [0, 1], { gates: [{ key: 'echeance', required: false }, { key: 'documents', required: false }, point('contact', 'Le client a été appelé, le besoin est reformulé par écrit')], delay: { days: 2, from: 'entree' }, onEnter: [{ kind: 'tache', title: 'Appeler le client et reformuler le besoin', assignee: 'commercial', priority: 'P2', dueDays: 1 }, agent('analyse')], onLate: [{ kind: 'notification', to: ['direction_commerciale'], title: 'Une consultation stratégique reste à qualifier' }] }),
-    step('qualification', [1, 1], { key: 'comite', label: 'Comité d’engagement', description: 'La direction décide de répondre, au vu de l’analyse et des chances de succès.', owner: 'direction_commerciale', gates: [{ key: 'go', required: true }], approvals: [{ label: 'Accord de la direction commerciale', by: 'direction_commerciale' }, { label: 'Accord de l’autorité financière', by: 'autorite_financiere' }], delay: { days: 3, from: 'entree' }, onEnter: [{ kind: 'notification', to: ['direction_commerciale', 'autorite_financiere'], title: 'Comité d’engagement à tenir', body: 'Une consultation de plus d’un million d’euros attend votre décision.', email: true }], onLate: [{ kind: 'notification', to: ['direction_commerciale'], title: 'Comité d’engagement en retard', email: true }] }),
+    step('qualification', [0, 1], { gates: [{ key: 'echeance', required: false }, { key: 'documents', required: false }, point('contact', 'Le client a été appelé, le besoin est reformulé par écrit')], delay: { days: 2, from: 'entree' }, onEnter: [{ kind: 'tache', title: 'Appeler le client et reformuler le besoin', assignee: 'commercial', priority: 'P2', dueDays: 1 }], onLate: [{ kind: 'notification', to: ['direction_commerciale'], title: 'Une consultation stratégique reste à qualifier' }] }),
+    step('qualification', [1, 1], { key: 'comite', label: 'Comité d’engagement', description: 'La direction décide de répondre, au vu de l’analyse et des chances de succès.', owner: 'direction_commerciale', gates: [{ key: 'go', required: true }], approvals: [{ label: 'Accord de la direction commerciale', by: 'direction_commerciale' }, { label: 'Accord de l’autorité financière', by: 'autorite_financiere' }], delay: { days: 3, from: 'entree' }, onEnter: [agent('analyse'), { kind: 'notification', to: ['direction_commerciale', 'autorite_financiere'], title: 'Comité d’engagement à tenir', body: 'Une consultation de plus d’un million d’euros attend votre décision.', email: true }], onLate: [{ kind: 'notification', to: ['direction_commerciale'], title: 'Comité d’engagement en retard', email: true }] }),
     step('analyse', [2, 1], { gates: [...base.get('analyse')!.gates, { key: 'offres', required: false }], delay: { days: 4, from: 'entree' }, onEnter: [agent('exigences'), agent('offres')] }),
     step('contribution', [3, 0], { gates: [...base.get('contribution')!.gates, { key: 'score_couverture', required: false, param: 60 }], delay: { days: 8, from: 'remise' }, onEnter: [agent('plan'), agent('competences')], onLate: [agent('suivi'), { kind: 'notification', to: ['responsable_activite', 'commercial'], title: 'Les contributions ont dépassé leur délai' }] }),
     step('staffing', [3, 2]),

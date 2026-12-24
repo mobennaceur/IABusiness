@@ -88,6 +88,14 @@ it('facture au prorata une licence ajoutée en cours de mois, et réutilise sans
   await advance(b.core, id, addDays(s.periodEnd, 1)); const f = (await bills()).at(-1), lines = await q(`select * from invoice_lines where invoice_id = $1 order by position`, [f.id]);
   expect(lines.map((l) => [l.quantity, l.unitCents, l.netCents])).toEqual([[22, 1500, 33000], [2, Math.round((1500 * left) / length), 2 * Math.round((1500 * left) / length)]]); expect(f.number.endsWith('00002')).toBe(true);
 });
+it('facture chaque licence d’une création groupée', async () => {
+  const before = await sub(), left = Math.round((Date.parse(before.periodEnd) - Date.parse(today())) / 864e5) + 1;
+  await host.db.q(`insert into users (id, email, first_name, last_name) select 'grp_' || n, 'groupe' || n || '@ferrand.exemple', 'Groupe', 'G' || n from generate_series(1, 3) n`);
+  const events = await q(`select billable_days from seat_events where tenant_id = $1 and user_id like 'grp_%' order by user_id`, [id]), used = (await q(`select count(*)::int as n from users where tenant_id = $1 and active and licensed`, [id]))[0].n;
+  // Les places déjà payées et libres servent d'abord ; chaque licence au-delà porte son propre prorata.
+  expect(events.filter((e) => e.billableDays === left)).toHaveLength(used - before.paidSeats); expect((await sub()).paidSeats).toBe(used);
+  await host.db.q(`delete from users where id like 'grp_%'`); await q(`delete from seat_events where user_id like 'grp_%'`); await q(`update subscriptions set paid_seats = $2 where tenant_id = $1`, [id, before.paidSeats]);
+});
 it('tient le plafond de licences dans la base elle-même', async () => {
   await boss.patch('/abonnement/plafond', { seatLimit: 22 }); const roleIds = [(await boss.get<any[]>('/admin/roles')).find((r) => r.key === 'contributeur').id]; expect((await refusal(boss.post('/admin/utilisateurs', { email: 'trop@ferrand.exemple', firstName: 'De', lastName: 'Trop', roleIds })))).toMatchObject({ status: 402, code: 'quota' });
   await boss.post('/admin/utilisateurs', { email: 'sans@ferrand.exemple', firstName: 'Sans', lastName: 'Licence', roleIds, licensed: false }); expect((await refusal(boss.patch('/abonnement/plafond', { seatLimit: 3 }))).message).toContain('22'); await boss.patch('/abonnement/plafond', { seatLimit: null });

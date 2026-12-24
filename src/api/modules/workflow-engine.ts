@@ -2,7 +2,7 @@
 import { STAGES, type Stage } from '@shared/domain.ts';
 import { addBusinessDays, businessDaysBetween, dayOf, today, type Day } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { flowOf, gateId, gateSpec, linksFrom, nextLink, pathFrom, satisfied, standardGraph, stepOf, type Applies, type Assignee, type Facts, type FactKey, type StepAction, type WorkflowGraph, type WorkflowStep } from '@shared/workflow.ts';
+import { flowOf, gateId, gateSpec, linksFrom, nextLink, pathFrom, satisfied, standardGraph, stepOf, targets, type Applies, type Assignee, type Facts, type FactKey, type StepAction, type WorkflowGraph, type WorkflowStep } from '@shared/workflow.ts';
 import type { AffairRow } from '../kernel/access.ts';
 import type { Host } from '../kernel/core.ts';
 import { newId } from '../kernel/crypto.ts';
@@ -45,8 +45,7 @@ export async function ensureWorkflow(db: Db): Promise<string> {
 export async function pickWorkflow(db: Db, a: { serviceType: string; consultationType: string; divisionId: string | null; estimatedBudget?: number | null }, chosen?: string | null): Promise<{ versionId: string; graph: WorkflowGraph }> {
   const rows = await db.q<{ id: string; workflowId: string; applies: Applies; isDefault: boolean }>(`select v.id, w.id as workflow_id, w.applies, w.is_default from workflows w join workflow_versions v on v.workflow_id = w.id and v.status = 'publiee' where w.archived_at is null and w.affair_id is null order by w.is_default, w.position, w.name`);
   if (chosen) { const w = rows.find((r) => r.workflowId === chosen); if (!w) throw conflict('Ce workflow n’est pas publié.'); return { versionId: w.id, graph: await graphOf(db, w.id) }; }
-  const fits = (x: Applies) => { const set = [x.serviceTypes?.length && x.serviceTypes.includes(a.serviceType), x.consultationTypes?.length && x.consultationTypes.includes(a.consultationType), x.divisionIds?.length && !!a.divisionId && x.divisionIds.includes(a.divisionId), x.minAmount && (a.estimatedBudget ?? 0) >= x.minAmount], asked = [!!x.serviceTypes?.length, !!x.consultationTypes?.length, !!x.divisionIds?.length, !!x.minAmount]; return asked.some(Boolean) && asked.every((y, i) => !y || set[i]); };
-  const w = rows.find((r) => !r.isDefault && fits(r.applies)) ?? rows.find((r) => r.isDefault), versionId = w?.id ?? (await ensureWorkflow(db));
+  const w = rows.find((r) => !r.isDefault && targets(r.applies, a)) ?? rows.find((r) => r.isDefault), versionId = w?.id ?? (await ensureWorkflow(db));
   return { versionId, graph: await graphOf(db, versionId) };
 }
 

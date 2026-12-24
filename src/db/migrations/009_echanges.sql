@@ -22,3 +22,6 @@ create table imports (
 select app_cloisonner('imports');
 select app_relier('imports');
 create index imports_recent on imports(tenant_id, created_at);
+
+-- Rappels par courriel : une notification déjà envoyée ne repart pas.
+alter table notifications add column mailed_at timestamptz;

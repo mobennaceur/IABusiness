@@ -129,6 +129,12 @@ export interface WorkflowLink { id: string; from: string; to: string; when: Cond
 export interface WorkflowGraph { start: string; steps: WorkflowStep[]; links: WorkflowLink[] }
 export interface Applies { serviceTypes?: string[]; consultationTypes?: string[]; divisionIds?: string[]; minAmount?: number | null }
 
+/** Le workflow vise-t-il cette affaire ? Tous ses critères doivent être réunis ; sans critère, il se choisit à la main. */
+export function targets(x: Applies, a: { serviceType: string; consultationType: string; divisionId?: string | null; estimatedBudget?: number | null }): boolean {
+  const checks = [x.serviceTypes?.length ? x.serviceTypes.includes(a.serviceType) : null, x.consultationTypes?.length ? x.consultationTypes.includes(a.consultationType) : null, x.divisionIds?.length ? !!a.divisionId && x.divisionIds.includes(a.divisionId) : null, x.minAmount ? (a.estimatedBudget ?? 0) >= x.minAmount : null].filter((c) => c !== null);
+  return checks.length > 0 && checks.every(Boolean);
+}
+
 export const stepOf = (g: WorkflowGraph, key: string | null | undefined): WorkflowStep | undefined => g.steps.find((s) => s.key === key);
 /** Passages qui partent d'une étape : les conditionnels d'abord, dans leur ordre, puis celui qui s'applique par défaut. */
 export const linksFrom = (g: WorkflowGraph, key: string): WorkflowLink[] => { const l = g.links.filter((x) => x.from === key); return [...l.filter((x) => x.when?.tests.length), ...l.filter((x) => !x.when?.tests.length)]; };
