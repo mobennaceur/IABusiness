@@ -60,7 +60,7 @@ Puis *Synthèse > Prendre la décision*. Une décision défavorable garde la tra
 
 ### 3. Relire l'analyse
 
-*Analyse > Analyser le dossier*. Les constats se classent en cadre du dossier, exigences, forme de la réponse et points de vigilance.
+*Analyse > Analyser le dossier*. Les constats se classent en cadre du dossier, exigences, forme de la réponse et points de vigilance. Sans modèle de langage, comptez qu'une information sur quatre peut manquer ou être mal classée : la date de remise, les conditions éliminatoires et les critères se vérifient toujours sur le dossier.
 
 - Ouvrir un constat affiche l'extrait. *Lire dans le document* le montre à sa page.
 - Les catégories se replient. L'en-tête dit si les constats sont obligatoires ; une étiquette ne signale que les exceptions : souhaité, hypothèse, à confirmer, poids d'un critère.

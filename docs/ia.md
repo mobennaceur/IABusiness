@@ -70,7 +70,9 @@ Sans modèle, un moteur de règles lit le dossier. Il ne comprend pas le texte ;
 
 Ce que le moteur déduit d'un simple présent ou d'une puce sans verbe porte une confiance *moyenne* : la revue commence par là. Une ligne de tableau dont rien n'a été tiré est listée à relire, jamais passée sous silence.
 
-Limites connues : un document scanné sans texte n'est pas lu ; un schéma ou une photo non plus ; les dossiers en anglais le sont mal ; une exigence tournée en question ou en exemple peut échapper. La mesure sur des dossiers jamais vus est dans [Tests](tests.md#lecture-de-dossiers-jamais-vus).
+Limites connues : un document scanné sans texte n'est pas lu ; un schéma ou une photo non plus ; les dossiers en anglais le sont mal ; une exigence tournée en question ou en exemple peut échapper. 
+
+**Sur un dossier qu'il découvre, ce moteur relève environ trois éléments sur quatre.** Ce chiffre vient de trois mesures faites par des relecteurs indépendants sur dix dossiers inédits ; aucun extrait n'y était inventé. La lecture fait gagner le premier dépouillement et ne dispense pas de relire le dossier. Détail et limites dans [Tests](tests.md#lecture-de-dossiers-jamais-vus).
 
 ## Recherche par le sens
 

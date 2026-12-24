@@ -55,7 +55,7 @@ Trois états. **En service** : utilisable tel quel. **À brancher** : le code es
 | 1. Application métier | En service | `api/forfait`, `api/regie`, `api/mco`, `e2e/parcours` | |
 | 2. Espace de démonstration | En service | Six parcours guidés, vingt-six comptes, données isolées dans le navigateur | Aucun modèle externe n'y est branché : les agents y travaillent avec le moteur de règles |
 | 3. SharePoint, OneDrive, Outlook, Teams, CRM, Jira, webhooks | À brancher | `api/connecteurs`, `api/connexion-unique` | Vos identifiants, selon la procédure affichée par chaque connecteur |
-| 4. Plan de travail automatique | En service | `api/forfait`, `api/agents` | |
+| 4. Lecture du dossier et plan de travail automatique | En service | `api/forfait`, `api/agents` | Sur un dossier inconnu, les règles relèvent environ trois éléments sur quatre : une relecture reste nécessaire |
 | 5. Agents, recherche par le sens | En service avec le moteur de règles, à brancher pour un modèle de langage | `api/agents`, `api/assistant`, `api/claude`, `unit/semantic` | Une clé de fournisseur, ou un modèle interne |
 | 6. Tableaux de bord | En service | `api/tableaux`, `api/pilotage` | |
 | 7. Imports et exports | En service | `api/echanges`, `unit/archives` | Lecture d'un PDF numérisé sans texte |

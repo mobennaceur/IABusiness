@@ -10,5 +10,6 @@ docker compose exec -T adjugo tar -C /donnees -cf - fichiers > "$to/fichiers.tar
 # Une sauvegarde qui ne se relit pas n'en est pas une.
 docker compose exec -T base pg_restore --list < "$to/base.dump" > /dev/null
 tar -tf "$to/fichiers.tar" > /dev/null
-find "${1:-sauvegardes}" -mindepth 1 -maxdepth 1 -type d -mtime "+$keep" -exec rm -rf {} +
+# Seuls les dossiers datés par ce script sont concernés : le reste du dossier ne lui appartient pas.
+find "${1:-sauvegardes}" -mindepth 1 -maxdepth 1 -type d -name '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9]' -mtime "+$keep" -exec rm -rf {} +
 echo "Sauvegarde écrite dans $to ($(du -sh "$to" | cut -f1)). Copiez-la hors de cette machine, avec la clé ADJUGO_SECRET_KEY rangée à part."

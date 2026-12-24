@@ -97,7 +97,7 @@ Version 2.0.0. Ce qui n'a pas pu être éprouvé, ou qui manque :
 
 - **Aucun compte réel n'était disponible** chez Anthropic, Microsoft, Salesforce, HubSpot, Atlassian, Slack ou Stripe. Chaque branchement est écrit et testé sur un double du protocole de l'éditeur. Le premier raccordement d'un client doit être suivi de près.
 - **L'espace de démonstration tourne dans le navigateur** : il n'appelle aucun service tiers et ne protège pas de secret. Le travail en équipe demande le serveur.
-- Un PDF numérisé sans texte n'est pas lu. L'analyse par règles ne lit que le français.
+- **La lecture par règles n'est pas complète** : sur un dossier inconnu, elle relève environ trois éléments sur quatre ([mesures indépendantes](docs/tests.md#lecture-de-dossiers-jamais-vus)). Un PDF numérisé sans texte n'est pas lu, et seul le français l'est.
 - Aucun essai de charge, aucun test d'intrusion par un tiers.
 - Le nom Adjugo n'a pas fait l'objet d'une recherche d'antériorité.
 

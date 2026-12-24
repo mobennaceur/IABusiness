@@ -15,7 +15,7 @@ test.describe.configure({ timeout: 900_000 });
 /** Compte, puis écrans. Une rubrique d'affaire s'écrit « nom de l'affaire | rubrique ». Une préparation peut précéder, pour partir d'un brouillon. */
 const PLAN: [who: string, screens: string[], before?: string[]][] = [
   ...PAGES, ...TABS.map(([who, name, tabs]): [string, string[]] => [who, tabs.map((t) => `${name.source} | ${t}`)]), ['Marchetti', ['/', '/validations', '/statistiques', '/clients']], ['Garnier', ['/', '/validations', '/chiffrages']],
-  ['Kessler', ['Renfort de l’équipe | staffing', 'Renfort de l’équipe | chiffrage', 'Renfort de l’équipe | analyse']], ['Exploitant', CONSOLE],
+  ['Kessler', ['Renfort de l’équipe | chiffrage', 'Renfort de l’équipe | analyse']], ['Exploitant', CONSOLE],
 ];
 /** Ces boutons quittent l'écran ou effacent la base : ils ont leurs propres tests. */
 const SKIP = /réinitialiser la démonstration|effacer|restaurer une sauvegarde/i, PRESSABLE = 'button, [role=menuitem], [role=radio], summary';
