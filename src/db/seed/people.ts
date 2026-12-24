@@ -6,7 +6,7 @@ import { addDays, type Day } from '@shared/dates.ts';
 export const USERS: [string, string, string, string, RoleKey, string | null, string | null][] = [
   ['vasseur', 'Hélène', 'Vasseur', 'Directrice commerciale', 'direction_commerciale', null, null],
   ['garnier', 'Philippe', 'Garnier', 'Directeur financier', 'autorite_financiere', null, null],
-  ['noel', 'Isabelle', 'Noël', 'Administratrice de la plateforme', 'administrateur', null, null],
+  ['noel', 'Isabelle', 'Noël', 'Administratrice des applications', 'administrateur', null, null],
   ['delattre', 'Marc', 'Delattre', 'Directeur, infrastructure et cloud', 'directeur_division', 'infra', null],
   ['marchetti', 'Sofia', 'Marchetti', 'Directrice, applications et données', 'directeur_division', 'appli', null],
   ['aumont', 'Thierry', 'Aumont', 'Directeur, conseil', 'directeur_division', 'conseil', null],

@@ -1,42 +1,79 @@
-# Guide administrateur
+# Guide de l'administrateur
 
-L'administrateur règle la plateforme. Il n'accède pas au contenu des affaires. Chaque changement est inscrit au journal, avec son auteur, l'ancienne et la nouvelle valeur. Un mot de passe ou un jeton n'y figure jamais.
+L'administrateur règle l'espace de son entreprise : comptes, droits, workflows, référentiels, connecteurs, IA, données, abonnement. Il n'accède pas au contenu des affaires. Chaque changement est inscrit au journal, avec son auteur, l'ancienne et la nouvelle valeur.
+
+La gestion de la plateforme elle-même, commune à toutes les entreprises, relève de l'exploitant : [guide-exploitant.md](guide-exploitant.md).
 
 ## Mise en service
 
 L'ordre compte : chaque étape s'appuie sur la précédente.
 
-1. **Cabinet** (*Seuils et facteurs*) : nom affiché dans l'application et sur les présentations.
-2. **Divisions et activités** : renommer, ajouter, désactiver. Une activité correspond à une expertise à qui l'on confie des tâches.
-3. **Utilisateurs** : *Créer un compte*, avec division, activité et rôle. Le mot de passe provisoire s'affiche une seule fois ; le transmettre par un canal sûr. La personne en choisit un autre à sa première connexion.
-4. **Directeurs et responsables** : retourner dans *Divisions et activités* pour désigner le directeur de chaque division et le responsable de chaque activité. Sans eux, les circuits de validation n'ont personne à qui s'adresser.
-5. **Grilles tarifaires** : TJM et coût journalier par profil et par séniorité, avec leur origine et leur période de validité. Une grille peut être réservée à un client ou à une division ; la plus précise l'emporte.
-6. **Abaques et services** : les valeurs livrées sont des repères génériques, marqués comme tels. Les remplacer par celles du cabinet avant le premier chiffrage réel.
-7. **Modèles PowerPoint** : importer le modèle de l'entreprise.
-8. **Circuits de validation** : relire les circuits livrés et leurs montants.
-9. **Vivier** (*Staffing* > *Vivier*, par un responsable d'activité) : importer un fichier Excel ou CSV, ou connecter la plateforme de compétences.
-10. **Intelligence artificielle** : décider si Claude est autorisé, avec quel budget.
+1. **Nom de l'entreprise** : *Administration > Seuils et facteurs*.
+2. **Divisions et activités** : renommer, ajouter, désactiver. Une activité correspond à une expertise à qui l'on confie des tâches et qui tient ses offres.
+3. **Rôles** : sept rôles sont livrés. Les relire avant d'ouvrir des comptes.
+4. **Utilisateurs** : un par un, par import, ou depuis l'annuaire Microsoft 365. Chacun reçoit un lien pour choisir son mot de passe.
+5. **Directeurs et responsables** : les désigner dans *Divisions et activités*. Sans eux, les circuits de validation n'ont personne à qui s'adresser.
+6. **Référentiels** : grilles tarifaires avec leur origine et leur période, abaques, catalogue de services. Les abaques livrés sont des repères génériques, à remplacer avant le premier chiffrage réel.
+7. **Modèles PowerPoint** : importer celui de l'entreprise.
+8. **Workflow** : relire le parcours livré, l'adapter.
+9. **Circuits de validation** : relire les montants, qui sont des exemples.
+10. **Offres** : demander à chaque responsable d'activité de publier les siennes, avec leur PDF.
+11. **Compétences** : importer le référentiel et les niveaux.
+12. **Historique** : importer les consultations passées, gagnées et perdues. Sans lui, les chances de succès restent proches d'une moyenne.
+13. **Connecteurs**, puis **intelligence artificielle**.
 
-## Comptes et rôles
+Les étapes 4, 6, 10, 11 et 12 se font par fichier Excel ou CSV dans *Import et export* : le modèle donne les colonnes, l'écran montre les erreurs et les doublons avant toute écriture.
 
-Sept rôles sont livrés. *Créer un rôle* en compose un nouveau à partir des permissions ; l'effet est immédiat pour les personnes connectées. *Rétablir les droits livrés* annule les modifications d'un rôle d'origine.
+## Comptes, licences et rôles
 
+- Une **licence** ouvre l'accès au travail et compte dans la facture. L'écran donne le coût avant de l'attribuer. Retirer une licence ferme l'accès et garde le travail en place.
 - Une permission sur les affaires ne vaut que pour une personne liée à l'affaire. Voir [permissions.md](permissions.md).
-- Personne ne change ses propres rôles ni n'élargit un rôle qu'il porte : un autre administrateur doit le faire. Prévoir au moins deux administrateurs.
-- Qui gère les comptes sans gérer les rôles ne peut pas attribuer un rôle qui dépasse ses propres droits.
-- Le dernier compte capable d'administrer ne peut être ni désactivé ni privé de ce droit.
-- *Désactiver* ferme aussitôt les sessions de la personne. Ses travaux restent à son nom ; réaffecter ses tâches ouvertes. Ses validations en attente passent à qui occupe la fonction, ou remontent.
-- Un compte verrouillé après cinq échecs se rouvre seul au bout de quinze minutes, ou par une réinitialisation du mot de passe.
+- *Créer un rôle* compose un rôle à partir des permissions ; l'effet est immédiat. *Rétablir les droits livrés* annule les modifications d'un rôle d'origine.
+- Personne ne change ses propres rôles ni n'élargit un rôle qu'il porte. Prévoir au moins deux administrateurs.
+- *Désactiver* ferme aussitôt les sessions et libère la licence. Les travaux restent au nom de la personne ; réaffecter ses tâches ouvertes. Ses validations en attente passent à qui occupe la fonction.
+
+## Authentification
+
+*Administration > Authentification* réunit deux règles.
+
+**Double authentification.** Au choix de chacun, ou imposée à toute l'entreprise. Imposée, elle s'active avant tout autre écran, y compris pour les personnes déjà connectées. Un téléphone perdu : code de secours, ou *Mot de passe provisoire* dans la fiche du compte, qui retire aussi le second facteur.
+
+### Connexion unique
+
+Microsoft Entra, Google Workspace, Okta, ou tout service conforme à OpenID Connect.
+
+1. Déclarer chez le fournisseur une application web avec secret, et autoriser l'adresse de retour affichée à l'écran.
+2. Reporter l'émetteur, l'identifiant et le secret, puis les domaines de courriel acceptés.
+3. Activer : l'application vérifie que le fournisseur répond.
+4. Essayer dans une fenêtre privée avec l'adresse de connexion de l'entreprise.
+5. Quand cela fonctionne, fermer la connexion par mot de passe si vous le souhaitez. Les administrateurs gardent la leur, pour entrer si l'annuaire ne répond plus.
+
+Un compte peut s'ouvrir à la première connexion, avec un rôle par défaut. Cette option crée des licences : la laisser coupée si leur nombre doit rester maîtrisé, ou fixer un plafond dans *Abonnement*.
+
+## Workflows
+
+*Workflows* ouvre la bibliothèque. Un workflow s'édite dans une version de travail, à la souris : ajouter une étape, la relier, l'ouvrir pour la régler.
+
+| Réglage d'une étape | Ce qu'il fait |
+|---|---|
+| Conditions de sortie | Trente contrôles tirés des données de l'affaire, avec seuil pour certains, et des points à cocher rédigés par vous. Une condition *exigée* n'admet pas de dérogation |
+| Responsable | Une fonction, un rôle ou une personne |
+| Validations | Une ou plusieurs personnes dont l'accord ouvre la suite |
+| Délai | Jours ouvrés depuis l'entrée, ou à rebours de la date de remise |
+| Passage automatique | L'étape se franchit seule quand tout est rempli |
+| Actions | À l'entrée, à la sortie ou en cas de retard : créer une tâche, faire intervenir un agent, prévenir, appeler un système externe |
+
+Un **passage** relie deux étapes. Sa condition porte sur le type d'offre, la consultation, le montant, le risque, la couverture, les chances de succès, la division ou l'activité. Chaque étape garde un passage par défaut.
+
+*Simuler* déroule le parcours d'une affaire fictive ou réelle. L'éditeur signale ce qui bloque la publication : étape isolée, boucle, clôture sans retour d'expérience. *Publier* fige la version. **Les affaires en cours gardent la leur** ; les suivantes prennent la nouvelle. Un workflow peut viser certaines consultations, et une affaire peut avoir le sien.
 
 ## Circuits de validation
 
 Un circuit réunit des conditions (type d'offre, montant, marge, risque, complexité) et des étapes. Pour chaque demande, le **premier** circuit actif dont les conditions sont remplies s'applique : placer les cas particuliers en tête et garder en dernier un circuit sans condition.
 
-Les étapes désignent une fonction : responsables des activités chiffrées, directeur de la division, direction commerciale, autorité financière, commercial. Seule une personne active qui a le droit d'approuver peut être désignée ; à défaut, l'étape remonte à la fonction supérieure.
+Les étapes désignent une fonction. Seule une personne active qui a le droit d'approuver peut être désignée ; à défaut, l'étape remonte à la fonction supérieure. *Tester* indique quel circuit s'appliquerait à un montant, une marge et un risque donnés.
 
-**Absence d'un valideur.** Nommer le suppléant à la place du directeur ou du responsable dans *Divisions et activités*, ou lui ajouter le rôle concerné. Les étapes en attente lui reviennent et il en est averti. Au retour du titulaire, faire l'inverse. Le journal garde les deux changements.
-
-*Tester* indique quel circuit s'appliquerait à un montant, une marge et un risque donnés, et à qui il s'adresserait.
+**Absence d'un valideur.** Nommer le suppléant à la place du titulaire dans *Divisions et activités*. Les étapes en attente lui reviennent et il en est averti. Au retour, faire l'inverse. Le journal garde les deux changements.
 
 ## Seuils
 
@@ -48,67 +85,36 @@ Les étapes désignent une fonction : responsables des activités chiffrées, di
 | Marge souhaitée avant la remise | Le planning est signalé en dessous | 2 jours ouvrés |
 | Relance d'un valideur | Délai sans décision avant alerte | 2 jours ouvrés |
 | Jours facturés par mois | Base de calcul des missions en régie | 18 |
-
-L'effet de chaque niveau de complexité et son plafond cumulé (40 %) se règlent au même endroit. Un changement s'applique aux nouveaux calculs ; les versions déjà soumises ne bougent pas.
-
-## Modèles PowerPoint
-
-*Importer un modèle* accepte un fichier `.pptx`. L'application en lit les dispositions, les couleurs et les polices, puis associe quatre dispositions : couverture, intercalaire, contenu, clôture. *Régler les dispositions* corrige ce choix, avec un aperçu.
-
-Un avertissement signale un modèle dont la disposition de contenu n'a pas de zone de titre. Les couleurs du texte sont choisies dans le thème du modèle pour rester lisibles sur le fond ; vérifier l'aperçu avant le premier usage. L'application reprend les dispositions du modèle, sans ses diapositives d'exemple.
-
-Un modèle peut être réservé à un client ou à un type d'offre.
+| Publication d'une offre par son auteur | Fermée : une seconde personne valide | Fermée |
+| Taux de réussite de départ | Point de départ de la prévision, avant votre historique | 30 % |
 
 ## Intelligence artificielle
 
-La clé est une variable du serveur (`ANTHROPIC_API_KEY`), jamais une valeur saisie dans l'interface. *Faire un appel d'essai* vérifie la clé et le modèle. Le budget mensuel, en dollars, coupe les appels une fois atteint ; le moteur de règles prend alors le relais.
+*Administration > Intelligence artificielle* : ajouter un fournisseur, l'*essayer* par un appel réel, attribuer un modèle à chaque usage, fixer un budget mensuel. Sans modèle, le moteur de règles assure la plupart des fonctions ; [ia.md](ia.md) dit lesquelles et quelles données partent.
 
-*Usage du mois* donne les appels, les jetons et le coût par fonction. *Derniers appels* aide à comprendre un échec. Voir [ia.md](ia.md), notamment les données transmises.
+Les agents se désactivent un par un et reçoivent une consigne propre à l'entreprise, par exemple un vocabulaire à employer. La carte *Recherche par le sens* choisit le modèle de vecteurs et reconstruit l'index.
 
-## Intégrations et clés d'API
+## Connecteurs et clés d'API
 
-La plateforme de dossiers de compétences se configure ici : adresse en `https`, nom de l'en-tête, jeton. *Enregistrer et tester* lance un appel réel. Le jeton n'est plus jamais affiché. Les autres intégrations sont listées pour mémoire et restent « non configurées ».
+[connecteurs.md](connecteurs.md) donne la procédure de chaque service. *Clés d'API* ouvre l'API à un autre outil : la clé agit avec les droits du compte choisi, d'où l'intérêt d'un compte dédié, avec un rôle limité.
 
-*Créer une clé* ouvre l'API à un autre outil. La clé agit avec les droits du compte choisi : créer un compte dédié, avec un rôle limité. La description de l'API est servie sur `/api/openapi.json` et reprise dans [api/routes.md](api/routes.md).
+## Données et RGPD
 
-## Journal
+- **Sauvegarde** : un fichier complet de votre espace, sans aucun secret. La restauration remplace tout et demande de recopier le nom de l'entreprise.
+- **Durées de conservation**, et liste de ce qui les dépasse : une personne décide de chaque suppression d'affaire ou de profil.
+- **Demande d'une personne** : export de ses données, anonymisation d'un ancien compte, effacement d'un profil du vivier.
+- **Destinataires** : services auxquels des données partent réellement aujourd'hui.
+- **Registre des traitements**, à compléter et à faire valider par votre délégué à la protection des données.
 
-Le journal enregistre les connexions, les consultations sensibles, les modifications et les décisions. Il se filtre et s'exporte en CSV. *Vérifier l'intégrité* relit toute la chaîne : une ligne modifiée ou retirée est signalée par son numéro.
+Le cadre complet est dans [securite.md](securite.md#données-personnelles).
 
-La numérotation est continue. La fin de la chaîne ne se protège pas d'elle-même : pour pouvoir prouver qu'aucune des dernières lignes n'a été retirée, conserver régulièrement hors de l'application le dernier numéro et son empreinte.
+## Abonnement
 
-## Travaux en arrière-plan
+*Abonnement* montre les licences, le coût du mois prochain, les mouvements, les factures et leur règlement. On y complète les coordonnées de facturation, on y fixe un plafond de licences, on y demande la résiliation. Les règles de calcul sont dans [facturation.md](facturation.md).
 
-*Travaux* liste les lectures de documents, analyses, chiffrages et alertes. Un travail en échec indique sa cause ; *Relancer* le remet en file.
+## Journal et travaux
 
-## Sauvegarde et restauration du serveur
-
-Une sauvegarde complète réunit la base et, si `ADJUGO_FILES` est renseignée, le dossier des fichiers. Les prendre au même moment : la base cite les fichiers par leur nom.
-
-```bash
-pg_dump --format=custom --no-owner --file=adjugo.dump "$DATABASE_URL"
-cp -a "$ADJUGO_FILES/." sauvegarde/fichiers/
-```
-
-La restauration se fait dans une base neuve, jamais par-dessus la base en service :
-
-```bash
-createdb adjugo_reprise
-pg_restore --no-owner --exit-on-error --dbname=postgres://…/adjugo_reprise adjugo.dump
-DATABASE_URL=postgres://…/adjugo_reprise ADJUGO_FILES=sauvegarde/fichiers PORT=8081 npm start
-```
-
-**Essai de restauration.** Le faire une fois par trimestre, et avant chaque mise à jour importante :
-
-1. Restaurer la dernière sauvegarde dans une base à part, comme ci-dessus.
-2. Ouvrir `/sante` : la réponse doit être `ok`.
-3. Dans *Journal*, *Vérifier l'intégrité* : la chaîne doit être intacte.
-4. Télécharger un document d'une affaire récente, pour contrôler que les fichiers suivent la base.
-5. Supprimer la base d'essai.
-
-La reprise part de la dernière sauvegarde. Sa fréquence fixe donc la quantité de travail qu'un incident peut faire perdre : une fois par jour au minimum, plus souvent à l'approche d'une remise importante.
-
-La version autonome se sauvegarde dans l'application, *Données* > *Télécharger une sauvegarde*. Un fichier produit par une version antérieure reste lisible.
+*Journal* se filtre et s'exporte. *Vérifier l'intégrité* relit toute la chaîne : une ligne modifiée ou retirée est signalée par son numéro. *Travaux* liste les lectures, analyses et synchronisations ; un travail en échec indique sa cause et se relance.
 
 ## Situations courantes
 
@@ -116,7 +122,8 @@ La version autonome se sauvegarde dans l'application, *Données* > *Télécharge
 |---|---|---|
 | Une ligne de chiffrage affiche « TJM absent » | Profil ou séniorité hors de la grille | Compléter la grille |
 | « Aucun circuit ne s'applique » | Aucun circuit actif sans condition | Activer ou créer un circuit par défaut |
-| Une étape indique « exercée par la direction commerciale » ou « par le directeur de division » | Personne n'occupe la fonction prévue, ou seul le demandeur l'occupe | Désigner un responsable ou un directeur : l'étape en attente lui revient |
-| Une étape indique « même personne pour plusieurs étapes » | Le cabinet n'a qu'une personne habilitée pour deux fonctions | Attribuer le droit à une seconde personne |
-| L'analyse reste en attente | File arrêtée ou travail en échec | *Travaux*, puis journal du serveur |
+| Une étape de validation indique « exercée par la direction commerciale » | Personne n'occupe la fonction prévue, ou seul le demandeur l'occupe | Désigner un responsable : l'étape lui revient |
+| L'analyse reste en attente | Travail en échec | *Travaux* |
 | « Budget mensuel d'IA atteint » | Plafond consommé | Relever le budget, ou continuer avec les règles |
+| Une connexion est « En erreur » | Secret expiré ou droit retiré chez l'éditeur | *Connecteurs*, la fiche, *Essayer* : le droit manquant est nommé |
+| « Plafond de licences atteint » | Plafond fixé dans *Abonnement* ou par l'exploitant | Retirer une licence ou relever le plafond |

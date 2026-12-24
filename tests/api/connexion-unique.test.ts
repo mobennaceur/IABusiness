@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomBytes, sign as rsa, type KeyObject } from 'n
 import type { Client } from '../../src/api/client.ts';
 import { openVault } from '../../src/api/kernel/vault.ts';
 import { hashPassword } from '../../src/api/kernel/crypto.ts';
+import { accountLink } from '../../src/api/modules/session.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 import { fakeNet } from '../doubles.ts';
 
@@ -47,4 +48,12 @@ it('refuse un domaine étranger, une adresse non vérifiée et un compte absent,
 it('ferme le mot de passe quand l’entreprise le demande, sauf aux administrateurs de la sécurité', async () => {
   const pass = async (last: string) => { const u = b.people.find((p) => p.lastName === last); await b.db.update('users', u.id, { passwordHash: await hashPassword('Mot-de-passe-1234'), mustChangePassword: false }); return b.api.request('http://adjugo.local/api/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: u.email, password: 'Mot-de-passe-1234' }) }); };
   expect((await pass('Bertin')).status).toBe(200); await admin.put('/admin/connexion-unique', { ...settings, secret: undefined, required: true }); const r = await pass('Bertin'); expect(r.status).toBe(403); expect(await r.json()).toMatchObject({ code: 'connexion_unique', details: { tenant: 'orvelane' } }); expect((await pass('Noël')).status).toBe(200);
+});
+it('applique la même règle aux liens reçus, aux comptes créés et aux réinitialisations', async () => {
+  const diallo = b.people.find((p) => p.lastName === 'Diallo'), link = (await accountLink(b.core, b.db, diallo.id, 'reinitialisation', null)).split('/').at(-1)!, roles = await b.db.q<any>(`select id, key from roles`), role = roles.find((r) => r.key === 'contributeur').id;
+  await admin.put('/admin/connexion-unique', { ...settings, secret: undefined, required: true });
+  const read = await b.api.request(`http://adjugo.local/api/session/liens/${link}`); expect(read.status).toBe(403); expect(await read.json()).toMatchObject({ code: 'connexion_unique', details: { tenant: 'orvelane' } });
+  expect((await b.api.request(`http://adjugo.local/api/session/liens/${link}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'Un-autre-secret-4821' }) })).status).toBe(403);
+  const made = await admin.post<any>('/admin/utilisateurs', { email: 'lea.morin@orvelane.exemple', firstName: 'Léa', lastName: 'Morin', jobTitle: null, divisionId: null, activityId: null, roleIds: [role], invite: false }); expect(made).toMatchObject({ directory: true, link: 'https://adjugo.exemple/#/connexion/orvelane' }); expect(made.password).toBeUndefined();
+  expect((await refusal(admin.post(`/admin/utilisateurs/${diallo.id}/mot-de-passe`))).message).toContain('annuaire');
 });

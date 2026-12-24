@@ -18,10 +18,10 @@ const readable = (core: Core) => core.mode === 'serveur' && core.vault.ready;
 const refused = (m: string) => new AppError(401, 'connexion_unique', m);
 
 /** Un mot de passe ouvre-t-il encore ce compte ? Un administrateur de la sécurité garde toujours cette issue. */
-export async function passwordAllowed(host: Host, userId: string): Promise<boolean> {
+export async function passwordAllowed(host: Host, userId: string, db: Db = host.db): Promise<boolean> {
   if (!host.tenant.features.has('sso')) return true;
-  const c = await ssoOf(host.db);
-  return !c.active || !c.required || !!(await host.db.one(`select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = $1 and 'admin.securite' = any(r.permissions)`, [userId]));
+  const c = await ssoOf(db);
+  return !c.active || !c.required || !!(await db.one(`select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = $1 and 'admin.securite' = any(r.permissions)`, [userId]));
 }
 /** Compte de la personne identifiée : retrouvé par son identifiant chez le fournisseur, sinon par son adresse, sinon ouvert si le réglage le permet. */
 async function accountFor(t: Db, c: SsoConfig, k: Claims): Promise<any> {

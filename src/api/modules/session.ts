@@ -47,9 +47,10 @@ async function demoAccounts(core: Core): Promise<unknown[]> {
 
 interface Found { host: Host; user: any }
 /** Une adresse peut exister dans plusieurs entreprises : chaque compte garde son mot de passe, vérifié dans son entreprise. */
+const ACCOUNT = 'id, email, first_name, last_name, password_hash, active, licensed, failed_logins, locked_until > now() as locked, totp_secret, totp_confirmed_at, totp_step, recovery_codes';
 async function accountsOf(core: Core, email: string, tenant?: string): Promise<Found[]> {
   const rows = await core.platform.q<{ id: string; tenantId: string }>(`select u.id, u.tenant_id from users u join tenants t on t.id = u.tenant_id where lower(u.email) = lower($1) and ($2::text is null or t.id = $2 or t.slug = $2) order by u.created_at limit 10`, [email, tenant ?? null]), out: Found[] = [];
-  for (const r of rows) { const host = await core.at(r.tenantId), user = await host.db.one<any>(`select id, email, first_name, last_name, password_hash, active, licensed, failed_logins, locked_until > now() as locked, totp_secret, totp_confirmed_at, totp_step, recovery_codes from users where id = $1`, [r.id]); if (user) out.push({ host, user }); }
+  for (const r of rows) { const host = await core.at(r.tenantId), user = await host.db.one<any>(`select ${ACCOUNT} from users where id = $1`, [r.id]); if (user) out.push({ host, user }); }
   return out;
 }
 async function miss({ host, user }: Found): Promise<void> {
@@ -75,16 +76,22 @@ export async function accountLink(core: Core, db: Db, userId: string, kind: Link
   await db.insert('account_tokens', { id: await sha256(token), userId, kind, createdBy: by, expiresAt: new Date(Date.now() + LIFE[kind] * 3_600_000).toISOString() });
   return `${core.origin}/#/${kind === 'invitation' ? 'invitation' : 'mot-de-passe'}/${token}`;
 }
-/** Invite une personne à choisir son mot de passe. Sans serveur d'envoi, le lien est rendu à qui invite, pour qu'il le transmette. */
-export async function inviteLink(core: Host, db: Db, u: { id: string; email: string; firstName: string; lastName: string }, by: { id: string; firstName: string; lastName: string } | null, kind: LinkKind = 'invitation'): Promise<{ link: string; sent: boolean }> {
-  const link = await accountLink(core, db, u.id, kind, by?.id ?? null), { sent } = await postMail(core, db, { to: u.email, userId: u.id, kind, subject: `${core.tenant.name} vous ouvre un accès à ${BRAND.name}`, body: `Bonjour ${u.firstName},\n\n${by ? `${by.firstName} ${by.lastName} vous invite` : 'Vous êtes invité'} à rejoindre l’espace ${core.tenant.name} sur ${BRAND.name}.\n\nChoisissez votre mot de passe avec le lien ci-dessous. Il sert une fois et expire dans sept jours.`, link });
-  return { link, sent };
+/** Page de connexion d'une entreprise, pour qui doit passer par son annuaire. */
+const directoryLink = (h: Host) => `${h.origin}/#/connexion/${h.tenant.slug}`;
+const viaDirectory = (h: Host) => new AppError(403, 'connexion_unique', 'Votre entreprise demande de passer par son annuaire.', { tenant: h.tenant.slug });
+/** Invite une personne à choisir son mot de passe, ou à passer par l'annuaire si l'entreprise l'exige. Sans serveur d'envoi, le lien est rendu à qui invite, pour qu'il le transmette. */
+export async function inviteLink(core: Host, db: Db, u: { id: string; email: string; firstName: string; lastName: string }, by: { id: string; firstName: string; lastName: string } | null, kind: LinkKind = 'invitation'): Promise<{ link: string; sent: boolean; directory: boolean }> {
+  const directory = !(await sso.passwordAllowed(core, u.id, db)), link = directory ? directoryLink(core) : await accountLink(core, db, u.id, kind, by?.id ?? null), { sent } = await postMail(core, db, { to: u.email, userId: u.id, kind, subject: `${core.tenant.name} vous ouvre un accès à ${BRAND.name}`, body: `Bonjour ${u.firstName},\n\n${by ? `${by.firstName} ${by.lastName} vous invite` : 'Vous êtes invité'} à rejoindre l’espace ${core.tenant.name} sur ${BRAND.name}.\n\n${directory ? 'Connectez-vous avec votre compte d’entreprise, depuis la page ci-dessous.' : 'Choisissez votre mot de passe avec le lien ci-dessous. Il sert une fois et expire dans sept jours.'}`, link });
+  return { link, sent, directory };
 }
-async function openLink(core: Core, token: string): Promise<{ host: Host; user: any; kind: LinkKind; id: string }> {
+async function openLink(core: Core, token: string): Promise<Found & { kind: LinkKind; id: string }> {
   const t = await core.platform.one<any>(`select id, tenant_id, user_id, kind from account_tokens where id = $1 and used_at is null and expires_at > now()`, [await sha256(token)]);
   if (!t) throw new AppError(410, 'lien', 'Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.');
-  const host = await core.at(t.tenantId), user = await host.db.one<any>(`select id, email, first_name, last_name, active from users where id = $1`, [t.userId]);
+  const host = await core.at(t.tenantId), user = await host.db.one<any>(`select ${ACCOUNT} from users where id = $1`, [t.userId]);
   if (!user?.active) throw new AppError(410, 'lien', 'Ce compte n’est plus actif.');
+  // Un lien reçu par courriel remplace le mot de passe, jamais les autres règles d'accès.
+  if (!(await sso.passwordAllowed(host, user.id))) throw viaDirectory(host);
+  if (!user.licensed) throw new AppError(403, 'licence', 'Aucune licence n’est attribuée à votre compte. Demandez-la à l’administrateur de votre entreprise, puis reprenez ce lien.');
   return { host, user, kind: t.kind, id: t.id };
 }
 
@@ -105,7 +112,7 @@ export const sessionRoutes: Route[] = [
       if (!open.length) throw refuse();
       if (open.length > 1) return { choose: open.map((f) => ({ id: f.host.tenant.id, name: f.host.tenant.name })) };
       const f = open[0]!;
-      if (!(await sso.passwordAllowed(f.host, f.user.id))) throw new AppError(403, 'connexion_unique', 'Votre entreprise demande de passer par son annuaire.', { tenant: f.host.tenant.slug });
+      if (!(await sso.passwordAllowed(f.host, f.user.id))) throw viaDirectory(f.host);
       if (!f.user.licensed) throw new AppError(403, 'licence', 'Aucune licence n’est attribuée à votre compte. Demandez-la à l’administrateur de votre entreprise.');
       if (f.user.totpConfirmedAt) {
         if (!c.body.code) return { secondFactor: true };
@@ -125,13 +132,21 @@ export const sessionRoutes: Route[] = [
   /* ---------- Mot de passe oublié, invitation ---------- */
   route({ external: true, method: 'POST', path: '/session/oubli', tag: 'Session', summary: 'Demander un lien de réinitialisation', access: 'public', body: z.object({ email: z.string().trim().max(200) }), async handler(c) {
     // Même réponse dans tous les cas : elle ne dit pas si l'adresse est connue.
-    for (const { host, user } of await accountsOf(c.core, c.body.email)) if (user.active && user.licensed && (await canMail(c.core, host.db))) await host.db.tx(async (t) => { const link = await accountLink(c.core, t, user.id, 'reinitialisation', null); await postMail(c.core, t, { to: user.email, userId: user.id, kind: 'reinitialisation', subject: 'Choisir un nouveau mot de passe', body: `Bonjour ${user.firstName},\n\nVous avez demandé un nouveau mot de passe pour ${host.tenant.name}. Le lien ci-dessous est valable une heure et ne sert qu’une fois.\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`, link }); });
+    for (const { host, user } of await accountsOf(c.core, c.body.email)) if (user.active && user.licensed && (await canMail(c.core, host.db))) await host.db.tx(async (t) => {
+      const directory = !(await sso.passwordAllowed(host, user.id, t)), link = directory ? directoryLink(host) : await accountLink(c.core, t, user.id, 'reinitialisation', null), next = directory ? 'Votre entreprise demande de passer par son annuaire : connectez-vous avec votre compte d’entreprise, depuis la page ci-dessous.' : 'Le lien ci-dessous est valable une heure et ne sert qu’une fois.';
+      await postMail(c.core, t, { to: user.email, userId: user.id, kind: 'reinitialisation', subject: directory ? 'Se connecter avec votre compte d’entreprise' : 'Choisir un nouveau mot de passe', body: `Bonjour ${user.firstName},\n\nVous avez demandé un nouveau mot de passe pour ${host.tenant.name}. ${next}\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`, link });
+    });
     return { sent: await mailSomewhere(c.core) };
   } }),
-  route({ external: true, method: 'GET', path: '/session/liens/:jeton', tag: 'Session', summary: 'Lire une invitation ou un lien de réinitialisation', access: 'public', async handler(c) { const l = await openLink(c.core, c.params.jeton!); return { kind: l.kind, firstName: l.user.firstName, email: l.user.email, tenant: l.host.tenant.name }; } }),
-  route({ external: true, method: 'POST', path: '/session/liens/:jeton', tag: 'Session', summary: 'Choisir son mot de passe depuis un lien', access: 'public', body: z.object({ password: z.string().max(400) }), async handler(c) {
+  route({ external: true, method: 'GET', path: '/session/liens/:jeton', tag: 'Session', summary: 'Lire une invitation ou un lien de réinitialisation', access: 'public', async handler(c) { const l = await openLink(c.core, c.params.jeton!); return { kind: l.kind, firstName: l.user.firstName, email: l.user.email, tenant: l.host.tenant.name, secondFactor: !!l.user.totpConfirmedAt }; } }),
+  route({ external: true, method: 'POST', path: '/session/liens/:jeton', tag: 'Session', summary: 'Choisir son mot de passe depuis un lien', access: 'public', body: z.object({ password: z.string().max(400), code: z.string().trim().max(40).optional().describe('Code de vérification, si le compte a un second facteur') }), async handler(c) {
     const l = await openLink(c.core, c.params.jeton!), weak = weakness(c.body.password, l.user.email);
     if (weak) throw invalid(weak);
+    if (l.user.totpConfirmedAt) {
+      if (l.user.locked) throw new AppError(401, 'verrouille', `Trop de codes refusés : le compte est verrouillé ${LOCK_MINUTES} minutes.`);
+      if (!c.body.code) throw new AppError(401, 'code', 'Saisissez le code de votre application d’authentification, ou un code de secours.');
+      if (!(await secondFactor(l, c.body.code))) { await miss(l); throw new AppError(401, 'code', 'Code de vérification incorrect.'); }
+    }
     return l.host.db.tx(async (t) => {
       if (!(await t.one(`update account_tokens set used_at = now() where id = $1 and used_at is null returning id`, [l.id]))) throw new AppError(410, 'lien', 'Ce lien a déjà servi.');
       await t.update('users', l.user.id, { passwordHash: await hashPassword(c.body.password), mustChangePassword: false, failedLogins: 0, lockedUntil: null });

@@ -22,6 +22,7 @@ import { PURPOSES, type AiSettings, type Purpose } from './ai/gateway.ts';
 import { matches, reasons, redesignate, type ApprovalContext } from './approvals.ts';
 import { PERSON } from './common.ts';
 import { inviteLink, weakness } from './session.ts';
+import { passwordAllowed } from './sso.ts';
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/), log = (c: Ctx<any, any>, action: string, objectType: string, objectId: string | null, summary: string, details?: unknown) => journal(c.db, c.user, { action, objectType, objectId, summary, details }, c.requestId);
 
@@ -135,14 +136,18 @@ export const adminRoutes: Route[] = [
   route({
     method: 'POST', path: '/admin/utilisateurs', tag: 'Administration', summary: 'Créer un compte', access: { profil: 'admin.utilisateurs' }, body: userInput.extend({ licensed: z.boolean().default(true), invite: z.boolean().default(false).describe('Envoyer un lien d’invitation au lieu d’un mot de passe provisoire') }),
     async handler(c) {
-      const { roleIds, invite, ...b } = c.body, id = newId('usr'), password = invite ? null : provisional();
+      const { roleIds, invite, ...b } = c.body, id = newId('usr');
       await checkGrant(c, roleIds);
       if (await c.db.one(`select 1 from users where lower(email) = $1`, [b.email])) throw conflict('Un compte utilise déjà cette adresse.');
-      await c.db.insert('users', { ...b, id, passwordHash: password && (await hashPassword(password)), mustChangePassword: !!password });
+      await c.db.insert('users', { ...b, id });
       await c.db.insert('user_roles', [...new Set(roleIds)].map((roleId) => ({ userId: id, roleId })));
       await log(c, 'creer', 'utilisateur', id, `Compte créé : ${b.firstName} ${b.lastName}${b.licensed ? '' : ', sans licence'}`, { roles: roleIds });
       if (roleIds.length) await redesignate(c.db, c.user, c.requestId);
-      return invite ? { id, ...(await inviteLink(c.host, c.db, { id, ...b }, c.user)) } : { id, password };
+      // Une entreprise qui a fermé la connexion par mot de passe n'en attribue pas : la personne reçoit l'adresse de l'annuaire.
+      if (invite || !(await passwordAllowed(c.host, id, c.db))) return { id, ...(await inviteLink(c.host, c.db, { id, ...b }, c.user)) };
+      const password = provisional();
+      await c.db.update('users', id, { passwordHash: await hashPassword(password), mustChangePassword: true });
+      return { id, password };
     },
   }),
   route({ method: 'POST', path: '/admin/utilisateurs/:id/invitation', tag: 'Administration', summary: 'Envoyer un lien pour choisir son mot de passe', access: { profil: 'admin.utilisateurs' }, async handler(c) { const u = await c.db.one<any>(`select id, email, first_name, last_name from users where id = $1 and active`, [c.params.id]); if (!u) throw notFound('Compte actif'); await notAbove(c, u.id); const made = await inviteLink(c.host, c.db, u, c.user); await log(c, 'inviter', 'utilisateur', u.id, `Lien d’accès créé pour ${u.firstName} ${u.lastName}`); return made; } }),
@@ -162,7 +167,20 @@ export const adminRoutes: Route[] = [
       await log(c, b.active === false ? 'desactiver' : 'modifier', 'utilisateur', u.id, `Compte modifié : ${u.firstName} ${u.lastName}${roleIds ? ', rôles' : ''}${b.active === false ? ', désactivé' : ''}${b.licensed === false ? ', licence retirée' : b.licensed ? ', licence attribuée' : ''}`, { avant: Object.fromEntries(Object.keys(b).map((k) => [k, u[k] ?? null])), apres: b, ...(roleIds ? { rolesAvant: before, rolesApres: (await c.db.q<any>(`select name from roles where id = any($1::text[])`, [roleIds])).map((r) => r.name) } : {}) });
     },
   }),
-  route({ method: 'POST', path: '/admin/utilisateurs/:id/mot-de-passe', tag: 'Administration', summary: 'Attribuer un mot de passe provisoire', access: { profil: 'admin.utilisateurs' }, async handler(c) { const u = await c.db.one<any>(`select first_name, last_name, email from users where id = $1`, [c.params.id]); if (!u) throw notFound('Compte'); await notAbove(c, c.params.id!); let password = provisional(); while (weakness(password, u.email)) password = provisional(); await c.db.update('users', c.params.id!, { passwordHash: await hashPassword(password), mustChangePassword: true, failedLogins: 0, lockedUntil: null }); await c.db.q(`update sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, [c.params.id]); await log(c, 'mot_de_passe', 'utilisateur', c.params.id!, `Mot de passe réinitialisé pour ${u.firstName} ${u.lastName}`); await notify(c.db, [c.params.id!], { kind: 'securite', title: 'Votre mot de passe a été réinitialisé', body: `Par ${c.user.firstName} ${c.user.lastName}. Vos sessions ouvertes ont été fermées.` }, c.user.id); return { password }; } }),
+  route({ method: 'POST', path: '/admin/utilisateurs/:id/mot-de-passe', tag: 'Administration', summary: 'Attribuer un mot de passe provisoire et retirer le second facteur', access: { profil: 'admin.utilisateurs' }, async handler(c) {
+    const id = c.params.id!, u = await c.db.one<any>(`select first_name, last_name, email, totp_confirmed_at is not null as second_factor from users where id = $1`, [id]);
+    if (!u) throw notFound('Compte');
+    await notAbove(c, id);
+    if (!(await passwordAllowed(c.host, id, c.db))) throw conflict('Votre entreprise a fermé la connexion par mot de passe : cette personne entre par l’annuaire.');
+    let password = provisional();
+    while (weakness(password, u.email)) password = provisional();
+    // Le second facteur part avec : c'est le recours de qui a perdu son téléphone et ses codes de secours.
+    await c.db.update('users', id, { passwordHash: await hashPassword(password), mustChangePassword: true, failedLogins: 0, lockedUntil: null, totpSecret: null, totpConfirmedAt: null, recoveryCodes: [] });
+    await c.db.q(`update sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, [id]);
+    await log(c, 'mot_de_passe', 'utilisateur', id, `Mot de passe réinitialisé pour ${u.firstName} ${u.lastName}${u.secondFactor ? ', second facteur retiré' : ''}`);
+    await notify(c.db, [id], { kind: 'securite', title: 'Votre mot de passe a été réinitialisé', body: `Par ${c.user.firstName} ${c.user.lastName}. Vos sessions ouvertes ont été fermées${u.secondFactor ? ' et votre second facteur retiré : activez-le de nouveau depuis votre profil' : ''}.` }, c.user.id);
+    return { password };
+  } }),
   route({ method: 'GET', path: '/admin/roles', tag: 'Administration', summary: 'Lister les rôles', access: { profil: ['admin.roles', 'admin.utilisateurs'] }, handler: (c) => c.db.q(`select r.*, (select count(*)::int from user_roles ur join users u on u.id = ur.user_id where ur.role_id = r.id and u.active) as users from roles r order by r.system desc, r.name`) }),
   route({ method: 'POST', path: '/admin/roles', tag: 'Administration', summary: 'Créer un rôle', access: { profil: 'admin.roles' }, body: z.object({ name: z.string().trim().min(3).max(80), description: z.string().trim().max(300).default(''), permissions: z.array(z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]])).min(1) }), async handler(c) { const id = newId('rol'), key = `perso_${newToken().slice(0, 8)}`; await c.db.insert('roles', { id, key, ...c.body }); await log(c, 'creer', 'role', id, `Rôle créé : ${c.body.name}`, { permissions: c.body.permissions }); return { id }; } }),
   route({ method: 'PATCH', path: '/admin/roles/:id', tag: 'Administration', summary: 'Modifier les permissions d’un rôle', access: { profil: 'admin.roles' }, body: z.object({ name: z.string().trim().min(3).max(80), description: z.string().trim().max(300), permissions: z.array(z.enum(Object.keys(PERMISSIONS) as [Permission, ...Permission[]])).min(1) }).partial(), async handler(c) { const r = await c.db.one<any>(`select * from roles where id = $1`, [c.params.id]), b = patchOf(c); if (!r) throw notFound('Rôle'); await notOwn(c, r.id, b.permissions); await c.db.update('roles', r.id, b); await keepAdmin(c.db); if (b.permissions) await redesignate(c.db, c.user, c.requestId); const now = new Set<string>(b.permissions ?? r.permissions), was = new Set<string>(r.permissions); await log(c, 'modifier', 'role', r.id, `Rôle modifié : ${r.name}`, { ajoutees: [...now].filter((x) => !was.has(x)), retirees: [...was].filter((x) => !now.has(x)) }); } }),

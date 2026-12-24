@@ -4,8 +4,9 @@ import { randomBytes } from 'node:crypto';
 import { client } from '../../src/api/client.ts';
 import { hashPassword } from '../../src/api/kernel/crypto.ts';
 import { verifyJournal } from '../../src/api/kernel/journal.ts';
-import { totpAt } from '../../src/api/kernel/totp.ts';
-import { openVault, renewSecrets } from '../../src/api/kernel/vault.ts';
+import { newTotpSecret, totpAt } from '../../src/api/kernel/totp.ts';
+import { keep, openVault, renewSecrets } from '../../src/api/kernel/vault.ts';
+import { accountLink } from '../../src/api/modules/session.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
 let b: Bench;
@@ -63,6 +64,19 @@ it('demande un second facteur : clé au coffre, code à usage unique, secours, p
   expect(await renewSecrets({ ...b.core, vault: await openVault(next, old), at: b.core.at })).toMatchObject({ renewed: 2, lost: 0 }); expect(await held('Diallo')).not.toBe(before); expect(await (await openVault(next)).open(await held('Diallo'))).toBe(again.secret);
   expect(await renewSecrets({ ...b.core, vault: await openVault(old), at: b.core.at })).toMatchObject({ renewed: 0, lost: 2 });
   await admin.put('/admin/reglages/acces', { secondFacteur: 'libre' });
+});
+it('ne laisse un lien reçu par courriel contourner ni le second facteur, ni la licence, ni le verrou', async () => {
+  const montel = b.people.find((p) => p.lastName === 'Montel')!, link = async (id: string) => (await accountLink(b.core, b.db, id, 'reinitialisation', null)).split('/').at(-1)!, step = () => Math.floor(Date.now() / 30_000), secret = newTotpSecret();
+  await b.db.update('users', montel.id, { passwordHash: await hashPassword(GOOD), totpSecret: await keep(b.core, secret), totpConfirmedAt: new Date().toISOString(), totpStep: 0, recoveryCodes: [] });
+  const key = await link(montel.id); expect(await (await b.api.request(`http://adjugo.local/api/session/liens/${key}`)).json()).toMatchObject({ secondFactor: true });
+  const next = 'Un-autre-secret-4821', bare = await post(`/session/liens/${key}`, { password: next }); expect(bare.status).toBe(401); expect(await bare.json()).toMatchObject({ code: 'code' }); expect(bare.headers.get('set-cookie')).toBeNull();
+  expect((await post(`/session/liens/${key}`, { password: next, code: '000000' })).status).toBe(401); expect((await post(`/session/liens/${key}`, { password: next, code: await totpAt(secret, step()) })).status).toBe(200); // le lien a servi une fois, avec le bon code
+  for (let i = 0; i < 5; i++) await post(`/session/liens/${await link(montel.id)}`, { password: next, code: '000000' });
+  const shut = await post(`/session/liens/${await link(montel.id)}`, { password: next, code: await totpAt(secret, step() + 1) }); expect(await shut.json()).toMatchObject({ code: 'verrouille' });
+  // Réinitialisation par un administrateur : la seule façon de retirer le second facteur de quelqu'un, dite et journalisée.
+  const admin = await b.as('Noël'), { password } = await admin.post<any>(`/admin/utilisateurs/${montel.id}/mot-de-passe`), r = await post('/session', { email: montel.email, password }); expect(r.status).toBe(200); expect(await r.json()).not.toHaveProperty('secondFactor');
+  expect((await b.db.one<any>(`select summary from audit_log where object_id = $1 and action = 'mot_de_passe' order by seq desc limit 1`, [montel.id]))!.summary).toContain('second facteur retiré');
+  await b.db.update('users', montel.id, { licensed: false }); const none = await b.api.request(`http://adjugo.local/api/session/liens/${await link(montel.id)}`); expect(none.status).toBe(403); expect(await none.json()).toMatchObject({ code: 'licence' }); await b.db.update('users', montel.id, { licensed: true });
 });
 it('fait agir une clé d’API avec les droits de son compte, jusqu’à sa révocation', async () => {
   const admin = await b.as('Noël'), { id, key } = await admin.post<any>('/admin/cles', { name: 'Tableau de bord externe', userId: b.people.find((p) => p.lastName === 'Fontaine')!.id, days: 30 }), k = client(b.api, key);
