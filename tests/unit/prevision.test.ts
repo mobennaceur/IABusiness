@@ -1,7 +1,7 @@
 /** Prévision des chances de succès et comparaison des engagements : calculs contrôlés sur des cas dont la réponse est connue. */
 import { expect, it } from 'vitest';
 import { compareCommitments, commitmentsIn, coverSkills, skillsAsked, type Holder } from '../../src/engine/capabilities.ts';
-import { featuresOf, measure, predict, train, type Deal } from '../../src/engine/forecast.ts';
+import { basisOf, featuresOf, measure, predict, train, type Deal } from '../../src/engine/forecast.ts';
 
 const deal = (i: number, o: Partial<Deal>): Deal => ({ id: `d${i}`, clientKey: `client${i}`, sector: 'banque', serviceType: 'forfait', amount: 500_000, budget: 500_000, on: `2025-${String((i % 12) + 1).padStart(2, '0')}-10`, won: null, workdays: 20, ...o });
 it('part du taux de départ quand rien n’est connu, avec un intervalle large', () => {
@@ -33,4 +33,11 @@ it('distingue compétence couverte, à confirmer, approchée et absente', () => 
   const f = (code: string, statement: string, obligation = 'obligatoire') => ({ code, category: 'technique', obligation, title: statement, statement }), people: Holder[] = [{ id: '1', name: 'Interne', kind: 'collaborateur', skills: ['Kubernetes'], certifications: [], availability: 'interne', availableFrom: null }, { id: '2', name: 'Vivier', kind: 'consultant', skills: ['Terraform', 'PostgreSQL'], certifications: [], availability: 'declaree', availableFrom: null }];
   const s = new Map(coverSkills(skillsAsked([f('C1', 'La solution repose sur Kubernetes.'), f('C2', 'Les environnements sont décrits avec Terraform.'), f('C3', 'La base SQL Server est conservée.'), f('C4', 'Les flux passent par MuleSoft et ServiceNow.', 'souhaite')]), people, null).map((x) => [x.name, x]));
   expect(s.get('Kubernetes')).toMatchObject({ state: 'couverte', required: true, codes: ['C1'] }); expect(s.get('Terraform')!.state).toBe('a_confirmer'); expect(s.get('SQL Server')!.state).toBe('approchee'); expect(s.get('ServiceNow')).toMatchObject({ state: 'manquante', required: false });
+});
+it('répartit tout l’écart entre le point de départ et l’estimation', () => {
+  for (const x of [{ couverture: 1.5, prix: 1, sortant: -0.8 }, { relation: 2, client: 1 }, { eliminatoires: 3, couverture: -2 }, {}]) { const f = predict(train([], 0.3), x); expect(Math.round(f.start * 100) + f.contributions.reduce((n, c) => n + c.points, 0)).toBe(Math.round(f.probability * 100)); }
+});
+it('ne compte pas comme un atout un client chez qui tout a été perdu, et dit sur combien d’affaires repose un taux', () => {
+  const lost = [deal(1, { clientKey: 'a', on: '2025-01-10', won: false }), deal(2, { clientKey: 'b', on: '2025-02-10', won: true })], now = deal(9, { clientKey: 'a', on: '2026-01-01' }); expect(featuresOf(now, lost, 0.3).client).toBe(0); expect(featuresOf({ ...now, clientKey: 'b' }, lost, 0.3).client).toBe(1);
+  expect(basisOf(now, lost)).toMatchObject({ client: 1, historique_client: 1, secteur: 2 });
 });

@@ -7,8 +7,8 @@ export interface FactorSpec { label: string; help: string; /** Poids de départ 
 export const FACTORS: Record<FactorKey, FactorSpec> = {
   couverture: { label: 'Couverture des exigences', help: 'Part des exigences que nos offres savent couvrir, preuve à l’appui', mean: 0.5, sd: 0.35, missing: 'Lancez l’analyse du dossier' },
   eliminatoires: { label: 'Conditions éliminatoires sans preuve', help: 'Chaque condition non démontrée peut écarter l’offre', mean: -0.6, sd: 0.4, missing: 'Lancez l’analyse du dossier' },
-  client: { label: 'Client déjà connu', help: 'Une affaire a déjà été traitée avec ce client', mean: 0.4, sd: 0.4, missing: '' },
-  historique_client: { label: 'Résultats passés chez ce client', help: 'Affaires gagnées et perdues chez lui', mean: 0.6, sd: 0.5, missing: '' },
+  client: { label: 'Affaires gagnées chez ce client', help: 'Part de nos réponses à ce client qui ont été retenues', mean: 0.4, sd: 0.4, missing: '' },
+  historique_client: { label: 'Résultats chez ce client', help: 'Taux de réussite chez lui, comparé à la moyenne de l’entreprise', mean: 0.6, sd: 0.5, missing: '' },
   secteur: { label: 'Résultats dans ce secteur', help: 'Taux de réussite dans le secteur, comparé à la moyenne de l’entreprise', mean: 0.5, sd: 0.4, missing: 'Renseignez le secteur du client' },
   type_offre: { label: 'Résultats sur ce type d’offre', help: 'Taux de réussite sur ce type de prestation, comparé à la moyenne', mean: 0.5, sd: 0.4, missing: '' },
   references: { label: 'Références comparables', help: 'Réalisations citables dans le même secteur ou sur les mêmes sujets', mean: 0.35, sd: 0.3, missing: '' },
@@ -50,14 +50,21 @@ export function train(rows: Example[], baseRate = 0.3): Model {
   }
   return { beta, cov, n: rows.length, baseRate };
 }
-export interface Contribution { key: FactorKey; label: string; value: number; /** Effet sur la probabilité, en points. */ points: number; /** Le poids vient-il surtout de l'historique ? */ learned: boolean }
-export interface Forecast { probability: number; low: number; high: number; contributions: Contribution[]; missing: { key: FactorKey; label: string; hint: string }[]; sample: number; reliability: 'faible' | 'moyenne' | 'bonne' }
-/** Probabilité, intervalle à 80 % et effet de chaque critère. */
-export function predict(m: Model, x: Features): Forecast {
-  const v = vector(x), eta = v.reduce((n, a, i) => n + a * m.beta[i]!, 0), va = v.reduce((n, a, i) => n + a * v.reduce((s, b, j) => s + b * m.cov[i]![j]!, 0), 0), soft = (z: number) => sigmoid(z / Math.sqrt(1 + (Math.PI * va) / 8)), sd = Math.sqrt(va), p = soft(eta);
-  const contributions = KEYS.flatMap((k, i): Contribution[] => (x[k] === undefined || x[k] === 0 ? [] : [{ key: k, label: FACTORS[k].label, value: x[k], points: Math.round((p - soft(eta - v[i + 1]! * m.beta[i + 1]!)) * 100), learned: Math.sqrt(m.cov[i + 1]![i + 1]!) < FACTORS[k].sd * 0.75 }])).sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+export interface Contribution { key: FactorKey; label: string; value: number; /** Part de l'écart entre le point de départ et la probabilité, en points. */ points: number; /** Le poids vient-il surtout de l'historique ? */ learned: boolean; /** Nombre d'affaires passées sur lesquelles repose la valeur, quand elle vient d'un taux. */ basis?: number }
+export interface Forecast { probability: number; low: number; high: number; /** Probabilité d'une affaire dont aucun critère ne penche. */ start: number; contributions: Contribution[]; missing: { key: FactorKey; label: string; hint: string }[]; sample: number; reliability: 'faible' | 'moyenne' | 'bonne' }
+/** Arrondit des parts en gardant leur somme : le détail affiché redonne le total affiché. */
+function rounded(parts: number[], total: number): number[] {
+  const out = parts.map(Math.floor); let left = total - out.reduce((a, b) => a + b, 0);
+  for (const i of parts.map((p, k) => [p - Math.floor(p), k] as const).sort((a, b) => b[0] - a[0]).map(([, k]) => k)) { if (left <= 0) break; out[i]!++; left--; }
+  return out;
+}
+/** Probabilité, intervalle à 80 %, et part de chaque critère dans l'écart avec le point de départ. Les parts s'additionnent. */
+export function predict(m: Model, x: Features, basis: Partial<Record<FactorKey, number>> = {}): Forecast {
+  const v = vector(x), eta = v.reduce((n, a, i) => n + a * m.beta[i]!, 0), va = v.reduce((n, a, i) => n + a * v.reduce((s, b, j) => s + b * m.cov[i]![j]!, 0), 0), soft = (z: number) => sigmoid(z / Math.sqrt(1 + (Math.PI * va) / 8)), sd = Math.sqrt(va), p = soft(eta), start = soft(m.beta[0]!), pull = eta - m.beta[0]!, slope = Math.abs(pull) < 1e-6 ? p * (1 - p) : (p - start) / pull;
+  const used = KEYS.map((k, i) => ({ k, i })).filter(({ k }) => x[k] !== undefined && x[k] !== 0), share = rounded(used.map(({ i }) => v[i + 1]! * m.beta[i + 1]! * slope * 100), Math.round(p * 100) - Math.round(start * 100));
+  const contributions = used.map(({ k, i }, n): Contribution => ({ key: k, label: FACTORS[k].label, value: x[k]!, points: share[n]!, learned: Math.sqrt(m.cov[i + 1]![i + 1]!) < FACTORS[k].sd * 0.75, ...(basis[k] !== undefined ? { basis: basis[k] } : {}) })).sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
   const low = sigmoid(eta - 1.2816 * sd), high = sigmoid(eta + 1.2816 * sd);
-  return { probability: p, low, high, contributions, missing: KEYS.filter((k) => x[k] === undefined && FACTORS[k].missing).map((k) => ({ key: k, label: FACTORS[k].label, hint: FACTORS[k].missing })), sample: m.n, reliability: m.n >= 40 && high - low < 0.35 ? 'bonne' : m.n >= 15 ? 'moyenne' : 'faible' };
+  return { probability: p, low, high, start, contributions, missing: KEYS.filter((k) => x[k] === undefined && FACTORS[k].missing).map((k) => ({ key: k, label: FACTORS[k].label, hint: FACTORS[k].missing })), sample: m.n, reliability: m.n >= 40 && high - low < 0.35 ? 'bonne' : m.n >= 15 ? 'moyenne' : 'faible' };
 }
 export interface Quality { n: number; /** Écart quadratique moyen entre prévision et résultat : 0 est parfait. */ brier: number; /** Le même, en annonçant toujours le taux moyen. */ reference: number; /** Part de résultats bien annoncés, au seuil de 50 %. */ hits: number; bands: { from: number; to: number; n: number; announced: number; real: number }[] }
 /** Mesure honnête : chaque affaire close est prévue par un modèle qui ne l'a pas vue. */
@@ -78,7 +85,8 @@ export function featuresOf(d: Deal, past: Deal[], baseRate: number): Features {
   const before = past.filter((p) => p.won !== null && p.id !== d.id && p.on < d.on), all = before.length, base = (before.filter((p) => p.won).length + baseRate * 4) / (all + 4);
   const rate = (list: Deal[], weight: number) => (list.filter((p) => p.won).length + base * weight) / (list.length + weight) - base;
   const same = before.filter((p) => p.clientKey === d.clientKey), size = d.budget ?? d.amount, wins = before.filter((p) => p.won && (p.budget ?? p.amount)).map((p) => (p.budget ?? p.amount)!).sort((a, b) => a - b), usual = wins.length >= 3 ? wins[wins.length >> 1]! : null, x: Features = {};
-  x.client = same.length ? 1 : 0; x.historique_client = same.length ? clamp(rate(same, 1) * 2, -1.2, 1.4) : 0;
+  // Connaître un client chez qui l'on a toujours perdu n'est pas un atout : seule compte la part gagnée.
+  x.client = same.length ? same.filter((p) => p.won).length / same.length : 0; x.historique_client = same.length ? clamp(rate(same, 1) * 2, -1.2, 1.4) : 0;
   if (d.sector) x.secteur = clamp(rate(before.filter((p) => p.sector === d.sector), 3) * 3, -1.5, 1.5);
   if (d.serviceType) x.type_offre = clamp(rate(before.filter((p) => p.serviceType === d.serviceType), 3) * 3, -1.5, 1.5);
   if (d.coverage != null) x.couverture = clamp((d.coverage - 0.6) / 0.2, -2.5, 2);
@@ -92,4 +100,9 @@ export function featuresOf(d: Deal, past: Deal[], baseRate: number): Features {
   if (d.rivals != null) x.concurrence = clamp((d.rivals - 3) / 2, -1.5, 2.5);
   if (d.relation != null) x.relation = clamp(d.relation - 1, -1, 2);
   return x;
+}
+/** Sur combien d'affaires closes repose chaque taux : un seul résultat ne dit presque rien, et cela se montre. */
+export function basisOf(d: Deal, past: Deal[]): Partial<Record<FactorKey, number>> {
+  const before = past.filter((p) => p.won !== null && p.id !== d.id && p.on < d.on), same = before.filter((p) => p.clientKey === d.clientKey).length;
+  return { client: same, historique_client: same, ...(d.sector ? { secteur: before.filter((p) => p.sector === d.sector).length } : {}), ...(d.serviceType ? { type_offre: before.filter((p) => p.serviceType === d.serviceType).length } : {}) };
 }

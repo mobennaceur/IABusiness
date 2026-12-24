@@ -6,7 +6,7 @@ import { plural, round } from '@shared/format.ts';
 import type { CoveredRequirement } from '@shared/offers.ts';
 import { commitmentsIn, compareCommitments, coverSkills, skillsAsked, type Comparison, type Holder, type SkillCover } from '@engine/capabilities.ts';
 import { weightOf } from '@engine/coverage.ts';
-import { FACTORS, featuresOf, measure, predict, train, type Deal, type FactorKey, type Forecast, type Model } from '@engine/forecast.ts';
+import { basisOf, FACTORS, featuresOf, measure, predict, train, type Deal, type FactorKey, type Forecast, type Model } from '@engine/forecast.ts';
 import { skillFit } from '@engine/matching.ts';
 import { normalize } from '@engine/text.ts';
 import { firmTask, type AffairRow } from '../kernel/access.ts';
@@ -122,10 +122,10 @@ async function enrich(db: Db, d: Deal): Promise<Deal> {
   const cover = await coverageOf(db, d.id), cases = (await db.one<any>(`select count(*)::int as n from offer_matches m join offer_versions v on v.id = m.version_id, jsonb_array_elements(v.cases) x where m.affair_id = $1 and m.decision <> 'ecartee' and (x->>'citable')::boolean`, [d.id]))!.n; return { ...d, coverage: cover.rows.length ? cover.capability / 100 : null, exposed: cover.rows.length ? cover.exposed.filter((r) => r.category === 'eliminatoire').reduce((n, r) => n + (r.response === 'absente' ? 1 : r.response === 'prevue' ? 0.35 : 0.15), 0) : null, references: cases };
 }
 export async function modelOf(db: Db): Promise<{ model: Model; past: Deal[]; base: number }> { const base = await rateOf(db), past = await dealsOf(db); return { model: train(past.map((d) => ({ x: featuresOf(d, past, base), won: !!d.won })), base), past, base }; }
-export async function forecastOf(db: Db, affairId: string, given?: Awaited<ReturnType<typeof modelOf>>): Promise<Forecast> { const [d] = await dealsOf(db, affairId), { model, past, base } = given ?? (await modelOf(db)); return predict(model, featuresOf(await enrich(db, { ...d!, on: '9999-12-31' }), past, base)); }
+export async function forecastOf(db: Db, affairId: string, given?: Awaited<ReturnType<typeof modelOf>>): Promise<Forecast> { const [d] = await dealsOf(db, affairId), { model, past, base } = given ?? (await modelOf(db)), deal = await enrich(db, { ...d!, on: '9999-12-31' }); return predict(model, featuresOf(deal, past, base), basisOf(deal, past)); }
 /** Garde une prévision par jour et par affaire : elle se comparera au résultat réel. */
 export async function saveForecast(db: Db, affairId: string, f: Forecast): Promise<void> {
-  const last = await db.one<any>(`select id, probability, created_at from forecasts where affair_id = $1 order by created_at desc limit 1`, [affairId]), row = { probability: f.probability, low: f.low, high: f.high, factors: { contributions: f.contributions, missing: f.missing, reliability: f.reliability }, sample: f.sample, model: 'logistique-bayesienne-1' };
+  const last = await db.one<any>(`select id, probability, created_at from forecasts where affair_id = $1 order by created_at desc limit 1`, [affairId]), row = { probability: f.probability, low: f.low, high: f.high, factors: { start: f.start, contributions: f.contributions, missing: f.missing, reliability: f.reliability }, sample: f.sample, model: 'logistique-bayesienne-2' };
   if (last && dayOf(last.createdAt) === today()) await db.update('forecasts', last.id, { ...row, createdAt: new Date().toISOString() }); else await db.insert('forecasts', { id: newId('prv'), affairId, ...row });
 }
 /** Dernière prévision enregistrée de plusieurs affaires. */
