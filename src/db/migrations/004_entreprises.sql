@@ -47,6 +47,7 @@ create table platform_users (
   must_change_password boolean not null default false,
   totp_secret text,
   totp_confirmed_at timestamptz,
+  totp_step bigint not null default 0, -- dernier code accepté : il ne sert qu'une fois
   active boolean not null default true,
   failed_logins int not null default 0,
   locked_until timestamptz,
@@ -378,6 +379,7 @@ alter table users
   add column away_until date,
   add column totp_secret text,
   add column totp_confirmed_at timestamptz,
+  add column totp_step bigint not null default 0,
   add column recovery_codes jsonb not null default '[]',
   add column sso_subject text,
   add column preferences jsonb not null default '{}',

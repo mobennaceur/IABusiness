@@ -91,6 +91,9 @@ export const patchOf = (c: Ctx<any, any>): Record<string, any> => Object.fromEnt
 /** Ce qui reste ouvert tant que le mot de passe provisoire n'a pas été remplacé. */
 const BEFORE_CHANGE = new Set(['/moi', '/moi/mot-de-passe', '/session', '/plateforme/moi', '/plateforme/moi/mot-de-passe', '/plateforme/session']);
 
+/** Ce qui reste ouvert tant que le second facteur imposé par l'entreprise n'est pas activé. */
+const BEFORE_ENROL = new Set([...BEFORE_CHANGE, '/moi/second-facteur', '/moi/second-facteur/confirmation']);
+
 /** L'abonnement décide de ce qui reste ouvert : lecture et export quand il est suspendu, administrateurs seuls quand il est résilié. */
 function gateSubscription(host: Host, user: Principal, r: Route): void {
   const { status, trialEndsOn } = host.tenant, over = status === 'essai' && !!trialEndsOn && trialEndsOn < today();
@@ -153,6 +156,7 @@ export function mount(core: Core, routes: Route[]): Hono {
       // Un formulaire d'un autre site peut poster du texte, jamais du JSON sans l'accord du navigateur : la connexion ne s'ouvre donc pas depuis l'extérieur.
       if (!auth && !desk && r.body && !/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) throw new AppError(415, 'format', 'Un corps JSON est attendu.');
       if (((auth?.sessionId && auth.user.mustChangePassword) || desk?.operator.mustChangePassword) && !BEFORE_CHANGE.has(r.path)) throw new AppError(403, 'mot_de_passe_a_changer', 'Choisissez d’abord votre propre mot de passe.');
+      if (auth?.sessionId && auth.user.mustEnrol && !BEFORE_ENROL.has(r.path)) throw new AppError(403, 'second_facteur_a_activer', 'Votre entreprise demande la double authentification. Activez-la pour continuer.');
       if (auth) {
         if (r.feature && !auth.host.tenant.features.has(r.feature)) throw new AppError(403, 'fonction', `« ${FEATURES[r.feature].label} » n’est pas ouvert pour votre entreprise.`);
         gateSubscription(auth.host, auth.user, r);

@@ -11,7 +11,7 @@ import { BLOB_KEY, type BlobStore } from '../../api/kernel/blobs.ts';
 import type { Core } from '../../api/kernel/core.ts';
 import { hashPassword, newId } from '../../api/kernel/crypto.ts';
 import { openPglite, openPostgres } from '../../api/kernel/drivers.ts';
-import { openVault } from '../../api/kernel/vault.ts';
+import { openVault, renewSecrets } from '../../api/kernel/vault.ts';
 import { AiGateway } from '../../api/modules/ai/gateway.ts';
 import { entryOf } from '../../api/modules/connectors/routes.ts';
 import { scheduleSyncs } from '../../api/modules/connectors/runner.ts';
@@ -78,6 +78,10 @@ const { core, api, runner } = await boot({
   report: (p, s) => { if (p % 10 === 0 || p > 90) console.log(`Préparation ${p} % : ${s}`); },
 });
 await firstAccounts(core);
+if (env.ADJUGO_SECRET_KEY && env.ADJUGO_SECRET_KEY_PREVIOUS) {
+  const { renewed, lost } = await renewSecrets(core);
+  console.log(`${renewed} secret(s) chiffré(s) à nouveau avec la clé courante. ${lost ? `${lost} illisible(s) : à saisir de nouveau.` : 'ADJUGO_SECRET_KEY_PREVIOUS peut être retirée.'}`);
+}
 
 /* ---------- Limites de débit, par adresse ---------- */
 const hits = new Map<string, { n: number; until: number }>();

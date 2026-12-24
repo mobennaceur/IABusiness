@@ -1,8 +1,11 @@
 /** Connexion, verrouillage, sessions, clés d'API, comptes et rôles. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { randomBytes } from 'node:crypto';
 import { client } from '../../src/api/client.ts';
 import { hashPassword } from '../../src/api/kernel/crypto.ts';
 import { verifyJournal } from '../../src/api/kernel/journal.ts';
+import { totpAt } from '../../src/api/kernel/totp.ts';
+import { openVault, renewSecrets } from '../../src/api/kernel/vault.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
 let b: Bench;
@@ -42,6 +45,24 @@ it('refuse les mots de passe faibles et ferme les autres sessions au changement'
   expect((await refusal(one.put('/moi/mot-de-passe', { current: 'faux', next: 'Passerelle-du-nord-9' }))).status).toBe(400);
   await one.put('/moi/mot-de-passe', { current: GOOD, next: 'Passerelle-du-nord-9' });
   expect(await one.get('/moi')).toBeTruthy(); expect((await refusal(two.get('/moi'))).status).toBe(401);
+});
+it('demande un second facteur : clé au coffre, code à usage unique, secours, puis obligation pour toute l’entreprise', async () => {
+  await b.db.q(`update users set password_hash = $1 where last_name in ('Bertin', 'Diallo')`, [await hashPassword(GOOD)]);
+  const enter = async (n: string, code?: string) => { const r = await post('/session', { email: mail(n), password: GOOD, ...(code ? { code } : {}) }); return { status: r.status, body: (await r.json()) as any, c: client(b.api, r.headers.get('set-cookie')?.match(/adjugo_session=([^;]+)/)?.[1] ?? '') }; }, step = () => Math.floor(Date.now() / 30_000);
+  const one = await enter('Bertin'), { secret } = await one.c.post<any>('/moi/second-facteur', { password: GOOD }), held = async (n: string) => (await b.db.one<any>(`select totp_secret from users where last_name = $1`, [n]))!.totpSecret as string;
+  expect(await held('Bertin')).toMatch(/^v1:/); expect(await held('Bertin')).not.toContain(secret); expect((await refusal(one.c.post('/moi/second-facteur/confirmation', { code: '000000' }))).message).toContain('Code incorrect');
+  const { codes } = await one.c.post<any>('/moi/second-facteur/confirmation', { code: await totpAt(secret, step()) }); expect(codes).toHaveLength(10);
+  expect((await enter('Bertin')).body).toEqual({ secondFactor: true }); expect((await enter('Bertin', await totpAt(secret, step()))).status).toBe(401); // le code qui a servi à l'activation est déjà employé
+  expect((await enter('Bertin', await totpAt(secret, step() + 1))).status).toBe(200); expect((await enter('Bertin', codes[0].toUpperCase())).status).toBe(200); expect((await enter('Bertin', codes[0])).status).toBe(401);
+  // Obligation : la personne connectée n'avance plus avant de l'avoir activée ; l'annuaire et les clés d'API ne sont pas concernés.
+  const other = await enter('Diallo'), admin = await b.as('Noël'); expect(await other.c.get('/notifications')).toBeInstanceOf(Array); await admin.put('/admin/reglages/acces', { secondFacteur: 'obligatoire' });
+  expect(await refusal(other.c.get('/notifications'))).toMatchObject({ status: 403, code: 'second_facteur_a_activer' }); expect(await other.c.get('/moi')).toMatchObject({ mustEnrol: true, factorImposed: true }); expect((await refusal(one.c.del('/moi/second-facteur', { password: GOOD }))).message).toContain('impose');
+  const again = await other.c.post<any>('/moi/second-facteur', { password: GOOD }); await other.c.post('/moi/second-facteur/confirmation', { code: await totpAt(again.secret, step()) }); expect(await other.c.get('/notifications')).toBeInstanceOf(Array); expect(await admin.get('/notifications')).toBeInstanceOf(Array);
+  // Remplacement de la clé du coffre : tout repasse sous la nouvelle, et la première ne sert plus.
+  const old = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=', next = randomBytes(32).toString('base64'), before = await held('Diallo');
+  expect(await renewSecrets({ ...b.core, vault: await openVault(next, old), at: b.core.at })).toMatchObject({ renewed: 2, lost: 0 }); expect(await held('Diallo')).not.toBe(before); expect(await (await openVault(next)).open(await held('Diallo'))).toBe(again.secret);
+  expect(await renewSecrets({ ...b.core, vault: await openVault(old), at: b.core.at })).toMatchObject({ renewed: 0, lost: 2 });
+  await admin.put('/admin/reglages/acces', { secondFacteur: 'libre' });
 });
 it('fait agir une clé d’API avec les droits de son compte, jusqu’à sa révocation', async () => {
   const admin = await b.as('Noël'), { id, key } = await admin.post<any>('/admin/cles', { name: 'Tableau de bord externe', userId: b.people.find((p) => p.lastName === 'Fontaine')!.id, days: 30 }), k = client(b.api, key);

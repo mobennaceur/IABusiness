@@ -13,7 +13,8 @@ import { journal, SYSTEM } from '../kernel/journal.ts';
 import { canMail, postMail } from '../kernel/mail.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { file, patchOf, route, type Route } from '../kernel/route.ts';
-import { checkTotp, newRecoveryCodes, newTotpSecret, totpUri } from '../kernel/totp.ts';
+import { matchTotp, newRecoveryCodes, newTotpSecret, totpUri } from '../kernel/totp.ts';
+import { keep, reveal } from '../kernel/vault.ts';
 import { PERSON } from './common.ts';
 import * as sso from './sso.ts';
 
@@ -48,7 +49,7 @@ interface Found { host: Host; user: any }
 /** Une adresse peut exister dans plusieurs entreprises : chaque compte garde son mot de passe, vérifié dans son entreprise. */
 async function accountsOf(core: Core, email: string, tenant?: string): Promise<Found[]> {
   const rows = await core.platform.q<{ id: string; tenantId: string }>(`select u.id, u.tenant_id from users u join tenants t on t.id = u.tenant_id where lower(u.email) = lower($1) and ($2::text is null or t.id = $2 or t.slug = $2) order by u.created_at limit 10`, [email, tenant ?? null]), out: Found[] = [];
-  for (const r of rows) { const host = await core.at(r.tenantId), user = await host.db.one<any>(`select id, email, first_name, last_name, password_hash, active, licensed, failed_logins, locked_until > now() as locked, totp_secret, totp_confirmed_at, recovery_codes from users where id = $1`, [r.id]); if (user) out.push({ host, user }); }
+  for (const r of rows) { const host = await core.at(r.tenantId), user = await host.db.one<any>(`select id, email, first_name, last_name, password_hash, active, licensed, failed_logins, locked_until > now() as locked, totp_secret, totp_confirmed_at, totp_step, recovery_codes from users where id = $1`, [r.id]); if (user) out.push({ host, user }); }
   return out;
 }
 async function miss({ host, user }: Found): Promise<void> {
@@ -57,7 +58,8 @@ async function miss({ host, user }: Found): Promise<void> {
 }
 /** Second facteur : code de l'application, ou l'un des codes de secours, qui ne sert alors qu'une fois. */
 async function secondFactor({ host, user }: Found, code: string): Promise<boolean> {
-  if (await checkTotp(user.totpSecret, code)) return true;
+  const key = await reveal(host, user.totpSecret), step = key && (await matchTotp(key, code, Number(user.totpStep)));
+  if (step) return !!(await host.db.one(`update users set totp_step = $2 where id = $1 and totp_step < $2 returning id`, [user.id, step]));
   const hash = await sha256(code.trim().toLowerCase()), left = (user.recoveryCodes as string[]).filter((h) => h !== hash);
   if (left.length === user.recoveryCodes.length) return false;
   await host.db.update('users', user.id, { recoveryCodes: left });
@@ -144,8 +146,8 @@ export const sessionRoutes: Route[] = [
     method: 'GET', path: '/moi', tag: 'Session', summary: 'Profil et permissions de la personne connectée', access: 'connecte',
     async handler(c) {
       const u = c.user, n = await c.db.one<any>(`select (select count(*)::int from notifications where user_id = $1 and read_at is null) as unread, (select count(*)::int from approvals a join approval_steps s on s.approval_id = a.id where a.status = 'en_cours' and s.status = 'a_decider' and $1 = any(s.approver_ids)) as approvals, (select count(*)::int from tasks t join affairs a on a.id = t.affair_id where t.assignee_id = $1 and t.status in ('a_faire', 'en_cours', 'bloquee') and (t.gate is null or t.gate = 'revue') and a.state = 'active' and a.stage not in ('remise', 'resultat', 'rex', 'cloture')) as tasks`, [u.id]);
-      const more = await c.db.one<any>(`select (select name from divisions where id = $1) as division, (select name from activities where id = $2) as activity, u.phone, u.photo_key is not null as photo, u.photo_key as photo_version, u.presence, u.presence_note, u.away_from, u.away_until, u.preferences, u.totp_confirmed_at is not null as second_factor, u.last_login_at from users u where u.id = $3`, [u.divisionId, u.activityId, u.id]), t = c.host.tenant;
-      return { id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, jobTitle: u.jobTitle, divisionId: u.divisionId, activityId: u.activityId, ...more, roles: u.roles, permissions: [...u.permissions], mustChangePassword: u.mustChangePassword, leads: u.leads, divisions: u.divisions, counters: n, tenant: { id: t.id, name: t.name, slug: t.slug, kind: t.kind, status: t.status, trialEndsOn: t.trialEndsOn, features: [...t.features] }, host: { mode: c.host.mode, demo: c.host.demo, version: c.host.version, mail: await canMail(c.core, c.db) } };
+      const more = await c.db.one<any>(`select (select name from divisions where id = $1) as division, (select name from activities where id = $2) as activity, u.phone, u.photo_key is not null as photo, u.photo_key as photo_version, u.presence, u.presence_note, u.away_from, u.away_until, u.preferences, u.totp_confirmed_at is not null as second_factor, exists (select 1 from settings where key = 'acces' and value->>'secondFacteur' = 'obligatoire') as factor_imposed, u.last_login_at from users u where u.id = $3`, [u.divisionId, u.activityId, u.id]), t = c.host.tenant;
+      return { id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, jobTitle: u.jobTitle, divisionId: u.divisionId, activityId: u.activityId, ...more, roles: u.roles, permissions: [...u.permissions], mustChangePassword: u.mustChangePassword, mustEnrol: u.mustEnrol, leads: u.leads, divisions: u.divisions, counters: n, tenant: { id: t.id, name: t.name, slug: t.slug, kind: t.kind, status: t.status, trialEndsOn: t.trialEndsOn, features: [...t.features] }, host: { mode: c.host.mode, demo: c.host.demo, version: c.host.version, mail: await canMail(c.core, c.db) } };
     },
   }),
   route({ method: 'PATCH', path: '/moi', tag: 'Session', summary: 'Mettre à jour ses coordonnées, sa présence et ses préférences', access: 'connecte', body: z.object({ phone: z.string().trim().max(40).nullable(), presence: z.enum(['disponible', 'occupe', 'absent']), presenceNote: z.string().trim().max(140).nullable(), awayFrom: z.iso.date().nullable(), awayUntil: z.iso.date().nullable(), preferences: z.object({ courriels: z.object({ rythme: z.enum(['aucun', 'heure', 'jour']), sujets: z.array(z.enum(Object.keys(MAIL_TOPICS) as [MailTopic, ...MailTopic[]])).max(8) }) }).partial() }).partial(), async handler(c) {
@@ -173,20 +175,23 @@ export const sessionRoutes: Route[] = [
     if (u!.totpConfirmedAt) throw conflict('La double authentification est déjà active.');
     if (!(await verifyPassword(c.body.password, u!.passwordHash))) throw invalid('Le mot de passe est incorrect.');
     const secret = newTotpSecret();
-    await c.db.update('users', c.user.id, { totpSecret: secret });
+    await c.db.update('users', c.user.id, { totpSecret: await keep(c.core, secret) });
     return { secret, uri: totpUri(BRAND.name, c.user.email, secret) };
   } }),
   route({ method: 'POST', path: '/moi/second-facteur/confirmation', tag: 'Session', summary: 'Activer la double authentification', access: 'connecte', body: z.object({ code: z.string().trim().max(10) }), async handler(c) {
     const u = await c.db.one<any>(`select totp_secret, totp_confirmed_at from users where id = $1`, [c.user.id]);
     if (!u!.totpSecret || u!.totpConfirmedAt) throw conflict('Aucune activation en cours.');
-    if (!(await checkTotp(u!.totpSecret, c.body.code))) throw invalid('Code incorrect. Vérifiez l’heure de votre téléphone, puis réessayez.');
+    const key = await reveal(c.core, u!.totpSecret);
+    const step = key && (await matchTotp(key, c.body.code));
+    if (!step) throw invalid('Code incorrect. Vérifiez l’heure de votre téléphone, puis réessayez.');
     const { codes, hashes } = await newRecoveryCodes();
-    await c.db.update('users', c.user.id, { totpConfirmedAt: new Date().toISOString(), recoveryCodes: hashes });
+    await c.db.update('users', c.user.id, { totpConfirmedAt: new Date().toISOString(), totpStep: step, recoveryCodes: hashes });
     await journal(c.db, c.user, { action: 'second_facteur', objectType: 'utilisateur', objectId: c.user.id, summary: 'Double authentification activée' }, c.requestId);
     return { codes };
   } }),
   route({ method: 'DELETE', path: '/moi/second-facteur', tag: 'Session', summary: 'Retirer la double authentification', access: 'connecte', body: z.object({ password: z.string().max(400) }), async handler(c) {
     if (!(await verifyPassword(c.body.password, (await c.db.one<any>(`select password_hash from users where id = $1`, [c.user.id]))!.passwordHash))) throw invalid('Le mot de passe est incorrect.');
+    if (await c.db.one(`select 1 from settings where key = 'acces' and value->>'secondFacteur' = 'obligatoire'`)) throw conflict('Votre entreprise impose la double authentification. Pour changer de téléphone, demandez une réinitialisation à votre administrateur.');
     await c.db.update('users', c.user.id, { totpSecret: null, totpConfirmedAt: null, recoveryCodes: [] });
     await journal(c.db, c.user, { action: 'second_facteur', objectType: 'utilisateur', objectId: c.user.id, summary: 'Double authentification retirée' }, c.requestId);
   } }),

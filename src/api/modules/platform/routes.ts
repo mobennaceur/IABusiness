@@ -10,7 +10,8 @@ import { AppError, conflict, invalid, notFound } from '../../kernel/errors.ts';
 import { journal, platformJournal } from '../../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../../kernel/route.ts';
 import { openFeatures } from '../../kernel/tenancy.ts';
-import { checkTotp, newTotpSecret, totpUri } from '../../kernel/totp.ts';
+import { matchTotp, newTotpSecret, totpUri } from '../../kernel/totp.ts';
+import { keep, reveal } from '../../kernel/vault.ts';
 import { cookie, inviteLink, LOCK_MINUTES, MAX_FAILURES, weakness } from '../session.ts';
 import { balance, creditInvoice, draftInvoice, forecast, issueInvoice, missingBuyer, missingIssuer, recordPayment, reopen, runBilling, setting, UNPAID } from './billing.ts';
 import { invoicePdf } from './invoice-pdf.ts';
@@ -37,7 +38,7 @@ const sessionRoutes: Route[] = [
       if (u?.locked) throw new AppError(429, 'verrouille', `Trop d’essais. Réessayez dans ${LOCK_MINUTES} minutes.`);
       if (!u || !ok) { if (u) await miss(); throw new AppError(401, 'identifiants', 'Adresse ou mot de passe incorrect.'); }
       if (u.totpConfirmedAt && !c.body.code) return Response.json({ secondFactor: true });
-      if (u.totpConfirmedAt && !(await checkTotp(u.totpSecret, c.body.code ?? ''))) { await miss(); throw new AppError(401, 'second_facteur', 'Code refusé.'); }
+      if (u.totpConfirmedAt) { const step = await matchTotp((await reveal(c.core, u.totpSecret)) ?? '', c.body.code ?? '', Number(u.totpStep)); if (!step || !(await c.db.one(`update platform_users set totp_step = $2 where id = $1 and totp_step < $2 returning id`, [u.id, step]))) { await miss(); throw new AppError(401, 'second_facteur', 'Code refusé.'); } }
       const { token, expiresAt } = await c.db.tx(async (t) => { const s = await openPlatformSession(t, u.id, c.request, c.request.headers.get('x-client-ip') ?? undefined); await platformJournal(t, { id: u.id, firstName: u.firstName, lastName: u.lastName }, { action: 'connexion', objectType: 'session', summary: 'Session d’exploitation ouverte' }); return s; });
       return Response.json(c.core.mode === 'navigateur' ? { token, expiresAt } : { expiresAt }, { headers: { 'cache-control': 'no-store', ...(c.core.mode === 'serveur' ? { 'set-cookie': cookie(c.request, PLATFORM_COOKIE, token, SESSION_HOURS * 3600) } : {}) } });
     },
@@ -59,8 +60,8 @@ const sessionRoutes: Route[] = [
     await c.db.q(`update platform_sessions set revoked_at = now() where user_id = $1 and id <> $2 and revoked_at is null`, [c.operator.id, c.sessionId]);
     await log(c, 'modifier', 'compte', c.operator.id, 'Mot de passe changé');
   } }),
-  route({ method: 'POST', path: '/plateforme/moi/double-authentification', tag: 'Exploitation', summary: 'Préparer la double authentification', access: { plateforme: 'connecte' }, async handler(c) { const secret = newTotpSecret(); await c.db.update('platform_users', c.operator.id, { totpSecret: secret, totpConfirmedAt: null }); return { secret, uri: totpUri(`${BRAND.name} exploitation`, c.operator.email, secret) }; } }),
-  route({ method: 'POST', path: '/plateforme/moi/double-authentification/confirmation', tag: 'Exploitation', summary: 'Confirmer la double authentification', access: { plateforme: 'connecte' }, body: z.object({ code: z.string() }), async handler(c) { const u = (await c.db.one<any>(`select totp_secret from platform_users where id = $1`, [c.operator.id]))!; if (!u.totpSecret || !(await checkTotp(u.totpSecret, c.body.code))) throw invalid('Code refusé. Vérifiez l’heure de votre téléphone.'); await c.db.update('platform_users', c.operator.id, { totpConfirmedAt: new Date().toISOString() }); await log(c, 'modifier', 'compte', c.operator.id, 'Double authentification activée'); } }),
+  route({ method: 'POST', path: '/plateforme/moi/double-authentification', tag: 'Exploitation', summary: 'Préparer la double authentification', access: { plateforme: 'connecte' }, async handler(c) { const secret = newTotpSecret(); await c.db.update('platform_users', c.operator.id, { totpSecret: await keep(c.core, secret), totpConfirmedAt: null }); return { secret, uri: totpUri(`${BRAND.name} exploitation`, c.operator.email, secret) }; } }),
+  route({ method: 'POST', path: '/plateforme/moi/double-authentification/confirmation', tag: 'Exploitation', summary: 'Confirmer la double authentification', access: { plateforme: 'connecte' }, body: z.object({ code: z.string() }), async handler(c) { const u = (await c.db.one<any>(`select totp_secret from platform_users where id = $1`, [c.operator.id]))!; const key = await reveal(c.core, u.totpSecret); const step = key && (await matchTotp(key, c.body.code)); if (!step) throw invalid('Code refusé. Vérifiez l’heure de votre téléphone.'); await c.db.update('platform_users', c.operator.id, { totpConfirmedAt: new Date().toISOString(), totpStep: step }); await log(c, 'modifier', 'compte', c.operator.id, 'Double authentification activée'); } }),
 ];
 
 /* ---------- Entreprises ---------- */

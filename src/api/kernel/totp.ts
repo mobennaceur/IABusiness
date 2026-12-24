@@ -14,13 +14,16 @@ export async function totpAt(secret: string, step: number): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, counter.buffer as ArrayBuffer)), o = h[19]! & 15;
   return String((((h[o]! & 127) << 24) | (h[o + 1]! << 16) | (h[o + 2]! << 8) | h[o + 3]!) % 1_000_000).padStart(6, '0');
 }
-/** Accepte le pas courant, le précédent et le suivant : une horloge de téléphone dérive de quelques secondes. */
-export async function checkTotp(secret: string, code: string, now = Date.now()): Promise<boolean> {
+/**
+ * Pas de temps auquel correspond un code, ou rien s'il est refusé. Le pas courant, le précédent et le suivant sont admis : une horloge de
+ * téléphone dérive de quelques secondes. `after` est le dernier pas employé : un code lu par-dessus l'épaule ne sert pas une seconde fois.
+ */
+export async function matchTotp(secret: string, code: string, after = 0, now = Date.now()): Promise<number | null> {
   const wanted = code.replace(/\s/g, ''), step = Math.floor(now / 30_000);
-  if (!/^\d{6}$/.test(wanted)) return false;
-  let ok = false;
-  for (const s of [step - 1, step, step + 1]) if ((await totpAt(secret, s)) === wanted) ok = true;
-  return ok;
+  if (!/^\d{6}$/.test(wanted)) return null;
+  let found: number | null = null;
+  for (const s of [step - 1, step, step + 1]) if (s > after && (await totpAt(secret, s)) === wanted) found = s;
+  return found;
 }
 export const totpUri = (issuer: string, account: string, secret: string): string => `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 /** Dix codes de secours, montrés une fois ; seules leurs empreintes sont gardées. */

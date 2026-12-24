@@ -18,7 +18,7 @@ Plusieurs entreprises partagent une même base. La séparation ne repose pas sur
 ## Accès des personnes
 
 - **Mots de passe** : douze caractères au moins, dérivés par PBKDF2 (SHA-512, 210 000 itérations, sel propre à chaque compte). Cinq échecs verrouillent le compte quinze minutes. Compte inconnu, compte verrouillé et mot de passe faux donnent la même réponse.
-- **Double authentification** : application d'authentification (TOTP), codes de secours à usage unique.
+- **Double authentification** : application d'authentification (TOTP), code refusé s'il a déjà servi, dix codes de secours à usage unique. L'administrateur peut l'imposer à toute l'entreprise : chacun l'active alors avant tout autre écran. Les comptes de l'annuaire suivent la règle de l'annuaire.
 - **Connexion unique** : OpenID Connect avec PKCE, contrôle complet du jeton d'identité (signature, émetteur, destinataire, dates, `nonce`). Testée sur un double de fournisseur.
 - **Sessions** : jeton aléatoire dont seule l'empreinte est en base, douze heures au plus, deux heures d'inactivité. Chacun voit ses appareils connectés et peut les fermer.
 - **Liens d'invitation et de réinitialisation** : à usage unique, à durée limitée, empreinte seule en base.
@@ -29,7 +29,7 @@ Les droits se décident ensuite sur le rôle et sur le lien avec l'affaire : [pe
 
 ## Secrets
 
-Les secrets des connecteurs, des fournisseurs d'IA, de la connexion unique et du paiement sont chiffrés en AES-256-GCM. La clé, `ADJUGO_SECRET_KEY`, vient de l'environnement. Une copie de la base volée ne livre donc aucun secret. Sans clé, l'application refuse d'en enregistrer un. Un secret enregistré n'est jamais réaffiché, et une sauvegarde téléchargée par une entreprise n'en contient aucun.
+Les secrets des connecteurs, des fournisseurs d'IA, de la connexion unique, du paiement et des seconds facteurs sont chiffrés en AES-256-GCM. La clé, `ADJUGO_SECRET_KEY`, vient de l'environnement. Une copie de la base volée ne livre donc aucun secret. Sans clé, l'application refuse d'en enregistrer un. Un secret enregistré n'est jamais réaffiché, et une sauvegarde téléchargée par une entreprise n'en contient aucun.
 
 ## Fichiers et réseau
 

@@ -7,7 +7,7 @@ import { AppError } from './errors.ts';
 import { loadTenant, type Tenant } from './tenancy.ts';
 
 /** Coffre des secrets de connecteurs : chiffrés avant d'entrer en base, avec une clé que la base ne connaît pas. */
-export interface Vault { ready: boolean; seal(plain: string): Promise<string>; open(sealed: string): Promise<string> }
+export interface Vault { ready: boolean; seal(plain: string): Promise<string>; open(sealed: string): Promise<string>; /** Chiffré avec une clé qui n'est plus la clé courante. */ stale(sealed: string): boolean }
 export interface Mail { to: string; subject: string; text: string; html?: string; replyTo?: string; attachments?: { name: string; type: string; bytes: Uint8Array }[] }
 export interface Mailer { ready: boolean; from: string; send(m: Mail): Promise<void> }
 
@@ -39,7 +39,7 @@ export interface Core {
 }
 export interface Host extends Core { tenant: Tenant; /** Base bornée aux lignes de l'entreprise. */ db: Db; demo: boolean }
 
-export const noVault: Vault = { ready: false, async seal() { throw new AppError(409, 'coffre', 'Le coffre des secrets n’est pas ouvert : définissez ADJUGO_SECRET_KEY sur le serveur.'); }, async open() { throw new AppError(409, 'coffre', 'Le coffre des secrets n’est pas ouvert : définissez ADJUGO_SECRET_KEY sur le serveur.'); } };
+export const noVault: Vault = { ready: false, stale: () => false, async seal() { throw new AppError(409, 'coffre', 'Le coffre des secrets n’est pas ouvert : définissez ADJUGO_SECRET_KEY sur le serveur.'); }, async open() { throw new AppError(409, 'coffre', 'Le coffre des secrets n’est pas ouvert : définissez ADJUGO_SECRET_KEY sur le serveur.'); } };
 export const noMail: Mailer = { ready: false, from: '', async send() { throw new AppError(409, 'courriel', 'L’envoi de courriels n’est pas configuré sur ce serveur.'); } };
 
 export type CoreOptions = Omit<Core, 'platform' | 'at' | 'forget' | 'vault' | 'mail' | 'net' | 'origin' | 'showcase'> & Partial<Pick<Core, 'vault' | 'mail' | 'net' | 'origin' | 'showcase'>>;

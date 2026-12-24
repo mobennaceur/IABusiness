@@ -50,12 +50,14 @@ export async function identify(core: Core, request: Request): Promise<Identity> 
     await meter(host.db, 'appels_api');
     return { host, user, sessionId: null, via: 'cle' };
   }
-  const s = await core.platform.one<{ id: string; tenantId: string; userId: string; stale: boolean }>(`
-    select id, tenant_id, user_id, last_seen_at < now() - interval '1 minute' as stale from sessions
+  const s = await core.platform.one<{ id: string; tenantId: string; userId: string; method: SignInMethod; stale: boolean }>(`
+    select id, tenant_id, user_id, method, last_seen_at < now() - interval '1 minute' as stale from sessions
     where id = $1 and revoked_at is null and expires_at > now() and last_seen_at > now() - make_interval(mins => $2)`, [hash, IDLE_MINUTES]);
   const host = s && (await core.at(s.tenantId)), user = host && (await loadPrincipal(host.db, s.userId));
   if (!s || !host || !user) throw unauthenticated('Session expirée. Reconnectez-vous.');
   if (s.stale) await core.platform.q(`update sessions set last_seen_at = now() where id = $1`, [s.id]);
+  // L'annuaire de l'entreprise a sa propre règle, et un compte de démonstration n'a pas de mot de passe à protéger.
+  if (s.method === 'connexion_unique' || s.method === 'demonstration') user.mustEnrol = false;
   return { host, user, sessionId: s.id, via: 'session' };
 }
 

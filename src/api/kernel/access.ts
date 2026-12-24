@@ -18,11 +18,14 @@ export interface Principal {
   divisions: string[];
   /** Mot de passe attribué par un tiers, à changer avant tout usage. */
   mustChangePassword: boolean;
+  /** L'entreprise impose un second facteur que la personne n'a pas encore activé. */
+  mustEnrol: boolean;
 }
 
 export async function loadPrincipal(db: Db, userId: string): Promise<Principal | undefined> {
   const u = await db.one<any>(`
     select u.id, u.email, u.first_name, u.last_name, u.job_title, u.division_id, u.activity_id, u.must_change_password,
+      u.totp_confirmed_at is null and exists (select 1 from settings where key = 'acces' and value->>'secondFacteur' = 'obligatoire') as must_enrol,
       coalesce((select jsonb_agg(jsonb_build_object('key', r.key, 'name', r.name) order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles,
       coalesce((select array_agg(distinct p) from user_roles ur join roles r on r.id = ur.role_id, unnest(r.permissions) p where ur.user_id = u.id), '{}') as permissions,
       coalesce((select array_agg(id) from activities where lead_id = u.id and active), '{}') as leads,

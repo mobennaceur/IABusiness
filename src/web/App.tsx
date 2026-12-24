@@ -3,8 +3,9 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 import { TourProvider } from './demo/Tour.tsx';
 import { Entry } from './entry/Entry.tsx';
+import { Enrol } from './entry/SecondFactor.tsx';
 import { FirstPassword } from './entry/SignIn.tsx';
-import { api, setToken, whenExpired } from './lib/api.ts';
+import { api, setToken, whenExpired, whenGated } from './lib/api.ts';
 import { SessionProvider, settingsOnly, useApi, useSession } from './lib/hooks.tsx';
 import { Guard } from './shell/Guard.tsx';
 import { Shell } from './shell/Shell.tsx';
@@ -24,6 +25,8 @@ export function App() {
   const quit = useCallback(() => { setOut(true); void q.invalidateQueries({ queryKey: ['/etat'] }); }, [q]), leave = useCallback(() => { setToken(null); quit(); go('/', { replace: true }); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q, quit, go]);
   const again = useCallback(async () => { await me.refetch(); setOut(false); }, [me]);
   useEffect(() => whenExpired(quit), [quit]);
+  // L'entreprise vient d'imposer un second facteur : le profil relu mène à sa mise en place.
+  useEffect(() => whenGated(() => void q.invalidateQueries({ queryKey: ['/moi'] })), [q]);
   useEffect(() => { document.title = operating ? 'Adjugo, exploitation' : 'Adjugo'; }, [operating]);
   if (state.error && !state.data) return <Body className="pt-6"><Notice tone="critique" title="L’application ne répond pas">{state.error.message}</Notice></Body>;
   if (!state.data || (me.isPending && !out && !operating)) return <Body className="pt-6"><Skeleton lines={6} /></Body>;
@@ -32,6 +35,7 @@ export function App() {
   const inside = operating ? <Suspense fallback={<Body className="pt-6"><Skeleton lines={8} /></Body>}><Guard at={pathname}><Platform state={state.data} /></Guard></Suspense>
     : out || me.error ? <Entry state={state.data} onDone={() => void enter()} />
       : me.data?.mustChangePassword ? <FirstPassword name={me.data.firstName} onDone={() => void me.refetch()} onLeave={() => { void api.del('/session').catch(() => {}); leave(); }} />
+        : me.data?.mustEnrol ? <Enrol name={me.data.firstName} onDone={() => void me.refetch()} onLeave={() => { void api.del('/session').catch(() => {}); leave(); }} />
         : <SessionProvider leave={leave} fallback={<Body className="pt-6"><Skeleton lines={8} /></Body>}><Shell><Guard at={pathname}><Suspense fallback={<Body className="pt-6"><Skeleton lines={8} /></Body>}><Pages /></Suspense></Guard></Shell></SessionProvider>;
   return state.data.showcase ? <TourProvider refresh={again}>{inside}</TourProvider> : inside;
 }
