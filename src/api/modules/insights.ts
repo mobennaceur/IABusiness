@@ -12,6 +12,7 @@ import { normalize } from '@engine/text.ts';
 import type { AffairRow } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
+import { notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
 import { patchOf, route, type Route } from '../kernel/route.ts';
 import { EVALUATORS } from './gates.ts';
@@ -150,6 +151,6 @@ export const insightRoutes: Route[] = [
     return { sample: past.length, imported: past.filter((d) => d.id.startsWith('pas_')).length, baseRate: base, quality: measure(rows, base), live: kept.length ? { n: kept.length, brier: kept.reduce((n, k) => n + (k.probability - Number(k.outcome === 'gagnee')) ** 2, 0) / kept.length } : null, factors: (Object.keys(FACTORS) as FactorKey[]).map((key, i) => ({ key, ...FACTORS[key], start: FACTORS[key].mean, weight: round(model.beta[i + 1]!, 2), spread: round(Math.sqrt(model.cov[i + 1]![i + 1]!), 2), known: rows.filter((r) => r.x[key] !== undefined).length })) };
   } }),
   route({ method: 'GET', path: '/affaires/:affairId/taches/:taskId/ressources', tag: 'Tâches', summary: 'Personnes les mieux placées pour une tâche', access: { affaire: ['tache.affecter', 'tache.affecter.activite'] }, async handler(c) {
-    const t = await c.db.one<any>(`select skills, activity_id, due_on from tasks where id = $1 and affair_id = $2`, [c.params.taskId, c.affair.id]); if (!t) return []; return suggestPeople(c.db, t);
+    const t = await c.db.one<any>(`select skills, activity_id, due_on from tasks where id = $1 and affair_id = $2`, [c.params.taskId, c.affair.id]); if (!t) throw notFound('Tâche'); return suggestPeople(c.db, t);
   } }),
 ];

@@ -31,7 +31,10 @@ export class Desk {
   constructor(readonly host: Host, readonly affair: Affair, readonly agent: AgentKey | 'assistant', readonly runId: string, readonly userId: string | null, readonly instruction: string | null, private toolbox: Map<string, Tool>) { this.db = host.db; this.path = `/affaires/${affair.id}`; }
 
   /** Lève si quelqu'un a arrêté la mission. */
-  async alive(): Promise<void> { if ((await this.db.one<any>(`select status from agent_runs where id = $1`, [this.runId]))?.status === 'annulee') throw new Stopped(); }
+  async alive(): Promise<void> {
+    // Rend la main entre deux outils : avec une base embarquée, une mission longue ne doit pas faire attendre l'écran, ni une demande d'arrêt.
+    await new Promise((ok) => setTimeout(ok)); if ((await this.db.one<any>(`select status from agent_runs where id = $1`, [this.runId]))?.status === 'annulee') throw new Stopped();
+  }
   async step(kind: 'outil' | 'message' | 'proposition' | 'erreur', label: string, input?: unknown, output?: unknown, durationMs = 0): Promise<void> {
     await this.db.insert('agent_steps', { id: newId('ags'), runId: this.runId, position: this.position++, kind, label: truncate(label, 200), input: input === undefined ? null : input, output: output === undefined ? null : brief(output), durationMs });
   }

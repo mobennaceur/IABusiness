@@ -208,6 +208,17 @@ export async function installDemo(s: Scene): Promise<void> {
     done(id);
   }
 
+  /* ---------- Contexte concurrentiel, prévisions et missions d'agents ---------- */
+  await say(92, 'Prévisions et agents');
+  const affairs = new Map((await db.q<any>(`select a.id, a.name, a.stage, a.owner_id from affairs a where a.stage not in ('resultat', 'rex', 'cloture')`)).map((a) => [a.name as string, a])), of = (name: string) => affairs.get(name)!;
+  for (const [name, context] of [['Modernisation de la maintenance terrain', { incumbent: 'concurrent', rivals: 5, relation: 1, note: 'Le prestataire en place tient la maintenance de Carl Source.' }], ['Maintien en condition opérationnelle du système d’information', { incumbent: 'aucun', rivals: 3, relation: 2 }], ['Refonte de l’extranet locataires', { incumbent: 'concurrent', rivals: 4, relation: 2 }], ['Supervision des bornes de recharge', { rivals: 4, relation: 1 }]] as const) if (of(name)) await by(of(name).ownerId).put(`/affaires/${of(name).id}/contexte`, context);
+  for (const a of affairs.values()) {
+    const c = by(a.ownerId), wait = (await db.q<any>(`select id from tasks where affair_id = $1 and review = 'a_revoir'`, [a.id])).map((t) => t.id); if (wait.length && a.name !== 'Modernisation de la maintenance terrain') await c.post(`/affaires/${a.id}/plan/relecture`, { ids: wait, decision: 'garder' });
+    if (a.stage !== 'qualification') await c.post(`/affaires/${a.id}/prevision`);
+  }
+  const team = of('Modernisation de la maintenance terrain'), first = of('Migration du système d’information industriel');
+  if (team) await by(team.ownerId).post(`/affaires/${team.id}/agents`, {}); if (first) await by(first.ownerId).post(`/affaires/${first.id}/agents`, { agents: ['exigences', 'offres', 'competences', 'conformite'] }); await idle();
+
   await say(95, 'Mise en place du calendrier');
   await db.tx(async (t) => { await spread(t, marks, now); });
   // Personne ne s'est encore connecté : ces sessions n'ont servi qu'au chargement.
