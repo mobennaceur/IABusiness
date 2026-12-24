@@ -1,6 +1,6 @@
 # Tests
 
-Relevé du 24 décembre 2026, version 2.0.0 : @TOTAL@ tests sur les moteurs, l'API et le serveur, dont @API@ sur l'API rejoués sur PostgreSQL 16, et @E2E@ parcours dans Chrome.
+Relevé du 24 décembre 2026, version 2.0.0 : 761 tests sur les moteurs, l'API et le serveur, dont 314 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
 
 ## Lancer les tests
 
@@ -86,7 +86,7 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 
 ## Vérifié à la main
 
-- Chaque bouton de chaque écran, avec huit comptes et la console de l'exploitant (`ARPENTE=15`) : 94 écrans, sans écran cassé ni erreur de script.
+- Chaque écran avec huit comptes et la console de l'exploitant (`ARPENTE=15`) : 94 écrans, 997 actions, aucun écran cassé ni erreur de script.
 - Chiffrages exportés puis recalculés dans LibreOffice, valeurs enregistrées retirées : 24 classeurs, 400 formules, mêmes montants qu'à l'écran.
 - Factures passées au contrôle des règles EN 16931 : aucune erreur.
 - Présentations, documents Word et PDF produits, ouverts dans LibreOffice et relus page par page.
