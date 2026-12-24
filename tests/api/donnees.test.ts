@@ -39,6 +39,14 @@ it('remet en ordre, à la mise à niveau, les tâches dont le document est déj�
   await b.db.q(`update tasks set status = 'en_cours', progress = 60 where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [id]); await b.root.q(`delete from schema_migrations where name like '003%'`);
   expect(await migrate(b.root, all)).toEqual(['003_tache_du_document']); expect(await of(id)).toEqual({ status: 'a_valider', progress: 90 }); expect(await of(other)).toEqual(untouched);
 });
+it('reprend une entreprise de la version 1.0 : abonnement ouvert, rôles livrés complétés, rôles sur mesure intacts', async () => {
+  await start(); const { adoptTenants } = await import('../../src/api/modules/platform/provision.ts'), of = async (key: string) => (await b.db.one<any>(`select permissions from roles where key = $1`, [key]))!.permissions as string[];
+  // L'état d'une base 1.0 : ni abonnement, ni permission des fonctions ajoutées depuis. L'administrateur avait aussi retiré un droit ancien.
+  await b.root.q(`delete from subscriptions where tenant_id = $1`, [b.host.tenant.id]); await b.db.q(`update roles set permissions = array(select p from unnest(permissions) p where p !~ '^(offre|agent|donnees)[.]' and p not in ('admin.abonnement', 'admin.securite', 'client.gerer'))`); await b.db.insert('roles', { id: 'rol_mesure', key: 'mesure', name: 'Sur mesure', description: '', system: false, permissions: ['affaire.creer'] });
+  expect(await adoptTenants(b.core)).toBe(1); expect(await adoptTenants(b.core)).toBe(0);
+  const seats = (await b.db.one<any>(`select count(*)::int as n from users where active and licensed`))!.n; expect(await b.root.one<any>(`select status, paid_seats, unit_amount_cents from subscriptions where tenant_id = $1`, [b.host.tenant.id])).toEqual({ status: 'active', paidSeats: seats, unitAmountCents: 1500 });
+  expect(await of('commercial')).toEqual(expect.arrayContaining(['agent.utiliser', 'offre.voir'])); expect(await of('commercial')).not.toContain('client.gerer'); expect(await of('administrateur')).toContain('admin.abonnement'); expect(await of('mesure')).toEqual(['affaire.creer']);
+});
 it('compte les jours à l’heure de Paris, côté base aussi', async () => {
   await start(); const { today } = await import('../../src/shared/dates.ts');
   expect(await b.db.one<any>(`select ('2027-07-14T22:30:00Z'::timestamptz)::date as ete, ('2027-01-14T22:30:00Z'::timestamptz)::date as hiver, current_date as jour`)).toEqual({ ete: '2027-07-15', hiver: '2027-01-14', jour: today() });

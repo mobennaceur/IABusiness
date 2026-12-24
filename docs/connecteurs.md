@@ -18,7 +18,7 @@ Chaque connecteur appelle réellement le service qu'il nomme. Tant que ses ident
 | Webhook sortant | Appel signé vers votre système, à l'événement ou depuis une étape de workflow | À l'événement |
 | Webhook entrant | Adresse où un autre système dépose une consultation | À la réception |
 
-La connexion unique (OpenID Connect) se règle dans *Administration > Connexion unique*. Elle est décrite dans le [guide administrateur](guide-administrateur.md#connexion-unique).
+La connexion unique (OpenID Connect) se règle dans *Administration > Authentification*. Elle est décrite dans le [guide administrateur](guide-administrateur.md#connexion-unique).
 
 Word, Excel, PowerPoint et PDF n'ont pas besoin de connecteur : l'application lit et écrit ces formats elle-même.
 

@@ -4,10 +4,9 @@ import type { ReactNode } from 'react';
 import { Bot, Building2, Database, FileType2, GitPullRequestArrow, Gauge, KeyRound, ListChecks, LogIn, ReceiptEuro, Ruler, ScrollText, ShieldCheck, Users as UsersIcon, type LucideIcon } from 'lucide-react';
 import type { Permission } from '@shared/permissions.ts';
 import type { Feature } from '@shared/saas.ts';
-import { Sso } from '../connectors/Sso.tsx';
 import { useSession } from '../lib/hooks.tsx';
 import { Body, Card, cx, Empty, PageHeader, Select } from '../ui/index.tsx';
-import { Roles, Users } from './Access.tsx';
+import { Authentication, Roles, Users } from './Access.tsx';
 import { Ai } from './Ai.tsx';
 import { Data } from './Data.tsx';
 import { Estimating, Organisation, RateCards, Templates } from './References.tsx';
@@ -18,7 +17,7 @@ interface Page { key: string; label: string; group: string; icon: LucideIcon; ne
 const PAGES: Page[] = [
   { key: 'utilisateurs', label: 'Utilisateurs', group: 'Accès', icon: UsersIcon, need: ['admin.utilisateurs'], view: () => <Users /> },
   { key: 'roles', label: 'Rôles et permissions', group: 'Accès', icon: ShieldCheck, need: ['admin.roles'], view: () => <Roles /> },
-  { key: 'connexion', label: 'Connexion unique', group: 'Accès', icon: LogIn, need: ['admin.integrations'], feature: 'sso', view: () => <Sso /> },
+  { key: 'connexion', label: 'Authentification', group: 'Accès', icon: LogIn, need: ['admin.securite'], view: () => <Authentication /> },
   { key: 'organisation', label: 'Divisions et activités', group: 'Référentiels', icon: Building2, need: ['admin.organisation'], view: () => <Organisation /> },
   { key: 'chiffrage', label: 'Abaques et services', group: 'Référentiels', icon: Ruler, need: ['admin.referentiels'], view: () => <Estimating /> },
   { key: 'grilles', label: 'Grilles tarifaires', group: 'Référentiels', icon: ReceiptEuro, need: ['admin.referentiels'], view: () => <RateCards /> },

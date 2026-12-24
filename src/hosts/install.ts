@@ -8,7 +8,7 @@ import { recoverJobs, enqueue } from '../api/kernel/jobs.ts';
 import { dropShowcase } from '../api/kernel/tables.ts';
 import { ensureWorkflow } from '../api/modules/workflow-engine.ts';
 import { runBilling } from '../api/modules/platform/billing.ts';
-import { installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
+import { adoptTenants, installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
 import { installDemo } from '../db/seed/demo.ts';
 import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
@@ -32,6 +32,7 @@ export async function boot(o: BootOptions): Promise<Booted> {
   let fresh = false;
   try {
     await installPlatform(core);
+    await adoptTenants(core);
     if (o.showcase) {
       const half = await root.one(`select 1 from settings where tenant_id = $1 and key = $2`, [SHOWCASE, LOADING]);
       if (half) await unload(root, o.mode);
