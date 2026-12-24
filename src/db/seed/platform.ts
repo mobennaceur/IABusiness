@@ -66,7 +66,9 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
     await profile(id, o.name, o.siren, o.city, o.method ?? 'virement');
     if (start) steps.push(...await story(core, id, start, { unpaid: o.unpaid, method: o.method, added: o.added && { day: addDays(now, -o.added[1]), people: Array.from({ length: o.added[0] }, (_, i) => { const p = person(n++); return { ...p, email: mail(p, 100 + i) }; }) } }));
     else await db.q(`update tenants set created_at = $2, status_since = $2 where id = $1`, [id, `${addDays(now, -24)}T08:00:00Z`]);
-    for (let d = 100; d >= 1; d--) { const day = addDays(now, -d); if (!isBusinessDay(day)) continue; const wave = o.use * (1 + 0.35 * Math.sin(d / 6 + n)) * (start && day < start ? 0 : 1); for (const [metric, rate] of [['connexions', 9], ['documents', 4], ['missions_agents', 3], ['questions', 5]] as const) { const value = Math.round(rate * wave); if (value > 0) counters.push({ tenantId: id, day, metric, value }); } }
+    // Les mesures rares gardent leur reste d'un jour à l'autre : une affaire tous les trois jours reste une affaire entière.
+    const rest = new Map<string, number>();
+    for (let d = 240; d >= 1; d--) { const day = addDays(now, -d); if (!isBusinessDay(day) || day < (start ?? addDays(now, -24))) continue; const wave = o.use * (1 + 0.35 * Math.sin(d / 6 + n)); for (const [metric, rate] of [['connexions', 9], ['affaires', 0.3], ['documents', 4], ['octets', 5_200_000], ['analyses', 0.5], ['taches', 5.4], ['missions_agents', 3], ['questions', 5]] as const) { const total = rate * wave + (rest.get(metric) ?? 0), value = Math.floor(total); rest.set(metric, total - value); if (value > 0) counters.push({ tenantId: id, day, metric, value }); } }
   }
   for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) await x.run();
   await db.insert('usage_counters', counters);

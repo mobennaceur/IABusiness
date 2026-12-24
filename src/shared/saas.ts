@@ -73,7 +73,7 @@ export const PLATFORM_ROLES: Record<PlatformRole, { name: string; description: s
 
 /** Compteurs tenus au fil des actions. */
 export const METRICS = {
-  connexions: 'Connexions', affaires: 'Affaires créées', documents: 'Documents lus', octets: 'Octets déposés', analyses: 'Analyses', taches: 'Tâches générées', missions_agents: 'Missions d’agents', questions: 'Questions à l’assistant', recherches: 'Recherches',
+  connexions: 'Connexions', affaires: 'Affaires créées', documents: 'Documents lus', octets: 'Volume déposé', analyses: 'Analyses', taches: 'Tâches générées', missions_agents: 'Missions d’agents', questions: 'Questions à l’assistant', recherches: 'Recherches',
   exports: 'Exports', imports: 'Imports', appels_api: 'Appels par clé d’API', synchronisations: 'Synchronisations', messages: 'Messages envoyés',
 } as const;
 export type Metric = keyof typeof METRICS;
