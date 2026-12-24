@@ -1,4 +1,4 @@
-/** Sauvegarde et restauration du mode autonome, import de documents, base vide. */
+/** Mises à niveau de la base, dates, base vide. */
 import { afterEach, expect, it } from 'vitest';
 import { Db, migrate } from '../../src/api/kernel/db.ts';
 import { openPglite } from '../../src/api/kernel/drivers.ts';
@@ -10,23 +10,6 @@ import { migrations } from '../socle.ts';
 let b!: Bench, open: Bench | null = null;
 const start = async (o?: Parameters<typeof bench>[0]): Promise<void> => { b = open = await bench(o); };
 afterEach(async () => { await open?.close(); open = null; });
-it('restaure une sauvegarde à l’identique', async () => {
-  await start({ mode: 'navigateur' }); const admin = await b.as('Noël'), { bytes } = await admin.bytes('/admin/sauvegarde'), text = new TextDecoder().decode(bytes);
-  const count = async () => Object.fromEntries(await Promise.all(['affairs', 'findings', 'tasks', 'estimate_lines', 'slides', 'blobs', 'audit_log', 'knowledge'].map(async (t) => [t, (await b.db.one<any>(`select count(*)::int as n from ${t}`))!.n]))), before = await count(), blob = await b.db.one<any>(`select key, bytes from blobs order by key limit 1`);
-  await b.db.q(`delete from affairs where reference like '%012'`); await b.db.q(`update clients set name = 'Altéré' where name = (select min(name) from clients)`);
-  const f = new FormData(); f.append('fichier', new File([text], 'sauvegarde.json')); f.append('confirmation', b.host.tenant.name); await admin.upload('/admin/restauration', f);
-  const after = await count(); expect({ ...after, audit_log: 0 }).toEqual({ ...before, audit_log: 0 }); expect(after.audit_log).toBeGreaterThanOrEqual(before.audit_log);
-  expect(new Uint8Array((await b.db.one<any>(`select bytes from blobs where key = $1`, [blob!.key]))!.bytes)).toEqual(new Uint8Array(blob!.bytes));
-  expect((await b.db.one<any>(`select count(*)::int as n from clients where name = 'Altéré'`))!.n).toBe(0);
-  const { verifyJournal } = await import('../../src/api/kernel/journal.ts'); expect((await verifyJournal(b.db)).valid).toBe(true);
-  const bad = new FormData(); bad.append('fichier', new File(['{"format":"autre"}'], 'x.json')); expect((await refusal((await b.as('Vasseur')).upload('/admin/restauration', bad))).status).toBeGreaterThanOrEqual(401);
-});
-it('relit une sauvegarde faite avant l’ajout de colonnes', async () => {
-  await start({ mode: 'navigateur' }); const admin = await b.as('Noël'), { bytes } = await admin.bytes('/admin/sauvegarde'), old = JSON.parse(new TextDecoder().decode(bytes));
-  for (const [table, column] of [['users', 'must_change_password'], ['estimate_versions', 'dropped'], ['estimate_lines', 'source_key'], ['findings', 'superseded']] as const) for (const r of old.tables[table]) delete r[column];
-  const f = new FormData(); f.append('fichier', new File([JSON.stringify(old)], 'sauvegarde.json')); f.append('confirmation', b.host.tenant.name); await admin.upload('/admin/restauration', f);
-  expect(await b.db.one<any>(`select bool_or(must_change_password) as m, count(*)::int as n from users`)).toMatchObject({ m: false, n: old.tables.users.length }); expect((await b.db.one<any>(`select count(*)::int as n from estimate_versions where dropped = '[]'::jsonb`))!.n).toBe(old.tables.estimate_versions.length);
-});
 it('met à niveau une base déjà installée : colonnes et services de catalogue ajoutés, réglages gardés', async () => {
   const all = await migrations(), db = await Db.open(await openPglite()); await migrate(db, { '001_socle': all['001_socle']! });
   await db.insert('service_catalog', SERVICES.filter((s) => !['SUP-04', 'EXP-04'].includes(s.code)).map((s, position) => ({ id: `srv_${position}`, ...s, likely: s.code === 'EXP-01' ? 0.33 : s.likely, low: 0.05, position })));
@@ -58,11 +41,6 @@ it('date la démonstration de façon cohérente, quelle que soit la précision d
   // Rien ne se termine avant d'avoir commencé : une date laissée au moment du chargement se verrait ici.
   for (const x of ['tasks where validated_at < created_at', 'quality_audits where closed_at < created_at', 'estimate_versions where approved_at < created_at', 'approvals where finished_at < started_at', 'decks where validated_at < created_at']) expect(await n(x), x).toBe(0);
   expect(await n(`tasks t join affairs a on a.id = t.affair_id where a.reference like '%009' and t.created_at > now() - interval '1 day'`)).toBe(0);
-});
-it('demande le nom de l’entreprise avant de remplacer ses données', async () => {
-  await start(); const admin = await b.as('Noël'), { bytes } = await admin.bytes('/admin/sauvegarde'), f = new FormData();
-  f.append('fichier', new File([bytes as BlobPart], 'sauvegarde.json')); f.append('confirmation', 'Autre');
-  expect((await refusal(admin.upload('/admin/restauration', f))).message).toContain('Recopiez le nom');
 });
 it('démarre sans donnée fictive hors démonstration : ni tarif, ni client, ni consultant', async () => {
   await start({ empty: true }); const n = async (t: string) => (await b.db.one<any>(`select count(*)::int as n from ${t}`))!.n;

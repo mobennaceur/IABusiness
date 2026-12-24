@@ -1,6 +1,7 @@
 /** Assemblage de l'API et de la file de travaux. Le même assemblage tourne sur un serveur Node et dans le navigateur. */
 import type { Hono } from 'hono';
 import { afterAffairWrite, mount, route, type Core, type Route } from './kernel/route.ts';
+import { JOB_WORDS } from '../shared/jobs.ts';
 import { recoverJobs, runNext, type JobEnd, type JobHandler } from './kernel/jobs.ts';
 import { notify } from './kernel/notify.ts';
 import { sendAlerts } from './alerts.ts';
@@ -15,6 +16,7 @@ import { aiRoutes } from './modules/ai/admin.ts';
 import { affairRoutes } from './modules/affairs.ts';
 import { analysisEnds, analysisJobs, analysisRoutes } from './modules/analysis.ts';
 import { approvalRoutes } from './modules/approvals.ts';
+import { backupEnds, backupJobs, backupRoutes, sweepTransfers } from './modules/backup.ts';
 import { boardRoutes } from './modules/boards.ts';
 import { calendarRoutes } from './modules/calendar.ts';
 import { clientRoutes } from './modules/clients.ts';
@@ -45,10 +47,9 @@ import { taskJobs, taskRoutes } from './modules/tasks.ts';
 import { autoAdvance, chaseLate } from './modules/workflow-engine.ts';
 import { workflowRoutes } from './modules/workflows.ts';
 
-export const ROUTES: Route[] = [...sessionRoutes, ...ssoRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...calendarRoutes, ...boardRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...connectorRoutes, ...intakeRoutes, ...importRoutes, ...exportRoutes, ...subscriptionRoutes, ...platformRoutes, ...privacyRoutes, ...adminRoutes];
-export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, ...connectorJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await trimSteps(host); await sendReminders(host); await sweep(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id), prelevement: async (host, job) => chargeInvoice(host, job.payload.facture) };
-const ENDS: Record<string, JobEnd> = { ...documentEnds, ...analysisEnds, ...auditEnds, ...agentEnds, ...connectorEnds };
-const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel', prelevement: 'Le prélèvement d’une facture', agent: 'La mission d’un agent', synchronisation: 'Une synchronisation', livraison: 'L’envoi d’un événement', offres: 'La recherche d’offres' };
+export const ROUTES: Route[] = [...sessionRoutes, ...ssoRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...calendarRoutes, ...boardRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...connectorRoutes, ...intakeRoutes, ...importRoutes, ...exportRoutes, ...subscriptionRoutes, ...platformRoutes, ...privacyRoutes, ...backupRoutes, ...adminRoutes];
+export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, ...connectorJobs, ...backupJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await sendReminders(host); }, menage: async (host) => { await trimSteps(host); await sweep(host); await sweepTransfers(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id), prelevement: async (host, job) => chargeInvoice(host, job.payload.facture) };
+const ENDS: Record<string, JobEnd> = { ...documentEnds, ...analysisEnds, ...auditEnds, ...agentEnds, ...connectorEnds, ...backupEnds };
 catalogue.routes = ROUTES;
 
 // Une étape automatique se franchit dès que l'écriture qui la complète est faite, qu'elle vienne d'une personne ou d'un travail de fond.
@@ -60,7 +61,7 @@ export function createApi(core: Core): Hono {
 export interface Runner { kick(): void; idle(): Promise<void>; stop(): void; /** Reprend ce qu'un arrêt a laissé en plan. `alone` : aucun autre processus ne travaille sur cette base. */ recover(alone: boolean): Promise<void> }
 export function createRunner(getCore: () => Core, loops = 1): Runner {
   let running: Promise<void> | null = null, again = false, stopped = false;
-  const onEnd: JobEnd = async (host, job, message) => { await ENDS[job.type]?.(host, job, message); await notify(host.db, [job.createdBy], { kind: 'echec', title: `${JOB_NAMES[job.type] ?? 'Un travail'} a échoué`, body: message, link: job.affairId ? `/affaires/${job.affairId}` : undefined, affairId: job.affairId }); };
+  const onEnd: JobEnd = async (host, job, message) => { await ENDS[job.type]?.(host, job, message); await notify(host.db, [job.createdBy], { kind: 'echec', title: `${JOB_WORDS[job.type]?.[1] ?? 'Un travail'} a échoué`, body: message, link: job.affairId ? `/affaires/${job.affairId}` : undefined, affairId: job.affairId }); };
   const handlers = Object.fromEntries(Object.entries(JOBS).map(([type, run]): [string, JobHandler] => [type, async (host, job, report) => { await run(host, job, report); if (job.affairId && (await host.db.one<{ auto: boolean }>(`select auto_step as auto from affairs where id = $1`, [job.affairId]))?.auto) await host.db.tx((t) => autoAdvance(host, t, job.affairId!)); }]));
   const drain = async () => { while (!stopped && ((await runNext(getCore(), handlers, onEnd)) || (await drainEvents(getCore())) || (await drainIndex(getCore())))); };
   const loop = async () => { do { again = false; await Promise.all(Array.from({ length: loops }, drain)); } while (again && !stopped); };

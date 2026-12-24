@@ -5,14 +5,14 @@ import { num } from '@shared/format.ts';
 import type { Db } from './db.ts';
 import { AppError } from './errors.ts';
 
-export interface Tenant { id: string; slug: string; name: string; kind: TenantKind; status: TenantStatus; trialEndsOn: string | null; features: Set<Feature>; quotas: Quotas }
+export interface Tenant { id: string; slug: string; name: string; kind: TenantKind; status: TenantStatus; trialEndsOn: string | null; /** Opération qui suspend les écritures. */ maintenance: string | null; features: Set<Feature>; quotas: Quotas }
 
 /** Une fonction est ouverte si le réglage général l'ouvre et si rien ne la coupe pour l'entreprise, ou si elle y est ouverte par exception. */
 export const openFeatures = (general: Record<string, boolean>, own: Record<string, boolean>): Set<Feature> => new Set((Object.keys(FEATURES) as Feature[]).filter((f) => own[f] ?? general[f] ?? true));
 
 export async function loadTenant(platform: Db, id: string): Promise<Tenant | undefined> {
-  const t = await platform.one<any>(`select t.id, t.slug, t.name, t.kind, t.status, t.trial_ends_on, t.quotas, t.features, coalesce((select value from platform_settings where key = 'fonctions'), '{}') as general, coalesce((select value from platform_settings where key = 'quotas'), '{}') as defaults from tenants t where t.id = $1`, [id]);
-  return t && { id: t.id, slug: t.slug, name: t.name, kind: t.kind, status: t.status, trialEndsOn: t.trialEndsOn, features: openFeatures(t.general, t.features), quotas: { ...DEFAULT_QUOTAS, ...t.defaults, ...t.quotas } };
+  const t = await platform.one<any>(`select t.id, t.slug, t.name, t.kind, t.status, t.trial_ends_on, t.maintenance, t.quotas, t.features, coalesce((select value from platform_settings where key = 'fonctions'), '{}') as general, coalesce((select value from platform_settings where key = 'quotas'), '{}') as defaults from tenants t where t.id = $1`, [id]);
+  return t && { id: t.id, slug: t.slug, name: t.name, kind: t.kind, status: t.status, trialEndsOn: t.trialEndsOn, maintenance: t.maintenance, features: openFeatures(t.general, t.features), quotas: { ...DEFAULT_QUOTAS, ...t.defaults, ...t.quotas } };
 }
 
 /** Compte une action. L'écriture suit la transaction en cours : une action annulée n'est pas comptée. */

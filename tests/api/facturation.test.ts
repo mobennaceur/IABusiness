@@ -10,6 +10,7 @@ import { frenchVat, vatFor } from '../../src/api/modules/platform/invoices.ts';
 import { hmac } from '../../src/api/modules/platform/payments.ts';
 import { validSiren } from '../../src/api/modules/subscription.ts';
 import { totpAt } from '../../src/api/kernel/totp.ts';
+import { backupOf } from '../archive.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
 let b: Bench, host: Host, id: string, boss: ReturnType<typeof client>, desk: ReturnType<typeof client>;
@@ -143,7 +144,7 @@ it('prélève ensuite avec le moyen de paiement enregistré', async () => {
 it('résilie à l’échéance, garde les factures et supprime les données au terme du délai', async () => {
   const end = (await sub()).periodEnd; expect(await boss.post<any>('/abonnement/resiliation', { reason: 'Changement d’outil' })).toEqual({ endsOn: end }); await boss.del('/abonnement/resiliation'); await boss.post('/abonnement/resiliation', {});
   await runBilling(b.core, { day: end }); expect((await sub()).status).toBe('active'); await runBilling(b.core, { day: addDays(end, 1) }); expect(await sub()).toMatchObject({ status: 'resiliee', endedOn: end });
-  expect((await boss.bytes('/admin/sauvegarde')).bytes.length).toBeGreaterThan(500); const count = (await bills()).length;
+  expect((await backupOf(b, boss)).length).toBeGreaterThan(500); const count = (await bills()).length;
   await runBilling(b.core, { day: addDays(end, 90) }); expect((await q(`select purged_at from tenants where id = $1`, [id]))[0].purgedAt).toBeNull(); await runBilling(b.core, { day: addDays(end, 91) });
   expect((await b.root.one<any>(`select count(*)::int as n from users where tenant_id = $1`, [id]))!.n).toBe(0); expect(await bills()).toHaveLength(count); expect((await refusal(desk.post(`/plateforme/organisations/${id}/statut`, { status: 'active', reason: 'Retour' }))).message).toContain('supprimées');
 });

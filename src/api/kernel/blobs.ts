@@ -11,6 +11,8 @@ export interface BlobStore {
   remove(db: Db, keys: string[]): Promise<void>;
   /** Efface tous les fichiers de l'entreprise de la portée courante. */
   clear(db: Db): Promise<void>;
+  /** Clés rangées pour l'entreprise ; `before` : seulement celles déposées avant cet instant. */
+  list(db: Db, before?: Date): Promise<string[]>;
 }
 export const BLOB_KEY = /^blob_[0-9a-z]{20}$/;
 export const databaseBlobs: BlobStore = {
@@ -27,6 +29,15 @@ export const databaseBlobs: BlobStore = {
   },
   async remove(db, keys) { if (keys.length) await db.q(`delete from blobs where key = any($1::text[])`, [keys]); },
   async clear(db) { await db.q(`delete from blobs`); },
+  async list(db, before) { return (await db.q<{ key: string }>(`select key from blobs where $1::timestamptz is null or created_at < $1`, [before?.toISOString() ?? null])).map((x) => x.key); },
 };
 /** Toutes les clés de fichiers citées par les données de l'entreprise courante. Une nouvelle table qui range un fichier s'ajoute ici : la sauvegarde et le ménage en dépendent. */
 export const FILE_KEYS = `select blob_key as key from document_versions union select photo_key from users where photo_key is not null union select pdf_key from offer_versions where pdf_key is not null union select blob_key from offer_files union select blob_key from imports union select a->>'key' from imports, jsonb_array_elements(attachments) a union select f->>'key' from intake, jsonb_array_elements(files) f`;
+/** Les mêmes, avec les morceaux d'une sauvegarde ou d'une restauration en cours. */
+const HELD = `${FILE_KEYS} union select p #>> '{}' from transfers, jsonb_array_elements(parts) p`;
+/** Efface les fichiers que plus rien ne cite. `before` protège ceux qu'une opération vient de déposer sans les avoir encore rattachés. */
+export async function dropOrphans(blobs: BlobStore, db: Db, before?: Date): Promise<number> {
+  const held = new Set((await db.q<{ key: string }>(HELD)).map((x) => x.key)), lost = (await blobs.list(db, before)).filter((k) => !held.has(k));
+  for (let i = 0; i < lost.length; i += 500) await blobs.remove(db, lost.slice(i, i + 500));
+  return lost.length;
+}

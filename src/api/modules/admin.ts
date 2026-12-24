@@ -1,14 +1,11 @@
 /** Administration : comptes, rôles, organisation, référentiels, circuits, réglages, IA, intégrations, journaux et données. */
 import { z } from 'zod';
-import { toBase64 } from '@shared/bytes.ts';
 import { POLICY_OBJECTS, LINE_NATURES, RESOLVERS, SENIORITIES, SERVICE_TYPES, WORK_FAMILIES, type PolicyObject, type LineNature, type Resolver, type Seniority, type ServiceType, type WorkFamily } from '@shared/domain.ts';
 import { DEFAULT_ROLES, PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { formatDateTime } from '@shared/dates.ts';
 import { ofName, plural } from '@shared/format.ts';
 import { API_KEY_PREFIX } from '../kernel/auth.ts';
-import { tenantTables } from '../kernel/tables.ts';
 import { DEFAULT_SETTINGS } from '../../db/seed/reference.ts';
-import { FILE_KEYS } from '../kernel/blobs.ts';
 import { hashPassword, newId, newToken, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
@@ -17,7 +14,7 @@ import { journal, verifyJournal } from '../kernel/journal.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
-import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
+import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { AGENT_KEYS, type AgentKey } from '@shared/agents.ts';
 import { PURPOSES, type AiSettings, type Purpose } from './ai/gateway.ts';
 import { matches, reasons, redesignate, type ApprovalContext } from './approvals.ts';
@@ -87,49 +84,6 @@ export const SETTINGS: Record<string, { permission: Permission; schema: z.ZodTyp
   conservation: { permission: 'admin.donnees', schema: retention },
   acces: { permission: 'admin.securite', schema: z.object({ secondFacteur: z.enum(['libre', 'obligatoire']) }) },
 };
-
-/* ---------- Sauvegarde ---------- */
-/** Ce qui ne se sauvegarde pas : les accès ouverts, la file de travaux, et les courriels, qui portent des liens. */
-const TRANSIENT = ['sessions', 'api_keys', 'jobs', 'account_tokens', 'outbox'], SECRET = ['secret', 'totp_secret', 'recovery_codes', 'secrets'];
-/** Contenu complet de l'entreprise courante. Les tables viennent du schéma : une table ajoutée plus tard est sauvegardée sans rien changer ici. */
-export async function backup(host: Host, db: Db): Promise<object> {
-  const tables: Record<string, unknown[]> = {};
-  // Les colonnes calculées et les secrets des connecteurs ne quittent pas la base. Les empreintes de mots de passe y figurent, sans quoi une restauration fermerait tous les comptes.
-  for (const { name } of await tenantTables(db, TRANSIENT)) tables[name] = (await db.q<any>(`select to_jsonb(x) - 'tsv' - 'tenant_id'${SECRET.map((k) => ` - '${k}'`).join('')}${name === 'blobs' ? ` - 'bytes'` : ''} as r${name === 'blobs' ? ', key' : ''} from ${name} x`)).map((x) => x.r);
-  // Le contenu des fichiers passe par le stockage choisi, en base ou sur disque.
-  const files = new Map<string, string>();
-  for (const { key } of await db.q<{ key: string }>(FILE_KEYS)) try { files.set(key, toBase64(await host.blobs.get(db, key))); } catch { /* fichier absent du stockage : la fiche du document reste sauvegardée */ }
-  delete tables.blobs;
-  // Le secret de la connexion unique vit dans un réglage : il reste, comme ceux des connecteurs, sur l'installation.
-  tables.settings = (tables.settings as any[]).map((s) => (s.value?.secret ? { ...s, value: { ...s.value, secret: null } } : s));
-  return { format: 'adjugo-sauvegarde', version: 2, entreprise: host.tenant.name, at: new Date().toISOString(), tables, fichiers: Object.fromEntries(files) };
-}
-/** Remplace le contenu de l'entreprise courante. Rien ne touche aux autres : tout passe par sa portée en base. */
-export async function restore(host: Host, db: Db, data: any): Promise<number> {
-  if (data?.format !== 'adjugo-sauvegarde' || data.version !== 2 || typeof data.tables !== 'object') throw invalid('Ce fichier n’est pas une sauvegarde Adjugo de cette version.');
-  const order = await tenantTables(db), names = new Set(order.map((t) => t.name)), unknown = Object.keys(data.tables).filter((t) => !names.has(t) || TRANSIENT.includes(t));
-  if (unknown.length) throw invalid(`Contenu inattendu dans la sauvegarde : ${unknown[0]}.`);
-  await db.q(`select set_config('app.reprise', 'oui', true)`);
-  for (const t of order) for (const c of t.late) await db.q(`update ${t.name} set ${c} = null where ${c} is not null`);
-  for (const t of [...order].reverse()) await db.q(`delete from ${t.name}`);
-  let n = 0;
-  const later: { table: string; column: string; rows: any[] }[] = [], keys = new Map<string, string>();
-  for (const [old, content] of Object.entries((data.fichiers ?? {}) as Record<string, string>)) keys.set(old, await host.blobs.put(db, Uint8Array.from(atob(content), (x) => x.charCodeAt(0)), old));
-  const moved = (row: any) => { for (const k of ['blob_key', 'photo_key', 'pdf_key']) if (row[k]) row[k] = keys.get(row[k]) ?? row[k]; for (const k of ['attachments', 'files']) if (Array.isArray(row[k])) for (const f of row[k]) if (f?.key) f.key = keys.get(f.key) ?? f.key; return row; };
-  for (const t of order) {
-    const rows = data.tables[t.name] ?? [];
-    if (!Array.isArray(rows)) throw invalid(`Table illisible : ${t.name}.`);
-    if (!rows.length || t.name === 'blobs') continue;
-    for (const c of t.late) later.push({ table: t.name, column: c, rows: rows.filter((r: any) => r[c]).map((r: any) => ({ id: r.id, v: r[c] })) });
-    const cols = (await db.q<any>(`select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER' and column_name <> 'tenant_id'`, [t.name])).map((x) => x.columnName as string)
-      // Une sauvegarde faite avant l'ajout d'une colonne ne la connaît pas : la valeur par défaut s'applique, au lieu d'un vide refusé.
-      .filter((x) => rows.some((r: any) => x in r) && !t.late.includes(x)), list = cols.map((x) => `"${x}"`).join(', '), size = t.self ? rows.length : 200;
-    for (let i = 0; i < rows.length; i += size) await db.q(`insert into ${t.name} (${list}) select ${list} from jsonb_populate_recordset(null::${t.name}, $1::jsonb)`, [JSON.stringify(rows.slice(i, i + size).map(moved))]);
-    n += rows.length;
-  }
-  for (const l of later) for (const r of l.rows) await db.q(`update ${l.table} set ${l.column} = $2 where id = $1`, [r.id, r.v]);
-  return n;
-}
 
 export const adminRoutes: Route[] = [
   route({ method: 'GET', path: '/admin/utilisateurs', tag: 'Administration', summary: 'Lister les comptes', access: { profil: 'admin.utilisateurs' }, handler: async (c) => alphabetical(await c.db.q<any>(`select u.id, u.email, u.first_name, u.last_name, u.job_title, u.division_id, u.activity_id, u.active, u.last_login_at, u.locked_until > now() as locked, u.password_hash is not null as has_password, u.licensed, u.photo_key is not null as photo, u.presence, u.totp_confirmed_at is not null as second_factor, u.sso_subject is not null as sso, u.created_at, d.name as division, a.name as activity, coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'key', r.key, 'name', r.name) order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles, (select count(*)::int from sessions s where s.user_id = u.id and s.revoked_at is null and s.expires_at > now()) as sessions from users u left join divisions d on d.id = u.division_id left join activities a on a.id = u.activity_id`), 'lastName', 'firstName').sort((x, y) => +y.active - +x.active) }),
@@ -236,18 +190,5 @@ export const adminRoutes: Route[] = [
   route({ method: 'GET', path: '/admin/journal/export', tag: 'Journaux', summary: 'Exporter le journal (CSV)', access: { profil: 'admin.journaux' }, async handler(c) { const rows = await c.db.q<any>(`select l.seq, l.at, l.actor_label, l.action, l.object_type, l.object_id, a.reference, l.summary, l.hash from audit_log l left join affairs a on a.id = l.affair_id order by l.seq`), cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }, can = (x: Permission) => c.user.permissions.has(x), see = seesOf(can); return file(new TextEncoder().encode(`\ufeff${[['Numéro', 'Date', 'Auteur', 'Action', 'Objet', 'Identifiant', 'Affaire', 'Résumé', 'Empreinte'], ...rows.map((r) => [r.seq, formatDateTime(r.at), r.actorLabel, r.action, r.objectType, r.objectId, r.reference, !r.reference ? r.summary : readable(r.objectType, can) ? redact(r.summary, see) : r.action, r.hash])].map((l) => l.map(cell).join(';')).join('\r\n')}`), 'Journal Adjugo.csv', 'text/csv; charset=utf-8'); } }),
   route({ method: 'GET', path: '/admin/travaux', tag: 'Travaux', summary: 'File des travaux', access: { profil: ['admin.journaux', 'admin.ia'] }, handler: (c) => c.db.q(`select j.id, j.type, j.status, j.attempts, j.max_attempts, j.progress, j.step, j.error, j.created_at, j.started_at, j.finished_at, a.reference, ${PERSON('u', 'person')} from jobs j left join affairs a on a.id = j.affair_id left join users u on u.id = j.created_by order by j.created_at desc limit 100`) }),
   route({ method: 'POST', path: '/admin/travaux/:id/relance', tag: 'Travaux', summary: 'Relancer un travail en échec', access: { profil: ['admin.journaux', 'admin.ia'] }, async handler(c) { if (!(await c.db.q(`update jobs set status = 'en_attente', attempts = 0, run_after = now(), error = null, finished_at = null where id = $1 and status = 'echec' returning id`, [c.params.id])).length) throw conflict('Seul un travail en échec se relance.'); await log(c, 'relancer', 'travail', c.params.id!, 'Travail relancé'); } }),
-  route({ method: 'GET', path: '/admin/sauvegarde', tag: 'Données', summary: 'Télécharger toutes les données de l’entreprise', access: { profil: 'admin.donnees' }, async handler(c) { await log(c, 'exporter', 'donnees', null, 'Sauvegarde complète téléchargée'); return file(new TextEncoder().encode(JSON.stringify(await backup(c.host, c.db))), `Adjugo ${c.host.tenant.slug} ${new Date().toISOString().slice(0, 10)}.json`, 'application/json'); } }),
-  route({
-    method: 'POST', path: '/admin/restauration', tag: 'Données', summary: 'Remplacer les données de l’entreprise par une sauvegarde', access: { profil: 'admin.donnees' }, always: true, upload: { fichier: 'Sauvegarde .json produite par Adjugo.', confirmation: 'Nom de l’entreprise, recopié pour confirmer.' },
-    async handler(c) {
-      const form = await c.request.formData(), f = form.get('fichier');
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
-      if (String(form.get('confirmation') ?? '').trim() !== c.host.tenant.name) throw invalid(`Recopiez le nom de l’entreprise, « ${c.host.tenant.name} », pour confirmer le remplacement de toutes ses données.`);
-      let data: unknown;
-      try { data = JSON.parse(await f.text()); } catch { throw invalid('Ce fichier n’est pas un JSON lisible.'); }
-      const rows = await restore(c.host, c.db, data).catch((e) => { if (e instanceof AppError) throw e; throw invalid(`La sauvegarde n’a pas pu être restaurée, rien n’a été modifié : ${String(e?.message ?? e).slice(0, 160)}`); });
-      return { rows };
-    },
-  }),
 ];
 export type { AiSettings };

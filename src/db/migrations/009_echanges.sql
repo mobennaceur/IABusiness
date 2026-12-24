@@ -25,3 +25,26 @@ create index imports_recent on imports(tenant_id, created_at);
 
 -- Rappels par courriel : une notification déjà envoyée ne repart pas.
 alter table notifications add column mailed_at timestamptz;
+
+-- Sauvegardes et restaurations : l'archive se construit et se reçoit par morceaux, sans jamais tenir entière en mémoire.
+create table transfers (
+  id text primary key,
+  kind text not null check (kind in ('sauvegarde', 'restauration')),
+  status text not null default 'en_attente' check (status in ('reception', 'en_attente', 'en_cours', 'pret', 'termine', 'echec')),
+  name text not null,
+  size bigint not null default 0,     -- octets rangés jusqu'ici
+  expected bigint,                    -- octets annoncés, pour un envoi
+  parts jsonb not null default '[]',  -- fichiers qui portent les morceaux, dans l'ordre
+  progress int not null default 0,
+  step text,
+  error text,
+  stats jsonb not null default '{}',
+  created_by text references users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  finished_at timestamptz,
+  expires_at timestamptz not null
+);
+select app_cloisonner('transfers');
+select app_relier('transfers');
+create index transfers_recent on transfers(tenant_id, created_at);
+

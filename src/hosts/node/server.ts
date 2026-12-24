@@ -48,6 +48,11 @@ function fileBlobs(root: string): BlobStore {
     async get(db, key) { return new Uint8Array(await readFile(path(db.tenant, key))); },
     async remove(db, keys) { for (const k of keys) await rm(path(db.tenant, k), { force: true }); },
     async clear(db) { await rm(join(root, db.tenant), { recursive: true, force: true }); },
+    async list(db, before) {
+      const out: string[] = [], base = join(root, db.tenant);
+      for (const d of await readdir(base).catch(() => [])) for (const f of await readdir(join(base, d)).catch(() => [])) if (BLOB_KEY.test(f) && (!before || ((await stat(join(base, d, f)).catch(() => null))?.mtime ?? before) < before)) out.push(f);
+      return out;
+    },
   };
 }
 /**

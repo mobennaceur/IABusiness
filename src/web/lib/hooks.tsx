@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { JOB_LABELS } from '@shared/jobs.ts';
 import type { Permission } from '@shared/permissions.ts';
 import type { Feature, PresenceStatus, TenantStatus } from '@shared/saas.ts';
 import { api, ApiError } from './api.ts';
@@ -60,7 +61,7 @@ export function useJobs(affairId: string): JobInfo[] {
   }, [data, q, toast]);
   return data;
 }
-export const JOB_LABELS: Record<string, string> = { 'document.lire': 'Lecture du document', analyse: 'Analyse du dossier', plan: 'Génération du plan', audit: 'Audit qualité', chiffrage: 'Chiffrage', proposition: 'Composition de la proposition' };
+export { JOB_LABELS };
 export const running = (jobs: JobInfo[], type: string) => jobs.find((j) => j.type === type && ['en_attente', 'en_cours'].includes(j.status));
 
 export function useDebounced<T>(value: T, ms = 250): T { const [v, set] = useState(value); useEffect(() => { const t = setTimeout(() => set(value), ms); return () => clearTimeout(t); }, [value, ms]); return v; }

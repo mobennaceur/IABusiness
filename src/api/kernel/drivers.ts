@@ -25,6 +25,7 @@ export async function openPglite(dataDir?: string, options: Omit<PGliteOptions, 
   const alone = <T,>(fn: () => Promise<T>): Promise<T> => { const p = tail.then(fn, fn); tail = p.catch(() => {}); return p; };
   const enter = async (s: Scope) => { const k = scopeKey(s); if (k === current) return; current = ''; await pg.exec(scopeSql(s)); current = k; };
   const view = (s: Scope): RawDriver => ({
+    exclusive: true,
     query: (sql, params) => alone(async () => { await enter(s); return wrap(pg).query(sql, params); }),
     exec: (sql) => alone(async () => { await enter(s); return pg.exec(sql); }),
     transaction: (fn) => alone(async () => { await enter(s); return pg.transaction((t) => fn(wrap(t as any))) as any; }),

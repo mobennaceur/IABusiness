@@ -160,6 +160,7 @@ export function mount(core: Core, routes: Route[]): Hono {
       if (auth) {
         if (r.feature && !auth.host.tenant.features.has(r.feature)) throw new AppError(403, 'fonction', `« ${FEATURES[r.feature].label} » n’est pas ouvert pour votre entreprise.`);
         gateSubscription(auth.host, auth.user, r);
+        if (auth.host.tenant.maintenance && r.method !== 'GET') throw new AppError(423, 'maintenance', `${auth.host.tenant.maintenance}. Les écritures reprennent dans quelques instants.`);
       }
       // Le corps est lu avant d'ouvrir une transaction, et contrôlé seulement une fois l'accès accordé.
       let raw: unknown, unreadable = false;

@@ -30,6 +30,7 @@ create table tenants (
   quotas jsonb not null default '{}',
   features jsonb not null default '{}', -- fonctions coupées ou ouvertes pour cette entreprise ; une fonction absente suit le réglage général
   notes text, -- note interne de l'exploitant
+  maintenance text, -- opération qui suspend les écritures, le temps d'une restauration
   purge_on date,
   purged_at timestamptz,
   created_at timestamptz not null default now(),
@@ -457,6 +458,8 @@ create policy exploitation on api_keys to app_plateforme using (true) with check
 grant select, update (last_used_at) on api_keys to app_plateforme;
 -- Signe de vie du processus qui mène le travail : sans lui, un autre le reprend.
 alter table jobs add column beat_at timestamptz;
+-- Tour de rôle entre entreprises : la dernière servie se lit sans parcourir l'historique.
+create index on jobs (tenant_id, started_at);
 create policy exploitation on jobs to app_plateforme using (true) with check (true);
 grant select (id, tenant_id, type, status, attempts, max_attempts, run_after, progress, error, created_at, started_at, beat_at, finished_at), update (status, attempts, started_at, beat_at, finished_at, error, run_after) on jobs to app_plateforme;
 create policy exploitation on ai_calls for select to app_plateforme using (true);
@@ -480,13 +483,17 @@ end $$;
 alter table tenants enable row level security;
 create policy lecture on tenants for select to app_entreprise using (id = current_setting('app.tenant', true));
 create policy exploitation on tenants to app_plateforme using (true) with check (true);
-grant select (id, slug, name, kind, status, status_since, trial_ends_on, sector, size_label, country, logo_key, quotas, features, created_at) on tenants to app_entreprise;
+grant select (id, slug, name, kind, status, status_since, maintenance, trial_ends_on, sector, size_label, country, logo_key, quotas, features, created_at) on tenants to app_entreprise;
 create policy compteur on usage_counters for insert to app_entreprise with check (tenant_id = current_setting('app.tenant', true));
 create policy compteur_suite on usage_counters for update to app_entreprise using (tenant_id = current_setting('app.tenant', true)) with check (tenant_id = current_setting('app.tenant', true));
 grant insert, update on usage_counters to app_entreprise;
 grant select (key, value) on platform_settings to app_entreprise;
 grant select on plans to app_entreprise;
 
+-- Plafond le plus bas entre celui que l'entreprise s'est fixé et celui de l'exploitant ; vide : aucun.
+create function licences_plafond(entreprise text, propre int) returns int language sql stable security definer set search_path = public as $$
+  select least(propre, coalesce((t.quotas->>'licences')::int, (select (value->>'licences')::int from platform_settings where key = 'quotas'))) from tenants t where t.id = entreprise
+$$;
 -- Licences : tout changement d'un compte qui en ouvre ou en libère une laisse une trace chiffrée, dans la même transaction.
 -- Une place ajoutée au-delà de celles déjà facturées se paie au prorata des jours restants ; une place libérée se réutilise sans frais jusqu'à l'échéance.
 create function licences_suivre() returns trigger language plpgsql security definer set search_path = public as $$
@@ -504,7 +511,7 @@ begin
   ouverture := abo.billed_until is null and abo.status in ('active', 'impayee') and jour <= abo.period_start;
   if ouverture then update subscriptions set paid_seats = places, updated_at = now() where id = abo.id; end if;
   if apres then
-    select least(abo.seat_limit, coalesce((t.quotas->>'licences')::int, (select (value->>'licences')::int from platform_settings where key = 'quotas'))) into plafond from tenants t where t.id = entreprise;
+    plafond := licences_plafond(entreprise, abo.seat_limit);
     if plafond is not null and places > plafond then raise exception 'Plafond de % licences atteint.', plafond using errcode = 'P0402'; end if;
     if abo.status in ('active', 'impayee') and places > abo.paid_seats and not ouverture then
       jours := greatest(abo.period_end - jour + 1, 0); duree := abo.period_end - abo.period_start + 1;
@@ -518,3 +525,25 @@ begin
   return null;
 end $$;
 create trigger licences_suivre after insert or delete or update of active, licensed on users for each row execute function licences_suivre();
+-- Après une reprise de sauvegarde, le nombre de licences a pu changer d'un coup : même plafond et même prorata que des comptes ouverts à la main.
+create function licences_recompter(avant int) returns int language plpgsql security definer set search_path = public as $$
+declare entreprise text := current_setting('app.tenant', true); abo record; places int; plafond int; plus int := 0; jour date := (now() at time zone 'Europe/Paris')::date; jours int := 0; duree int := 0; prix int;
+begin
+  select * into abo from subscriptions where tenant_id = entreprise for update;
+  select count(*) into places from users where tenant_id = entreprise and active and licensed;
+  if abo.id is null or places = avant then return places; end if;
+  plafond := licences_plafond(entreprise, abo.seat_limit); prix := coalesce(abo.period_amount_cents, abo.unit_amount_cents);
+  if plafond is not null and places > plafond and places > avant then raise exception 'Cette sauvegarde porte % licences actives, pour un plafond de %.', places, plafond using errcode = 'P0402'; end if;
+  if abo.billed_until is null and abo.status in ('active', 'impayee') and jour <= abo.period_start then
+    update subscriptions set paid_seats = places, updated_at = now() where id = abo.id;
+  elsif abo.status in ('active', 'impayee') and places > abo.paid_seats then
+    plus := places - abo.paid_seats; jours := greatest(abo.period_end - jour + 1, 0); duree := abo.period_end - abo.period_start + 1;
+    insert into seat_events (id, tenant_id, on_day, user_label, delta, seats_after, billable_days, period_days, unit_amount_cents, reason)
+    select 'lic_' || replace(gen_random_uuid()::text, '-', ''), entreprise, jour, null, 1, abo.paid_seats + n, jours, duree, prix, 'Sauvegarde restaurée' from generate_series(1, plus) n;
+    update subscriptions set paid_seats = places, updated_at = now() where id = abo.id;
+  end if;
+  if places - avant - plus <> 0 then
+    insert into seat_events (id, tenant_id, on_day, delta, seats_after, unit_amount_cents, reason) values ('lic_' || replace(gen_random_uuid()::text, '-', ''), entreprise, jour, places - avant - plus, places, prix, 'Sauvegarde restaurée');
+  end if;
+  return places;
+end $$;

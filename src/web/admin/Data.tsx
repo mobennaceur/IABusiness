@@ -1,13 +1,13 @@
 /** Données de l'entreprise : sauvegarde et restauration, conservation, demandes des personnes, destinataires et registre. */
-import { Download, FileUp, RotateCcw, Save, ShieldCheck, Trash2, UserX } from 'lucide-react';
-import { useState } from 'react';
+import { Archive, Download, FileUp, RotateCcw, Save, ShieldCheck, Trash2, UserX } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { formatDay } from '@shared/dates.ts';
-import { listFr, plural } from '@shared/format.ts';
+import { formatDateTime, formatDay } from '@shared/dates.ts';
+import { fileSize, listFr, num, plural } from '@shared/format.ts';
 import { RETENTION, type Retention } from '@shared/privacy.ts';
 import { api, wipeLocal } from '../lib/api.ts';
 import { useAct, useApi, useDownload, useSession } from '../lib/hooks.tsx';
-import { Button, Card, Checkbox, Field, FileDrop, Input, Loader, Modal, NumberInput, Scroll, SearchBox, Segmented, Tag, useAsk } from '../ui/index.tsx';
+import { Button, Card, Checkbox, Field, FileDrop, IconButton, Input, Loader, Meter, Modal, Notice, NumberInput, Scroll, SearchBox, Segmented, Tag, useAsk } from '../ui/index.tsx';
 
 type View = 'sauvegarde' | 'conservation' | 'personnes' | 'registre';
 export function Data() {
@@ -15,12 +15,49 @@ export function Data() {
   return <div className="space-y-5"><Segmented<View> label="Rubrique" value={view} onChange={(v) => set({ vue: v }, { replace: true })} options={[['sauvegarde', 'Sauvegarde'], ['conservation', 'Conservation'], ['personnes', 'Personnes'], ['registre', 'Destinataires et registre']]} />
     {view === 'sauvegarde' ? <Backup /> : <Loader query={q} lines={8}>{(d) => (view === 'conservation' ? <Keep key={JSON.stringify(d.retention)} d={d} /> : view === 'personnes' ? <People d={d} /> : <Register d={d} />)}</Loader>}</div>;
 }
+/** Une archive prête se garde un jour. Elle se construit en tâche de fond : on peut quitter la page. */
 function Backup() {
-  const { me, leave } = useSession(), get = useDownload(), ask = useAsk(), local = me.host.mode === 'navigateur', [f, setF] = useState<File | null>(null), [name, setName] = useState(''), restore = useAct(() => { const b = new FormData(); b.append('fichier', f!); b.append('confirmation', name); return api.upload<any>('/admin/restauration', b); }, { done: (r) => `${plural(r.rows, 'ligne restaurée', 'lignes restaurées')}. Reconnectez-vous.`, silent: true, onDone: () => { setF(null); leave(); } });
-  return <><Card title="Sauvegarde" intro="Tout le contenu de votre entreprise dans un fichier : affaires, documents, offres, réglages et journal. Les clés et secrets des connecteurs n’y figurent pas."><Button icon={Download} onClick={() => void get('/admin/sauvegarde')}>Télécharger une sauvegarde</Button><p className="mt-3 max-w-[80ch] text-xs text-gris">Le fichier n’est pas chiffré et contient des données confidentielles : rangez-le en lieu sûr.{local ? '' : ' Il complète la sauvegarde de la base, faite par l’exploitant du serveur.'}</p></Card>
-    <Card title="Restauration" intro="Remplace toutes les données de l’entreprise par celles du fichier. Si le fichier est refusé, rien n’est modifié."><FileDrop accept=".json" label="Choisir une sauvegarde" onFiles={(l) => { setF(l[0]!); setName(''); }}>Fichier .json produit par Adjugo</FileDrop></Card>
+  const { me } = useSession(), get = useDownload(), ask = useAsk(), local = me.host.mode === 'navigateur', q = useApi<any[]>('/admin/sauvegardes', { refetchInterval: (x: any) => ((x.state.data ?? []).some((t: any) => ['en_attente', 'en_cours'].includes(t.status)) ? 1200 : false) }), [file, setFile] = useState<File | null>(null);
+  const make = useAct(() => api.post<any>('/admin/sauvegardes'), { done: 'Sauvegarde en préparation' }), drop = useAct((id: string) => api.del(`/admin/sauvegardes/${id}`), { done: 'Sauvegarde effacée' }), rows = (q.data ?? []).filter((t) => t.kind === 'sauvegarde'), busy = rows.some((t) => ['en_attente', 'en_cours'].includes(t.status)), last = (q.data ?? []).find((t) => t.kind === 'restauration' && t.status !== 'reception');
+  // Sur un serveur, le navigateur écrit le fichier directement sur le disque : son poids n'occupe pas la mémoire de la page.
+  const fetchIt = (t: any) => { if (local) return void get(`/admin/sauvegardes/${t.id}/fichier`); const a = document.createElement('a'); a.href = `/api/admin/sauvegardes/${t.id}/fichier`; a.download = t.name; a.click(); };
+  return <><Card title="Sauvegarde" intro="Tout le contenu de votre entreprise dans une archive ZIP : affaires, documents, offres, réglages et journal. Les clés et secrets des connecteurs n’y figurent pas." actions={<Button kind="primaire" icon={Archive} busy={make.isPending} disabled={busy} onClick={() => make.mutate()}>Préparer une sauvegarde</Button>}>
+      {rows.length > 0 && <ul className="liste mb-3">{rows.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-filet py-3 text-sm"><span className="min-w-0 flex-[1_1_16rem]"><span className="font-medium">Sauvegarde du {formatDateTime(t.createdAt)}</span><span className="block text-xs text-gris">{t.status === 'pret' ? `${fileSize(t.size)}, ${plural(t.stats.affaires ?? 0, 'affaire')}, ${plural(t.stats.fichiers ?? 0, 'fichier')}. Disponible jusqu’au ${formatDateTime(t.expiresAt)}.${t.stats.absents ? ` ${plural(t.stats.absents, 'fichier manquait', 'fichiers manquaient')} dans le stockage.` : ''}` : t.status === 'echec' ? t.error : (t.step ?? 'En attente')}</span>{busyState(t) && <Meter label="Avancement" value={t.progress} />}</span>{t.status === 'pret' && <Button small icon={Download} onClick={() => fetchIt(t)}>Télécharger</Button>}{t.status === 'echec' && <Tag tone="critique">Échec</Tag>}{!busyState(t) && <IconButton small icon={Trash2} label="Effacer cette sauvegarde" onClick={() => drop.mutate(t.id)} />}</li>)}</ul>}
+      <p className="max-w-[80ch] text-xs text-gris">Une archive n’est pas chiffrée et contient des données confidentielles : rangez-la en lieu sûr. Elle s’efface d’ici au bout de vingt-quatre heures.{local ? '' : ' Elle complète la sauvegarde de la base, faite par l’exploitant du serveur.'}</p></Card>
+    <Card title="Restauration" intro="Remplace toutes les données de l’entreprise par celles d’une archive. Son contenu vous est montré avant, et rien n’est modifié si elle est refusée."><FileDrop accept=".zip" label="Choisir une sauvegarde" onFiles={(l) => setFile(l[0]!)}>Archive .zip produite par Adjugo</FileDrop>
+      {last && <p className="mt-3 text-sm text-gris">{last.status === 'termine' ? `Dernière restauration le ${formatDateTime(last.finishedAt)} : ${plural(last.stats.lignes ?? 0, 'ligne')}, ${plural(last.stats.fichiers ?? 0, 'fichier')}.${toRedo(last.stats)}` : last.status === 'echec' ? `La restauration du ${formatDateTime(last.createdAt)} n’a rien modifié : ${last.error}` : 'Une restauration est en cours.'}</p>}</Card>
     {local && <Card title="Repartir de la démonstration" intro="Efface tout ce que contient ce navigateur et reconstruit le jeu fictif."><Button kind="danger" icon={RotateCcw} onClick={async () => { if ((await ask({ title: 'Effacer et recommencer', action: 'Effacer', danger: true, body: 'Toutes les données de ce navigateur seront effacées et le jeu de démonstration sera reconstruit.' })) !== null) { await wipeLocal(); location.reload(); } }}>Effacer les données locales</Button></Card>}
-    {f && <Modal open onClose={() => setF(null)} title="Remplacer toutes les données" footer={<><Button onClick={() => setF(null)}>Annuler</Button><Button kind="danger" icon={FileUp} busy={restore.isPending} disabled={name.trim() !== me.tenant.name} onClick={() => restore.mutate()}>Restaurer</Button></>}><p className="mb-4 text-sm">Le contenu actuel sera remplacé par celui de « {f.name} ». Téléchargez d’abord une sauvegarde si vous voulez pouvoir revenir en arrière.</p><Field label={`Recopiez « ${me.tenant.name} »`} error={restore.error?.message}>{(id) => <Input id={id} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}</Field></Modal>}</>;
+    {file && <Restore file={file} onClose={() => setFile(null)} />}</>;
+}
+const busyState = (t: any): boolean => ['en_attente', 'en_cours'].includes(t.status);
+/** Ce que la restauration a laissé sans secret, à saisir de nouveau. */
+const toRedo = (s: any): string => { const r = s?.aReconfigurer ?? {}, names = [...(r.connecteurs ?? []), ...(r.modeles ?? []), ...(r.annuaire ? ['la connexion unique'] : [])]; return names.length ? ` À reconfigurer : ${listFr(names)}.` : ''; };
+/** Envoi par morceaux, contrôle de l'archive, confirmation, puis suivi jusqu'au bout. */
+function Restore({ file, onClose }: { file: File; onClose(): void }) {
+  const { me } = useSession(), [sent, setSent] = useState(0), [id, setId] = useState<string | null>(null), [error, setError] = useState<string | null>(null), [ready, setReady] = useState(false), [go, setGo] = useState(false), [name, setName] = useState('');
+  useEffect(() => {
+    let on = true;
+    void (async () => { try {
+      const t = await api.post<any>('/admin/restaurations', { name: file.name.slice(-200), size: file.size }); if (!on) return void api.del(`/admin/sauvegardes/${t.id}`).catch(() => {}); setId(t.id);
+      for (let i = 0; i * t.part < file.size; i++) {
+        const f = new FormData(); f.append('morceau', new File([file.slice(i * t.part, (i + 1) * t.part)], 'morceau'));
+        // Une coupure passagère ne fait pas recommencer : le même morceau repart, trois fois au plus.
+        for (let k = 0; ; k++) { if (!on) return; try { setSent((await api.upload<any>(`/admin/restaurations/${t.id}/morceaux/${i}`, f, 'PUT')).received); break; } catch (e: any) { if (e.status !== 0 || k === 2) throw e; await new Promise((ok) => setTimeout(ok, 1500 * (k + 1))); } }
+      }
+      if (on) setReady(true);
+    } catch (e: any) { if (on) setError(e.message); } })();
+    return () => { on = false; };
+  }, [file]);
+  const seen = useApi<any>(ready && id && !go ? `/admin/restaurations/${id}/controle` : null, { retry: false }), run = useAct(() => api.post(`/admin/restaurations/${id}/lancement`, { confirmation: name }), { silent: true, onDone: () => setGo(true) }), state = useApi<any>(go && id ? `/admin/sauvegardes/${id}` : null, { refetchInterval: 1000 }), s = state.data, over = s?.status === 'termine', failed = over ? null : (error ?? (go ? null : seen.error?.message) ?? (s?.status === 'echec' ? s.error : null)), c = seen.data;
+  const leave = () => { if (id && !go) void api.del(`/admin/sauvegardes/${id}`).catch(() => {}); onClose(); }, running = go && !over && !failed;
+  return <Modal open onClose={() => { if (over) location.reload(); else if (!running) leave(); }} title={over ? 'Données restaurées' : 'Restaurer une sauvegarde'} footer={over ? <Button kind="primaire" onClick={() => location.reload()}>Reprendre</Button> : <><Button disabled={running} onClick={leave}>{failed ? 'Fermer' : 'Annuler'}</Button>{!failed && <Button kind="danger" icon={FileUp} busy={run.isPending || running} disabled={!c || !!c.blocked || name.trim() !== me.tenant.name} onClick={() => run.mutate()}>Remplacer mes données</Button>}</>}>
+    {failed ? <Notice tone="critique" title="Rien n’a été modifié">{failed}</Notice> : over ? <p className="text-sm">{plural(s.stats.lignes, 'ligne')} et {plural(s.stats.fichiers, 'fichier')} repris. Les autres personnes doivent se reconnecter, et les clés d’API sont à recréer.{toRedo(s.stats)}</p> : go ? <div className="space-y-2 text-sm"><Meter label="Avancement" value={s?.progress ?? 0} /><p>{s?.step ?? 'En attente'}</p><p className="text-gris">Les écritures sont suspendues pour toute l’entreprise pendant le remplacement.</p></div>
+      : !c ? <div className="space-y-2 text-sm"><Meter label="Envoi" value={(sent / file.size) * 100} /><p className="chiffres">{ready ? 'Lecture de l’archive' : `${fileSize(sent)} sur ${fileSize(file.size)}`}</p></div>
+      : <div className="space-y-4 text-sm"><p>Sauvegarde de <b>{c.firm}</b>, faite le {formatDateTime(c.at)}{c.author ? ` par ${c.author}` : ''}.</p>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">{([['Affaires', c.affairs], ['Fichiers', c.files], ['Comptes', c.accounts], ['Licences', c.seats]] as const).map(([l, n]) => <div key={l}><dt className="text-xs text-gris">{l}</dt><dd className="chiffres text-base font-bold">{num(n, 0)}</dd></div>)}</dl>
+        {c.blocked ? <Notice tone="critique" title="Cette archive ne peut pas être restaurée">{c.blocked}</Notice> : <>{!c.keepsMe && <Notice tone="attention" title="Votre compte n’y figure pas">Vous serez déconnecté. Administrateurs de cette archive : {listFr(c.admins.slice(0, 4).map((a: any) => `${a.name} (${a.email})`))}. Leur mot de passe d’alors s’applique.</Notice>}{c.seats > c.seatsNow && <Notice tone="attention">Le nombre de licences passe de {c.seatsNow} à {c.seats}. Les nouvelles se facturent au prorata.</Notice>}
+          <p>Tout le contenu actuel est remplacé. Le journal, lui, continue. Préparez d’abord une sauvegarde si vous voulez pouvoir revenir en arrière.</p><Field label={`Recopiez « ${me.tenant.name} »`} error={run.error?.message}>{(k) => <Input id={k} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}</Field></>}</div>}
+  </Modal>;
 }
 function Keep({ d }: { d: any }) {
   const [v, set] = useState<Retention>(d.retention), [pick, setPick] = useState<string[]>([]), [sure, setSure] = useState<string | null>(null), save = useAct(() => api.put('/admin/reglages/conservation', v), { done: 'Durées enregistrées' }), sweep = useAct(() => api.post<any>('/admin/confidentialite/menage'), { done: (r) => (r.erased ? plural(r.erased, 'trace effacée', 'traces effacées') : 'Rien n’était arrivé à échéance') }), drop = useAct(() => api.post<any>('/admin/confidentialite/affaires', { ids: pick, confirmation: sure }), { done: (r) => plural(r.deleted, 'affaire supprimée', 'affaires supprimées'), onDone: () => { setPick([]); setSure(null); } }), erase = useAct((ids: string[]) => api.post<any>('/consultants/effacement', { ids }), { done: (r) => plural(r.deleted + r.masked, 'profil effacé', 'profils effacés') }), ask = useAsk();

@@ -24,6 +24,8 @@ export function scopeSql(s: Scope): string {
 }
 export interface RawDriver extends RawClient {
   transaction<T>(fn: (client: RawClient) => Promise<T>): Promise<T>;
+  /** Une seule connexion pour tous : une transaction ouverte fait attendre les autres appels, y compris les siens faits à côté d'elle. */
+  exclusive?: boolean;
   /** Même base, vue depuis une autre portée. */
   as(scope: Scope): RawDriver;
   close(): Promise<void>;
@@ -57,6 +59,8 @@ export class Db {
     const d = this.driver.as(scope);
     return new Db(d, d, this.catalog, scope);
   }
+  /** Une transaction ouverte bloque-t-elle les autres appels ? */
+  get exclusive(): boolean { return !!this.driver.exclusive; }
   /** Entreprise courante. */
   get tenant(): string {
     if (this.scope.kind !== 'entreprise') throw new Error('Aucune entreprise dans cette portée');

@@ -60,6 +60,20 @@ export async function reseal(db: Db): Promise<void> {
   for (let i = 0; i < out.length; i += 200) await db.insert('audit_log', out.slice(i, i + 200));
 }
 
+/** Inscrit à la suite le journal d'une autre installation. Chaque entrée garde sa date et son auteur, et dit d'où elle vient ; la chaîne d'empreintes reste celle d'ici. */
+export async function reinscribe(db: Db, lines: AsyncIterable<string>, origin: string): Promise<number> {
+  await db.q(`select pg_advisory_xact_lock(712026, hashtext(current_setting('app.tenant', true)))`);
+  const last = await db.one<{ seq: number; hash: string }>(`select seq, hash from audit_log order by seq desc limit 1`), start = Number(last?.seq ?? 0);
+  let prev: string | null = last?.hash ?? null, seq = start, batch: any[] = [];
+  for await (const l of lines) {
+    const r = JSON.parse(l), e = { action: r.action, objectType: r.object_type, objectId: r.object_id, affairId: r.affair_id, summary: r.summary, details: { ...(r.details && typeof r.details === 'object' && !Array.isArray(r.details) ? r.details : r.details == null ? {} : { valeur: r.details }), origine: { entreprise: origin, numero: r.seq } } }, at = new Date(r.at).toISOString(), hash: string = await seal(prev, e, r.actor_id, at);
+    batch.push({ ...e, seq: ++seq, at, actorId: r.actor_id, actorLabel: r.actor_label, prevHash: prev, hash }); prev = hash;
+    if (batch.length >= 200) { await db.insert('audit_log', batch); batch = []; }
+  }
+  if (batch.length) await db.insert('audit_log', batch);
+  return seq - start;
+}
+
 /** Journal de l'exploitant, même principe. Il désigne l'entreprise concernée sans rien dire de ses dossiers. */
 export async function platformJournal(db: Db, actor: Actor, e: Omit<JournalEntry, 'affairId'> & { tenant?: string | null }, requestId?: string): Promise<void> {
   await db.tx(async (t) => {

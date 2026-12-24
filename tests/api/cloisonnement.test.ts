@@ -7,6 +7,7 @@ import { tenantTables } from '../../src/api/kernel/tables.ts';
 import { client } from '../../src/api/client.ts';
 import type { Host } from '../../src/api/kernel/core.ts';
 import { provisionTenant } from '../../src/api/modules/platform/provision.ts';
+import { backupOf, rewrite } from '../archive.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
 let b: Bench, other: Host, boss: { id: string; email: string }, clientId: string;
@@ -73,11 +74,11 @@ it('sert chaque travail dans son entreprise', async () => {
 it('réduit une entreprise suspendue à la lecture, et une entreprise résiliée à ses administrateurs', async () => {
   const { c } = await enter(), state = async (status: string) => { await b.core.platform.q(`update tenants set status = $1 where id = 'org_valmont'`, [status]); b.core.forget('org_valmont'); };
   await state('suspendue'); expect((await c!.get<any[]>('/clients')).length).toBe(1); expect(await refusal(c!.post('/clients', { name: 'Nouveau' }))).toMatchObject({ status: 402, code: 'abonnement' });
-  await state('resiliee'); expect((await c!.bytes('/admin/sauvegarde')).bytes.length).toBeGreaterThan(1000); expect((await refusal(c!.post('/clients', { name: 'Nouveau' }))).status).toBe(402);
+  await state('resiliee'); expect((await backupOf(b, c!)).length).toBeGreaterThan(1000); expect((await refusal(c!.post('/clients', { name: 'Nouveau' }))).status).toBe(402);
   await state('active'); expect((await c!.post<any>('/clients', { name: 'Nouveau' })).id).toBeTruthy();
 });
 it('sauvegarde une entreprise sans rien emporter des autres', async () => {
-  const { c } = await enter(), text = new TextDecoder().decode((await c!.bytes('/admin/sauvegarde')).bytes), affair = await b.affair('010');
+  const { c } = await enter(), affair = await b.affair('010'); let text = ''; await rewrite(await backupOf(b, c!), (t) => { text = JSON.stringify(t); });
   expect(text).toContain('Client de Valmont'); expect(text).not.toContain(affair.id); expect(text).not.toContain('Habitat Meridia'); expect(text).not.toContain('tenant_id');
 });
 it('refuse de démarrer si une table échappe au cloisonnement', async () => {

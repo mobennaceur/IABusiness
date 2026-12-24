@@ -60,10 +60,15 @@ async function unload(root: Db, mode: BootOptions['mode']): Promise<void> {
   if (mode === 'navigateur') { await root.q(`update tenants set kind = 'demonstration'`); await root.q(`delete from platform_users where email like '%.exemple'`); await root.q(`delete from error_events where fingerprint like 'demo-%'`); }
   for (const t of await root.q<{ id: string }>(mode === 'navigateur' ? `select id from tenants` : `select id from tenants where id = '${SHOWCASE}'`)) await dropShowcase(root, t.id);
 }
-/** Une passe d'alertes au plus par heure et par entreprise, même si plusieurs processus partagent la base. */
+/**
+ * Une passe d'alertes au plus par heure et par entreprise, même si plusieurs processus partagent la base.
+ * Le ménage passe aussi chez les entreprises suspendues ou parties : leurs traces et leurs archives échues doivent s'effacer comme ailleurs.
+ */
 export async function scheduleAlerts(core: Core): Promise<void> {
-  const due = await core.platform.q<{ id: string }>(`select t.id from tenants t where t.status in ('essai', 'active') and not exists (select 1 from jobs j where j.tenant_id = t.id and j.type = 'alertes' and (j.status in ('en_attente', 'en_cours') or j.created_at > now() - interval '55 minutes'))`);
-  for (const t of due) await enqueue((await core.at(t.id)).db, 'alertes', {});
+  for (const [type, where, wait] of [['alertes', `t.status in ('essai', 'active')`, '55 minutes'], ['menage', 't.purged_at is null', '5 hours 55 minutes']] as const) {
+    const due = await core.platform.q<{ id: string }>(`select t.id from tenants t where ${where} and not exists (select 1 from jobs j where j.tenant_id = t.id and j.type = $1 and (j.status in ('en_attente', 'en_cours') or j.created_at > now() - $2::interval))`, [type, wait]);
+    for (const t of due) await enqueue((await core.at(t.id)).db, type, {});
+  }
   core.kick();
 }
 /**
