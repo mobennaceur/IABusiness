@@ -46,6 +46,12 @@ export async function openPostgres(url: string): Promise<RawDriver> {
   pool.on('error', lost);
   pool.on('connect', (c) => { c.on('error', lost); });
   const wrap = (c: { query: (s: string, p?: unknown[]) => Promise<any> }): RawClient => ({ query: (s, p) => c.query(s, p), exec: (s) => c.query(s) });
+  /** Dans une transaction, les requêtes lancées ensemble passent une par une, dans l'ordre. Après un échec, celles qui attendaient sont refusées : aucune ne s'exécute hors de la transaction. */
+  const lane = (c: import('pg').PoolClient) => {
+    let tail: Promise<unknown> = Promise.resolve(), over = false;
+    const next = <T,>(fn: () => Promise<T>): Promise<T> => { const p = tail.then(() => { if (over) throw new Error('Transaction terminée.'); return fn(); }); tail = p.catch(() => {}); return p; };
+    return { client: { query: (s, p) => next(() => c.query(s, p) as any), exec: (s) => next(() => c.query(s)) } as RawClient, settle: () => tail, stop: () => { over = true; return tail; } };
+  };
   // Chaque connexion garde la portée de son dernier usage : on ne la change que si la demande suivante en veut une autre.
   const held = new WeakMap<object, string>();
   const run = async <T,>(s: Scope, fn: (c: import('pg').PoolClient) => Promise<T>): Promise<T> => {
@@ -60,8 +66,10 @@ export async function openPostgres(url: string): Promise<RawDriver> {
     query: (sql, params) => run(s, (c) => wrap(c).query(sql, params)),
     exec: (sql) => run(s, (c) => c.query(sql)),
     transaction: (fn) => run(s, async (c) => {
-      try { await c.query('begin'); const out = await fn(wrap(c)); await c.query('commit'); return out; }
-      catch (e) { await c.query('rollback').catch(() => {}); throw e; }
+      const l = lane(c);
+      try { await c.query('begin'); const out = await fn(l.client); await l.settle(); await c.query('commit'); return out; }
+      catch (e) { await l.stop(); await c.query('rollback').catch(() => {}); throw e; }
+      finally { void l.stop(); }
     }),
     as: view, close: () => { closing = true; return pool.end(); },
   });

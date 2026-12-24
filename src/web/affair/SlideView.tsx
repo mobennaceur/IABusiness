@@ -1,4 +1,5 @@
 /** Aperçu fidèle d'une diapositive : la même scène que celle écrite dans le fichier PowerPoint, posée sur la disposition réelle du modèle. */
+import '@fontsource-variable/open-sans/wght.css';
 import { memo } from 'react';
 import type { Color, Element, Palette, Para, Scene } from '@engine/deck/model.ts';
 import { fontScale, textWidth, wrap } from '@engine/deck/metrics.ts';

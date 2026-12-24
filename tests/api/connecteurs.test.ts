@@ -93,7 +93,7 @@ describe('Microsoft 365', () => {
   });
   it('place un message en réception avec ses pièces lisibles, une seule fois', async () => {
     expect(await sync(id, 'reception')).toMatchObject({ createdCount: 1 }); await b.db.q(`update connection_syncs set cursor = null where task = 'reception'`); expect(await sync(id, 'reception')).toMatchObject({ createdCount: 0 });
-    const boss = await b.as('Marchetti'), [r] = await boss.get<any[]>('/receptions?statut=a_traiter'); expect(r).toMatchObject({ title: 'Consultation infogérance', files: [{ name: 'reglement.txt' }], ignored: ['logo.exe'] });
+    const boss = await b.as('Marchetti'), r = (await boss.get<any[]>('/receptions?statut=a_traiter')).find((x) => x.title === 'Consultation infogérance'); expect(r).toMatchObject({ title: 'Consultation infogérance', files: [{ name: 'reglement.txt' }], ignored: ['logo.exe'] });
     const c = (await b.db.one<any>(`select id from clients limit 1`))!, made = await boss.post<any>('/affaires', { name: r.title, clientId: c.id, consultationType: 'RFP', serviceType: 'mco', receptionId: r.id });
     expect((await boss.get<any[]>(`/affaires/${made.id}/documents`)).map((d) => d.fileName)).toEqual(['reglement.txt']); expect((await boss.get<any[]>('/receptions')).find((x) => x.id === r.id)).toMatchObject({ status: 'convertie', affairId: made.id });
     expect((await refusal(boss.post(`/receptions/${r.id}/ecarter`, { note: 'doublon' }))).status).toBe(409);

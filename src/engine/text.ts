@@ -59,8 +59,9 @@ export function quoteFound(excerpt: string, text: string): boolean {
 export function truncate(s: string, max: number): string {
   s = s.replace(/\s+/g, ' ').trim();
   if (s.length <= max) return s;
-  const cut = s.slice(0, max - 1), at = cut.lastIndexOf(' ');
-  return `${cut.slice(0, at > max * 0.6 ? at : max - 1).replace(/[\s,;:.('«-]+$/, '')}…`;
+  const cut = s.slice(0, max - 1), at = cut.lastIndexOf(' '), end = at > max * 0.6 ? at : max - 1, comma = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf(' ; '));
+  // Un reste de proposition entamée (« , 72… ») n'apporte rien : on coupe avant.
+  return `${cut.slice(0, comma > max * 0.55 && end - comma < 18 ? comma : end).replace(/[\s,;:.('«-]+$/, '')}…`;
 }
 export const has = (norm: string, terms: readonly string[]): string[] => terms.filter((t) => matcher(t).test(norm));
 const cache = new Map<string, RegExp>();

@@ -10,7 +10,7 @@ export const OnCard = ({ children }: { children: ReactNode }) => <Surface.Provid
 export const useOnCard = () => useContext(Surface) === 'carte';
 
 export function PageHeader({ title, intro, actions, children, back }: { title: ReactNode; intro?: ReactNode; actions?: ReactNode; children?: ReactNode; back?: ReactNode }) { return <div className="px-4 pt-5 pb-5 sm:px-6"><div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3"><div className="min-w-0">{back && <div className="mb-1 text-xs text-gris">{back}</div>}<h1>{title}</h1>{intro && <p className="mt-0.5 max-w-[82ch] text-sm text-pretty text-gris">{intro}</p>}</div>{actions && <div className="sans-impression flex flex-wrap items-center gap-2">{actions}</div>}</div>{children && <div className="mt-4">{children}</div>}</div>; }
-export const Body = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cx('px-4 pb-10 sm:px-6', className ?? 'space-y-5')}>{children}</div>;
+export const Body = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cx('px-4 pb-20 sm:px-6', className ?? 'space-y-5')}>{children}</div>;
 
 interface CardProps { title?: ReactNode; count?: number; actions?: ReactNode; intro?: ReactNode; children?: ReactNode; className?: string; /** Contenu bord à bord, pour une liste ou un schéma. */ flush?: boolean; as?: 'section' | 'div'; id?: string }
 /** Carte de la charte. Déjà sur une carte, elle devient une simple section. */
@@ -34,7 +34,7 @@ export function Scroll({ children, className, matrice }: { children: ReactNode; 
     const heads = [...(t.tHead?.rows[0]?.cells ?? [])].flatMap((c) => Array.from({ length: c.colSpan }, () => (c.querySelector('.sr-only') || c.textContent === 'N°' ? '' : ([...c.childNodes].find((n) => n.nodeType === 3)?.textContent ?? c.textContent ?? '').trim())));
     t.setAttribute('role', 'table');
     for (const r of t.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr, :scope > tfoot > tr')) {
-      const cells = [...r.cells], lead = cells.find((c) => c.querySelector('a, button, h3') && !c.querySelector('select')) ?? cells.find((c) => (c.textContent ?? '').trim());
+      const cells = [...r.cells], lead = cells.find((c) => c.hasAttribute('data-titre')) ?? cells.find((c) => c.querySelector('a, button, h3') && !c.querySelector('select')) ?? cells.find((c) => (c.textContent ?? '').trim());
       let k = 0;
       r.setAttribute('role', 'row');
       for (const c of cells) { c.dataset.l = c === lead ? '' : heads[k] ?? ''; c.toggleAttribute('data-titre', c === lead); c.setAttribute('role', 'cell'); k += c.colSpan; }
