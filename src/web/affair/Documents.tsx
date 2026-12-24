@@ -8,6 +8,7 @@ import { api } from '../lib/api.ts';
 import { running, useAct, useApi, useDownload } from '../lib/hooks.tsx';
 import { Button, cx, Drawer, Empty, Field, FileDrop, IconButton, Input, Loader, Menu, Modal, Notice, Scroll, SearchBox, Section, Select, Textarea, useAsk } from '../ui/index.tsx';
 import { useAffair, Wrap } from './Affair.tsx';
+import { SharedFolder } from './Shared.tsx';
 
 const SOURCES = ['consultation', 'cahier_charges', 'annexe', 'bordereau_prix', 'sla', 'technique', 'echange', 'autre'];
 const ONE = '.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.png,.jpg,.jpeg';
@@ -25,6 +26,7 @@ export function Documents() {
       {running(jobs, 'document.lire') && <p className="mt-2 text-xs text-accent" role="status">Lecture en cours</p>}
     </Section>
     {out.length > 0 && <Section title="Documents produits" count={out.length} intro="Pièces jointes aux livrables, chiffrages et propositions archivés."><DocTable docs={out} onRead={setRead} /></Section>}
+    <SharedFolder docs={docs} />
   </>; }}</Loader>
     {read && <Reader doc={read} onClose={() => setRead(null)} />}
     {edit && <EditDoc doc={edit} onClose={() => setEdit(null)} />}

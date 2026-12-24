@@ -47,7 +47,7 @@ export const CONNECTORS: Record<ConnectorKind, ConnectorDef> = {
   microsoft365: {
     name: 'Microsoft 365', family: 'microsoft', summary: 'Un seul enregistrement d’application ouvre SharePoint, OneDrive, Outlook, Planner et l’annuaire. Chaque usage s’active séparément.',
     uses: [
-      { key: 'fichiers', label: 'SharePoint et OneDrive', help: 'Un dossier par affaire : pièces du client reprises, réponses et exports déposés', grant: 'Sites.Selected, avec un droit d’écriture sur le site choisi. À défaut : Sites.ReadWrite.All. Pour OneDrive : Files.ReadWrite.All', every: 15, runs: true },
+      { key: 'fichiers', label: 'SharePoint et OneDrive', help: 'Un dossier par affaire : pièces du client reprises, réponses et exports déposés. Au choix, un dossier d’arrivée d’où viennent les nouvelles consultations', grant: 'Sites.Selected, avec un droit d’écriture sur le site choisi. À défaut : Sites.ReadWrite.All. Pour OneDrive : Files.ReadWrite.All', every: 15, runs: true },
       { key: 'agenda', label: 'Calendrier Outlook', help: 'Remises, questions, soutenances et, au choix, tâches dans l’agenda des personnes concernées', grant: 'Calendars.ReadWrite', every: 30, runs: true },
       { key: 'courriel', label: 'Envoi par Outlook', help: 'Invitations, avis et relances partent de votre boîte', grant: 'Mail.Send' },
       { key: 'reception', label: 'Boîte des consultations', help: 'Chaque message d’une boîte dédiée devient une réception, pièces jointes comprises', grant: 'Mail.Read', every: 15, runs: true },
@@ -64,6 +64,7 @@ export const CONNECTORS: Record<ConnectorKind, ConnectorDef> = {
       { key: 'personne', label: 'Personne dont le OneDrive sert de dépôt', type: 'courriel', use: 'fichiers' },
       { key: 'dossier', label: 'Dossier racine', type: 'texte', use: 'fichiers', initial: 'Appels d’offres', required: ['fichiers'], help: 'Créé s’il n’existe pas. Chaque affaire y reçoit son sous-dossier.' },
       { key: 'reprise', label: 'Pièces déposées dans le dossier d’une affaire', type: 'choix', use: 'fichiers', initial: 'oui', options: { oui: 'Les importer automatiquement', non: 'Attendre qu’une personne les choisisse' } },
+      { key: 'arrivees', label: 'Dossier des nouvelles consultations', type: 'texte', use: 'fichiers', example: 'Consultations reçues', help: 'Facultatif. Chaque sous-dossier, et chaque fichier déposé seul, devient une réception à trier. Rien n’y est modifié.' },
       { key: 'agendaTaches', label: 'Échéances des tâches', type: 'choix', use: 'agenda', initial: 'non', options: { non: 'Seulement les dates de l’affaire', oui: 'Ajouter les échéances des tâches' } },
       { key: 'boiteEnvoi', label: 'Boîte d’envoi', type: 'courriel', use: 'courriel', required: ['courriel'], example: 'appels-offres@votre-entreprise.fr' },
       { key: 'boiteReception', label: 'Boîte à relever', type: 'courriel', use: 'reception', required: ['reception'], example: 'consultations@votre-entreprise.fr', help: 'Une boîte réservée aux consultations. Les messages y restent, sans être marqués comme lus.' },

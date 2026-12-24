@@ -156,4 +156,22 @@ describe('Informations réservées', () => {
     const c: Client = await b.as('Noël'), mine = new Set<string>((await c.get<any>('/moi')).permissions);
     if (!mine.has('affaire.voir.toutes')) expect(await c.get<any[]>('/affaires?portee=toutes')).toEqual([]);
   });
+  it('ne nomme pas une affaire restreinte dans la fiche d’une offre, ni le brouillon d’une version à venir', async () => {
+    const hidden = await b.affair('014'), reader = await b.as('Leclerc'), o = (await reader.get<any[]>('/offres')).find((x) => x.live), v = o.live.id;
+    await b.db.q(`insert into offer_matches (id, affair_id, offer_id, version_id, score, decision) values ('ofm_acces', $1, $2, $3, 80, 'retenue') on conflict (affair_id, offer_id) do update set decision = 'retenue'`, [hidden.id, o.id, v]);
+    const seen = await reader.get<any>(`/offres/${o.id}`), boss = await (await b.as('Vasseur')).get<any>(`/offres/${o.id}`); expect(seen.usage.some((u: any) => u.affairId === hidden.id)).toBe(false); expect(seen.uses).toBeGreaterThan(seen.usage.length); expect(boss.usage.some((u: any) => u.affairId === hidden.id)).toBe(true);
+    const lead = await b.as('Lacaze'), mine = (await lead.get<any[]>('/offres?vue=miennes')).find((x) => x.live && !x.open)!; await lead.post(`/offres/${mine.id}/version`, {}); await lead.patch(`/offres/${mine.id}/brouillon`, { pitch: 'ACCROCHE EN PRÉPARATION' });
+    expect((await lead.get<any[]>('/offres')).find((x) => x.id === mine.id).open).toMatchObject({ pitch: 'ACCROCHE EN PRÉPARATION' }); expect(JSON.stringify([await reader.get('/offres'), await reader.get(`/offres/${mine.id}`)])).not.toContain('EN PRÉPARATION');
+  });
+  it('garde pour l’équipe de l’affaire le contexte concurrentiel, le motif de décision et le commentaire du résultat', async () => {
+    const a = await b.affair('012'); await b.db.update('affairs', a.id, { signals: { note: 'MARQUE-CONCURRENT' }, goReason: 'MARQUE-DECISION', outcomeNote: 'MARQUE-RESULTAT' }); await b.db.q(`update stage_history set reason = 'MARQUE-MOTIF' where affair_id = $1`, [a.id]);
+    const read = async (who: string) => JSON.stringify([await (await b.as(who)).get(`/affaires/${a.id}`), await (await b.as(who)).get('/affaires')]); expect((await (await b.as('Fontaine')).get<any>(`/affaires/${a.id}`)).reach).toBe('contribution');
+    expect((await read('Fontaine')).match(/MARQUE-\w+/g)).toBeNull(); expect(new Set((await read('Roussel')).match(/MARQUE-\w+/g))).toEqual(new Set(['MARQUE-CONCURRENT', 'MARQUE-DECISION', 'MARQUE-RESULTAT', 'MARQUE-MOTIF']));
+  });
+  it('exporte les données d’un consultant dans la limite de ce que l’exportateur peut lire, et dit ce qui manque', async () => {
+    const k = (await b.db.one<any>(`select k.id, k.daily_rate from consultants k where k.daily_rate is not null order by (select count(*) from candidacies c where c.consultant_id = k.id) desc limit 1`))!, file = async (who: string) => JSON.parse(new TextDecoder().decode((await (await b.as(who)).bytes(`/consultants/${k.id}/donnees`)).bytes));
+    const tech = await file('Noël'); expect(tech.profil.dailyRate).toBeUndefined(); expect(tech.candidatures).toEqual([]); expect(tech.aCompleter).toHaveLength(2);
+    const role = (await b.db.one<any>(`select id, permissions from roles where 'staffing.disponibilite' = any(permissions) and 'staffing.tjm.voir' = any(permissions) limit 1`))!, holder = b.people.find((p) => p.roles?.includes?.(role.key)); void holder;
+    const lead = await file('Garrel'); expect(lead.profil.dailyRate).toBe(k.dailyRate);
+  });
 });

@@ -17,7 +17,7 @@ import { PERSON } from '../common.ts';
 import { addDocument } from '../documents.ts';
 import { saveLink } from './store.ts';
 
-export interface Received { connectionId: string | null; source: string; externalId: string; externalUrl?: string | null; title: string; clientName?: string | null; sender?: string | null; summary?: string | null; amount?: number | null; dueAt?: string | null; receivedAt?: string; data?: unknown; files?: { name: string; type: string; bytes: Uint8Array }[] }
+export interface Received { connectionId: string | null; source: string; externalId: string; externalUrl?: string | null; title: string; clientName?: string | null; sender?: string | null; summary?: string | null; amount?: number | null; dueAt?: string | null; receivedAt?: string; data?: unknown; files?: { name: string; type: string; bytes: Uint8Array }[]; /** Pièces déjà laissées de côté par la source. */ left?: string[] }
 /** Enregistre une arrivée, ou met à jour celle qui porte la même référence tant que personne n'en a décidé. */
 export async function receive(host: Host, r: Received): Promise<{ id: string; state: 'creee' | 'actualisee' | 'deja_traitee' }> {
   // Une archive s'ouvre à l'arrivée : chaque pièce se voit et se télécharge avant de décider.
@@ -32,7 +32,7 @@ export async function receive(host: Host, r: Received): Promise<{ id: string; st
     if (old && old.status !== 'a_traiter') return { id: old.id, state: 'deja_traitee' };
     const files: any[] = [];
     for (const f of pieces) { files.push({ name: f.name, type: mimeOf(f.name), size: f.bytes.length, key: await keepFile(host, t, f.bytes) }); }
-    const row = { externalUrl: r.externalUrl ?? null, title: r.title.slice(0, 200), clientName: r.clientName?.slice(0, 160) ?? null, sender: r.sender?.slice(0, 200) ?? null, summary: r.summary?.slice(0, 4000) ?? null, amount: r.amount ?? null, dueAt: r.dueAt ?? null, data: { ...(r.data as object), ...(left.length ? { ecartes: left } : {}) }, ...(r.files ? { files } : {}) };
+    const row = { externalUrl: r.externalUrl ?? null, title: r.title.slice(0, 200), clientName: r.clientName?.slice(0, 160) ?? null, sender: r.sender?.slice(0, 200) ?? null, summary: r.summary?.slice(0, 4000) ?? null, amount: r.amount ?? null, dueAt: r.dueAt ?? null, data: { ...(r.data as object), ...(left.length || r.left?.length ? { ecartes: [...(r.left ?? []), ...left] } : {}) }, ...(r.files ? { files } : {}) };
     if (old) { await t.update('intake', old.id, row); return { id: old.id, state: 'actualisee' }; }
     const id = newId('rec');
     await t.insert('intake', { id, connectionId: r.connectionId, source: r.source, externalId: r.externalId, receivedAt: r.receivedAt ?? new Date().toISOString(), ...row });

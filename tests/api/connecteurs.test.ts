@@ -101,6 +101,24 @@ describe('Microsoft 365', () => {
     expect((await boss.get<any[]>(`/affaires/${made.id}/documents`)).map((d) => d.fileName)).toEqual(['reglement.txt']); expect((await boss.get<any[]>('/receptions')).find((x) => x.id === r.id)).toMatchObject({ status: 'convertie', affairId: made.id });
     expect((await refusal(boss.post(`/receptions/${r.id}/ecarter`, { note: 'doublon' }))).status).toBe(409);
   });
+  it('surveille un dossier d’arrivée : une consultation par sous-dossier ou par fichier seul, relue tant qu’elle n’est pas triée', async () => {
+    await admin.patch(`/connecteurs/${id}`, { settings: { arrivees: 'Consultations reçues' } }); await admin.post(`/connecteurs/${id}/essai`); await sync(id, 'fichiers');
+    const at = folders.get('root/Consultations%20re%C3%A7ues') ?? folders.get('root/Consultations reçues')!; expect(at).toBeTruthy();
+    files.set(at, [item({ id: 'lot1', name: 'Infogérance du port', folder: {}, lastModifiedBy: { user: { displayName: 'Claire Achats' } }, lastModifiedDateTime: '2026-12-22T08:00:00Z' }), item({ id: 'seul', name: 'Avis de publicité.txt', size: 60, cTag: 'v1', file: { mimeType: 'text/plain' } }), item({ id: 'vide', name: 'Dossier vide', folder: {} })]);
+    files.set('lot1', [item({ id: 'c1', name: 'CCTP.txt', size: 70, cTag: 'v1', file: { mimeType: 'text/plain' } }), item({ id: 'c2', name: 'film.mov', size: 70, cTag: 'v1', file: {} })]);
+    const run = await sync(id, 'fichiers'); expect(run.createdCount).toBe(2); expect(run.lines.map((l: any) => l.text)).toContain('« Infogérance du port » placée en réception, 1 pièce');
+    const boss = await b.as('Marchetti'), of = async (t: string) => (await boss.get<any[]>('/receptions')).find((x) => x.title === t); expect(await of('Infogérance du port')).toMatchObject({ sender: 'Claire Achats', files: [{ name: 'CCTP.txt' }], ignored: ['film.mov'] }); expect(await of('Avis de publicité')).toMatchObject({ files: [{ name: 'Avis de publicité.txt' }] });
+    expect(await sync(id, 'fichiers')).toMatchObject({ createdCount: 0, updatedCount: 0 });
+    files.get('lot1')!.push(item({ id: 'c3', name: 'Annexe.txt', size: 70, cTag: 'v1', file: {} })); expect(await sync(id, 'fichiers')).toMatchObject({ createdCount: 0, updatedCount: 1 }); expect((await of('Infogérance du port')).files).toHaveLength(2);
+    await boss.post(`/receptions/${(await of('Infogérance du port')).id}/ecarter`, { note: 'hors de nos métiers' }); files.get('lot1')!.push(item({ id: 'c4', name: 'Rectificatif.txt', size: 70, cTag: 'v1', file: {} })); expect(await sync(id, 'fichiers')).toMatchObject({ createdCount: 0, updatedCount: 0 });
+    await admin.patch(`/connecteurs/${id}`, { settings: { arrivees: 'AO' } }); await admin.post(`/connecteurs/${id}/essai`); expect((await sync(id, 'fichiers')).lines.some((l: any) => !l.ok && l.text.includes('différent du dossier racine'))).toBe(true); await admin.patch(`/connecteurs/${id}`, { settings: { arrivees: '' } }); await admin.post(`/connecteurs/${id}/essai`);
+  });
+  it('dit à tous quel espace partagé est ouvert, sans montrer le montant du CRM à qui n’a pas accès au prix', async () => {
+    const usages = await lead.get<any>('/connecteurs/usages'); expect(usages.fichiers).toBe('Microsoft 365'); const a = await b.affair('013'); expect((await lead.get<any[]>(`/affaires/${a.id}/liens`)).some((l) => l.objectType === 'dossier' && l.externalUrl)).toBe(true);
+    await b.db.insert('external_links', { id: 'lie_montant', connectionId: id, objectType: 'affaire', objectId: a.id, affairId: a.id, externalId: 'opp-1', externalUrl: 'https://crm.exemple/opp-1', data: { nom: 'Opportunité', etape: 'Proposal', etat: 'ouverte', montant: 420000, cloture: '2027-01-10', compte: 'x', suivi: 'y@z.fr' } });
+    const reader = b.people.find((p) => p.lastName === 'Fontaine')!, t = (await b.db.one<any>(`select id from tasks where affair_id = $1 and status not in ('validee', 'annulee') and review is distinct from 'a_revoir' limit 1`, [a.id]))!; await b.db.q(`insert into task_contributors (task_id, user_id) values ($1, $2) on conflict do nothing`, [t.id, reader.id]);
+    const seenBy = async (who: string) => (await (await b.as(who)).get<any[]>(`/affaires/${a.id}/liens`)).find((l) => l.externalId === 'opp-1').data; expect(await seenBy('Fontaine')).toEqual({ nom: 'Opportunité', etape: 'Proposal', etat: 'ouverte' }); expect(await seenBy('Garnier')).toMatchObject({ montant: 420000 }); await b.db.remove('external_links', 'lie_montant');
+  });
   it('envoie les courriels de l’entreprise par sa boîte', async () => {
     const u = b.people.find((p) => p.lastName === 'Lacaze'); far.calls.length = 0;
     expect(await admin.post<any>(`/admin/utilisateurs/${u.id}/invitation`)).toMatchObject({ sent: true }); await b.idle();

@@ -1,5 +1,5 @@
 /** Mon profil : ce que les autres voient de moi, ma disponibilité, la sécurité de mon compte et mes courriels. */
-import { Camera, KeyRound, LogOut, MonitorSmartphone, Save, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
+import { Camera, Download, KeyRound, LogOut, MonitorSmartphone, Save, ShieldCheck, ShieldOff, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { formatDateTime, formatDay, today } from '@shared/dates.ts';
@@ -7,7 +7,7 @@ import { MAIL_RHYTHMS, MAIL_TOPICS, mailChoice, type MailRhythm, type MailTopic 
 import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { PRESENCES, type PresenceStatus } from '@shared/saas.ts';
 import { api } from '../lib/api.ts';
-import { useAct, useApi, useSession } from '../lib/hooks.tsx';
+import { useAct, useApi, useDownload, useSession } from '../lib/hooks.tsx';
 import { device } from '../lib/device.ts';
 import { SecondFactorSteps } from '../entry/SecondFactor.tsx';
 import { Avatar, Body, Button, Card, Checkbox, Fact, Field, Input, Loader, Modal, Notice, PageHeader, Segmented, Select, TabsNav, Tag } from '../ui/index.tsx';
@@ -15,7 +15,7 @@ import { Avatar, Body, Button, Card, Checkbox, Fact, Field, Input, Loader, Modal
 const TABS = [{ to: '/profil', label: 'Profil', end: true }, { to: '/profil/securite', label: 'Sécurité' }, { to: '/profil/courriels', label: 'Courriels' }, { to: '/profil/droits', label: 'Mes droits' }];
 export function Profile() {
   const at = useParams()['*'] ?? '';
-  return <><PageHeader title="Mon profil"><TabsNav items={TABS} label="Mon profil" /></PageHeader><Body className="max-w-5xl space-y-5">{at === 'securite' ? <Security /> : at === 'courriels' ? <Mails /> : at === 'droits' ? <Rights /> : <><Identity /><Presence /></>}</Body></>;
+  return <><PageHeader title="Mon profil"><TabsNav items={TABS} label="Mon profil" /></PageHeader><Body className="max-w-5xl space-y-5">{at === 'securite' ? <Security /> : at === 'courriels' ? <Mails /> : at === 'droits' ? <Rights /> : <><Identity /><Presence /><MyData /></>}</Body></>;
 }
 /** Une photo prise au téléphone pèse plusieurs mégaoctets : elle est recadrée au carré et réduite avant l'envoi. */
 async function square(f: File): Promise<File> {
@@ -34,6 +34,11 @@ function Presence() {
   const save = useAct(() => api.patch('/moi', { presence: v.presence, presenceNote: v.presenceNote.trim() || null, awayFrom: away ? v.awayFrom || today() : null, awayUntil: away ? v.awayUntil || null : null }), { done: 'Disponibilité enregistrée', refresh: [/.*/] });
   return <Card title="Disponibilité" intro="Visible de toute l’équipe. Une absence datée entre dans le calcul de charge et dans le calendrier."><div className="space-y-4"><Segmented<PresenceStatus> label="Disponibilité" value={v.presence} onChange={(presence) => set({ ...v, presence })} options={Object.entries(PRESENCES) as [PresenceStatus, string][]} /><div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_11rem_11rem]"><Field label="Précision" optional>{(id) => <Input id={id} maxLength={140} placeholder={away ? 'Congés, formation' : 'En soutenance jusqu’à 16 h'} value={v.presenceNote} onChange={(e) => set({ ...v, presenceNote: e.target.value })} />}</Field>{away && <><Field label="Du">{(id) => <Input id={id} type="date" value={v.awayFrom || today()} onChange={(e) => set({ ...v, awayFrom: e.target.value })} />}</Field><Field label="Au inclus">{(id) => <Input id={id} type="date" min={v.awayFrom || today()} value={v.awayUntil} onChange={(e) => set({ ...v, awayUntil: e.target.value })} />}</Field></>}</div>
     <div className="flex flex-wrap items-center gap-3"><Button kind="primaire" icon={Save} busy={save.isPending} disabled={!changed} onClick={() => save.mutate()}>Enregistrer</Button>{away && !v.awayUntil && <span className="text-sm text-gris">Sans date de retour, l’absence dure jusqu’à ce que vous la leviez.</span>}{me.presence === 'absent' && me.awayUntil && !changed && <span className="text-sm text-gris">Retour après le {formatDay(me.awayUntil, 'plein')}.</span>}</div></div></Card>;
+}
+
+function MyData() {
+  const get = useDownload();
+  return <Card title="Mes données" intro="Compte, compétences, tâches, contributions, décisions, sessions et journal, dans un fichier JSON."><Button icon={Download} onClick={() => void get('/moi/donnees')}>Télécharger mes données</Button></Card>;
 }
 
 /* ---------- Sécurité ---------- */

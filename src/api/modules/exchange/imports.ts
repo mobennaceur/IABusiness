@@ -84,7 +84,7 @@ const HANDLERS: Record<ImportKind, Handler> = {
     async update(c, id, r, mode, x) {
       const open = await c.db.one<any>(`select * from offer_versions where offer_id = $1 and status in ('brouillon', 'refusee')`, [id]);
       // Une version publiée ne se modifie pas : le fichier ouvre une nouvelle version, à relire et à publier.
-      if (!open) await c.call('POST', `/offres/${id}/versions`, { note: `Reprise du fichier ${x.source}` });
+      if (!open) await c.call('POST', `/offres/${id}/version`, { note: `Reprise du fichier ${x.source}` });
       const v = (await c.db.one<any>(`select * from offer_versions where offer_id = $1 and status in ('brouillon', 'refusee')`, [id]))!, b = patch(v, offerOf(r), mode);
       if (Object.keys(b).length) await c.call('PATCH', `/offres/${id}/brouillon`, b);
       const pdf = r.pdf ? x.attachments.get(headerKey(r.pdf)) : null; if (pdf && (mode === 'remplacer' || !v.pdfKey)) await joinPdf(c, id, pdf);

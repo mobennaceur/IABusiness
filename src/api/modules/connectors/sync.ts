@@ -134,7 +134,28 @@ export async function importRemote(host: Host, conn: Opened, affairId: string, d
     await saveLink(t, { connectionId: conn.id, objectType: 'fichier', objectId: d.id, affairId, externalId: i.id, externalUrl: i.url, stamp: i.stamp, data: { nom: i.name } });
   });
 }
+const steps = (path: string) => path.split('/').map((s) => normalize(s.trim())).filter(Boolean);
+/** Une consultation déposée ne pèse pas plus que ce qu'une réception peut garder d'un coup. */
+const ARRIVAL_MAX = 200 * 1024 * 1024;
+/** Dossier d'arrivée : un sous-dossier, ou un fichier seul, vaut une consultation. Il est relu tant que personne ne l'a triée. */
+const arrivals: Sync = async (x) => {
+  const { host, conn, db, out } = x, path = conn.get('arrivees'); if (!steps(path).length) return;
+  const here = steps(path), ours = steps(conn.get('dossier')); if (here.join('/') === ours.join('/')) { out.fail('Dossier des nouvelles consultations', new Error('il doit être différent du dossier racine des affaires')); return; }
+  const g = graphOf(host, conn), drive = await driveOf(g, driveTarget(conn)), root = await folderAt(g, drive.id, path), inside = ours.length > here.length && here.every((s, i) => ours[i] === s) ? ours[here.length] : null;
+  for (const i of await childrenOf(g, drive.id, root.id)) try {
+    // Le dossier des affaires peut se trouver sous celui des arrivées : ce qu'il contient n'arrive pas.
+    if (i.folder && inside === normalize(i.name)) continue;
+    const files = i.folder ? (await childrenOf(g, drive.id, i.id)).filter((f) => !f.folder) : [i]; if (!files.length) continue;
+    const mark = await sha256(files.map((f) => `${f.id}:${f.stamp}`).sort().join('|')), old = await db.one<any>(`select status, data->>'empreinte' as mark from intake where source = $1 and external_id = $2`, [conn.id, i.id]);
+    out.read++; if (old && (old.status !== 'a_traiter' || old.mark === mark)) { out.skipped++; continue; }
+    const pieces: { name: string; type: string; bytes: Uint8Array }[] = [], left: string[] = []; let size = 0;
+    for (const f of files) { if (!isArchive(f.name) && unread(f.name)) { left.push(f.name); continue; } if (f.size > MAX_UPLOAD || size + f.size > ARRIVAL_MAX) { left.push(`${f.name} (trop volumineux)`); continue; } size += f.size; pieces.push({ name: f.name, type: f.mime ?? '', bytes: await download(g, drive.id, f.id) }); }
+    const title = i.folder ? i.name : i.name.replace(/\.[^.]+$/, ''), r = await receive(host, { connectionId: conn.id, source: conn.id, externalId: i.id, externalUrl: i.url, title, sender: i.changedBy, receivedAt: i.changedAt ?? undefined, files: pieces, left, data: { empreinte: mark } });
+    if (r.state === 'creee') { out.created++; out.note(`« ${title} » placée en réception, ${plural(pieces.length, 'pièce')}`); } else { out.updated++; out.note(`« ${title} » mise à jour`); }
+  } catch (e) { out.fail(`« ${i.name} »`, e); }
+};
 const fichiers: Sync = async (x) => {
+  await x.progress(3, 'Nouvelles consultations'); await arrivals(x);
   const { host, conn, db, out } = x, list = await openAffairs(x), auto = conn.get('reprise') === 'oui';
   for (const [i, a] of list.entries()) {
     await x.progress(5 + (90 * i) / Math.max(1, list.length), `Dossier ${a.reference}`);

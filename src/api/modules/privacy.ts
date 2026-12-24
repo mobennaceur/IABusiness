@@ -4,6 +4,7 @@ import { today } from '@shared/dates.ts';
 import { ofName, plural } from '@shared/format.ts';
 import { CONNECTORS, type ConnectorKind, type Use } from '@shared/connectors.ts';
 import { DEFAULT_RETENTION, REGISTER, type Retention } from '@shared/privacy.ts';
+import { visibleSql } from '../kernel/access.ts';
 import { FILE_KEYS } from '../kernel/blobs.ts';
 import type { Host } from '../kernel/core.ts';
 import type { Db } from '../kernel/db.ts';
@@ -113,9 +114,11 @@ export const privacyRoutes: Route[] = [
   } }),
   route({ method: 'GET', path: '/consultants/:id/donnees', tag, summary: 'Exporter les données d’un consultant du vivier', access: { profil: ['admin.donnees', 'staffing.disponibilite'] }, async handler(c) {
     const k = await c.db.one<any>(`select * from consultants where id = $1`, [c.params.id]); if (!k) throw notFound('Consultant');
-    const { searchText: _s, ...row } = k;
+    const { searchText: _s, dailyRate, ...row } = k, rate = c.user.permissions.has('staffing.tjm.voir'), p: unknown[] = [k.id], visible = visibleSql(c.user, p), left = (await c.db.one<any>(`select count(*)::int as n from candidacies c join affairs a on a.id = c.affair_id where c.consultant_id = $1 and not ${visible}`, p))!.n as number;
+    // La personne a droit à toutes ses données. Ce que l'exportateur ne peut pas lire lui-même est annoncé, pour qu'un collègue habilité complète l'envoi.
+    const missing = [...(rate || dailyRate === null ? [] : ['Tarif journalier : droit « Voir les TJM » requis']), ...(left ? [`${plural(left, 'candidature')} sur des affaires qui ne vous sont pas ouvertes`] : [])];
     await log(c, 'exporter', 'consultant', k.id, `Données ${ofName(`${k.firstName} ${k.lastName}`)} exportées`);
-    return json({ format: 'adjugo-consultant', le: new Date().toISOString(), profil: row, candidatures: await c.db.q(`select a.reference, m.title, c.status, c.score, c.strengths, c.gaps, c.computed_at from candidacies c join missions m on m.id = c.mission_id join affairs a on a.id = c.affair_id where c.consultant_id = $1 order by c.computed_at desc`, [k.id]) }, `Donnees ${k.firstName} ${k.lastName}.json`);
+    return json({ format: 'adjugo-consultant', le: new Date().toISOString(), ...(missing.length ? { aCompleter: missing } : {}), profil: rate ? { ...row, dailyRate } : row, candidatures: await c.db.q(`select a.reference, m.title, c.status, c.score, c.strengths, c.gaps, c.computed_at from candidacies c join missions m on m.id = c.mission_id join affairs a on a.id = c.affair_id where c.consultant_id = $1 and ${visible} order by c.computed_at desc`, p) }, `Donnees ${k.firstName} ${k.lastName}.json`);
   } }),
   route({ method: 'POST', path: '/consultants/effacement', tag, summary: 'Effacer des profils du vivier', access: { profil: ['admin.donnees', 'staffing.disponibilite'] }, body: z.object({ ids: z.array(z.string()).min(1).max(200) }), async handler(c) {
     let deleted = 0, masked = 0;
