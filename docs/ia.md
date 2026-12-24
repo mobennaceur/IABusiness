@@ -103,9 +103,11 @@ La prévision est une régression logistique bayésienne à quatorze facteurs : 
 
 Chaque exigence est comparée aux offres publiées, fiche et PDF. Trois résultats : couverte, en partie, aucune preuve.
 
+- **Une exigence se lit part par part.** « Un comité de pilotage mensuel et un comité opérationnel hebdomadaire » compte deux demandes. Un passage proche par le sens n'est retenu comme preuve complète que s'il traite chacune d'elles ; sinon l'écran écrit ce qui reste à prouver. Un nom propre, une norme, un format, un rythme et un délai doivent se lire dans le passage.
 - **Un engagement chiffré se juge sur le chiffre**, ramené à la même unité. Une offre qui promet moins que la demande devient une preuve contraire, montrée avec sa page. Une valeur écrite sur une autre base de calcul reste à vérifier.
 - **Une certification doit être détenue.** Une offre qui aide à se certifier ne prouve pas que l'entreprise l'est.
 - **Une technologie nommée** par le client doit figurer dans l'offre.
+- Une certification demandée à l'hébergeur ou à la société n'est pas prouvée par des collaborateurs certifiés.
 - Le besoin décrit dans une fiche n'est pas une preuve : il dit à qui l'offre s'adresse.
 - Une exigence obligatoire sans preuve compte dans les alertes et dans la prévision.
 

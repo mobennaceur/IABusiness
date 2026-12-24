@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { countdown, formatDay } from '@shared/dates.ts';
 import { AFFAIR_STATES, HEALTH_LEVELS, OPEN_STAGES, OUTCOMES, SERVICE_TYPES, STAGES, type Stage } from '@shared/domain.ts';
 import { euros, eurosCompact, plural } from '@shared/format.ts';
-import { inPlay, stakeOf, sumStakes } from '@shared/stake.ts';
+import { inPlay, stakeOf, sumStakes, unpriced } from '@shared/stake.ts';
 import { useApi, useLocal, useSession } from '../lib/hooks.tsx';
 import { axisOf, MiniRail, type Axis } from '../timeline/Rail.tsx';
 import { Avatar, Body, Button, cx, Empty, Health, Loader, outcomeTone, PageHeader, Priority, Scroll, SearchBox, Segmented, Filters, Tag } from '../ui/index.tsx';
@@ -44,7 +44,7 @@ export function AffairTable({ rows, axis, showOwner = true, seePrice }: { rows: 
       <td className="py-0.5!"><MiniRail affair={a} axis={axis} /></td>
       <td className="whitespace-nowrap"><span className="chiffres font-medium">{a.dueAt ? formatDay(a.dueAt, 'court') : 'À fixer'}</span><span className={cx('chiffres block text-xs', !a.submittedAt && a.health.workdaysLeft !== null && a.health.workdaysLeft <= 2 ? 'font-medium text-critique' : 'text-gris')}>{a.submittedAt ? 'Remise faite' : a.dueAt ? countdown(a.dueAt) : ''}</span></td>
       <td>{a.outcome || a.state !== 'active' ? <Result a={a} /> : <Health level={a.health.level} summary={a.health.summary} />}</td>
-      {seePrice && <td className="num">{stake ? <><span className="font-medium">{euros(stake.value)}</span><span className="block text-xs text-gris">{stake.basis}</span></> : <span className="text-gris">{a.consultationType === 'RFI' ? 'Sans prix' : 'À chiffrer'}</span>}</td>}
+      {seePrice && <td className="num">{stake ? <><span className="font-medium">{euros(stake.value)}</span><span className="block text-xs text-gris">{stake.basis}</span></> : <span className="text-gris">{unpriced(a.consultationType)}</span>}</td>}
     </tr>; })}</tbody>
   </table></Scroll>;
 }

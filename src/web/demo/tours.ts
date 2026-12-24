@@ -13,7 +13,7 @@ export const TOURS: Tour[] = [
   ] },
   { key: 'decision', title: 'Décider sur des chiffres', intro: 'Portefeuille, chances de succès expliquées, prix à valider : ce que voit une direction.', role: 'Direction commerciale', minutes: 4, steps: [
     { who: 'Vasseur', to: '/', title: 'L’état du portefeuille', text: 'Chaque chiffre s’ouvre sur les affaires qu’il compte. La période et les filtres changent tout le tableau, et l’export PDF ou PowerPoint reprend la vue filtrée.' },
-    { to: `${VAUCLAIR}/indicateurs`, title: 'Dix pour cent de chances, et pourquoi', text: 'L’estimation part de l’historique des consultations. Chaque critère dit combien de points il ajoute ou retire, et l’intervalle montre ce que l’on ne sait pas.' },
+    { to: `${VAUCLAIR}/indicateurs`, title: 'Des chances de succès, et leurs raisons', text: 'L’estimation part de l’historique des consultations. Chaque critère dit combien de points il ajoute ou retire, et l’intervalle montre ce que l’on ne sait pas.' },
     { to: '/validations', title: 'Une validation garde sa trace', text: 'Prix, marge, écarts avec la version précédente : la demande réunit ce qu’il faut pour décider. Un prix modifié après coup relance la validation.' },
     { to: '/statistiques', title: 'Ce que l’historique apprend', text: 'Taux de réussite par type d’offre et par client, délais, dérive entre charge vendue et charge réelle.' },
     { to: '/echanges', title: 'Tout s’exporte', text: 'Analyses, plans, tableaux de bord et référentiels sortent en PDF, Word, Excel, CSV ou PowerPoint.' },
