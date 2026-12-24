@@ -20,6 +20,7 @@ import { affairName, dateGaps } from './affairs.ts';
 import { closedFindings, openBrief, fieldNames, firm, PERSON } from './common.ts';
 import { sourcePassages } from './documents.ts';
 import { suggestKnowledge } from './knowledge.ts';
+import { rematch } from './offers.ts';
 
 const cats = Object.keys(CATEGORIES) as [Category, ...Category[]];
 export const MODES = ['auto', 'claude', 'regles'] as const;
@@ -137,6 +138,7 @@ export async function runAnalysis(host: Host, runId: string, report: (p: number,
     await notify(t, [run.createdBy, a.ownerId], { kind: 'analyse', title: `Analyse terminée pour ${a.reference}`, body: `${gaps.length ? `Le dossier donne une autre date pour ${gaps.map((g) => `${g.label} : ${formatDay(g.day)}${g.time ? ` à ${formatTime(g.time)}` : ''}`).join(' ; ')}. ` : ''}${plural(rows.length, 'constat')} à revoir${moved.length ? `. ${plural(moved.length, 'valeur a changé', 'valeurs ont changé')} dans le dossier : ${moved.slice(0, 5).map((m) => m.code).join(', ')}` : ''}${gone.length ? `. ${plural(gone.length, 'extrait ne figure', 'extraits ne figurent')} plus dans le dossier` : ''}`, link: `/affaires/${run.affairId}/analyse`, affairId: run.affairId });
   });
   await suggestKnowledge(host, run.affairId);
+  await rematch(host.db, run.affairId, run.createdBy);
 }
 export const analysisJobs: Record<string, JobHandler> = {
   analyse: async (host, job, report) => {

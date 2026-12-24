@@ -5,6 +5,9 @@
 import type { Hono } from 'hono';
 import { stageFlow, STAGES, type Stage } from '@shared/domain.ts';
 import { ensureWorkflow } from '../../api/modules/workflow-engine.ts';
+import { loadFonts } from '@engine/pdf.ts';
+import { OFFERS, offerPdf } from './offers.ts';
+import { ACTIVITIES } from './reference.ts';
 import { addBusinessDays, addDays, businessDaysBetween, dayOf, formatDay, isBusinessDay, maxDay, minDay, nextBusinessDay, parisToIso, previousBusinessDay, today, type Day } from '@shared/dates.ts';
 import { schedule } from '@engine/planning/schedule.ts';
 import { durationOf } from '@engine/planning/packages.ts';
@@ -50,6 +53,17 @@ export async function installDemo(s: Scene): Promise<void> {
   for (const [k, png] of Object.entries(LOGOS)) { const f = new FormData(); f.append('fichier', new File([Uint8Array.from(atob(png), (x) => x.charCodeAt(0))], `logo-${k}.png`, { type: 'image/png' })); f.append('source', 'Logo fictif dessiné pour la démonstration'); await as('vasseur').upload(`/clients/${org[k]}/logo`, f); if (k !== 'concordance') await as('vasseur').post(`/clients/${org[k]}/logo/validation`, { accept: true }); }
   await say(10, 'Affaires antérieures et retours d’expérience');
   await installPast(db, now, user, org, base);
+  await say(11, 'Catalogue d’offres');
+  const fonts = await loadFonts(s.core.asset);
+  for (const o of OFFERS) {
+    const { activity, state, dossier: _d, engagements: _e, ...raw } = o, lead = leadOf(base.activities[activity]!)!, c = as(lead), pair = (l: [string, string][]) => l.map(([title, text]) => ({ title, text }));
+    const { id } = await c.post('/offres', { activityId: base.activities[activity], content: { ...raw, structure: pair(raw.structure), method: pair(raw.method), services: pair(raw.services), cases: raw.cases.map(([title, context, result, year, citable]) => ({ title, context, result, year, citable })) } });
+    if (state === 'brouillon') continue;
+    const f = new FormData(); f.append('fichier', new File([(await offerPdf(o, host.tenant.name, ACTIVITIES.find((a) => a.key === activity)!.name, fonts)) as BlobPart], `${o.name}.pdf`, { type: 'application/pdf' }));
+    await c.upload(`/offres/${id}/brouillon/pdf`, f, 'PUT'); await c.post(`/offres/${id}/soumission`, { note: state === 'soumise' ? 'Engagements de restauration ajoutés' : 'Première publication' });
+    if (state === 'publiee') await as('vasseur').post(`/offres/${id}/decision`, { decision: 'publier' });
+  }
+  await idle();
 
   /* ---------- Étapes communes, jouées par les personnes concernées ---------- */
   interface Spec { client: string; owner: string; division: string; name: string; ref: string; consultation: 'RFI' | 'RFP' | 'RFQ'; service: 'forfait' | 'regie' | 'mco'; received: number; docs: dossiers.DemoDoc[]; questions: Day | null; due: Day; dueTime: string; defense?: Day; priority: string; budget?: number; restricted?: boolean; summary: string; go?: string }
