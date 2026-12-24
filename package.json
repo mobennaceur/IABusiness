@@ -1,6 +1,6 @@
 {
   "name": "adjugo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Plateforme de pilotage des réponses aux RFI, RFP et RFQ",
@@ -21,7 +21,9 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "docs:api": "tsx scripts/generate-docs.ts",
-    "modele": "tsx scripts/build-template.ts"
+    "modele": "tsx scripts/build-template.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -56,6 +58,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "esbuild": "^0.28.2",
+    "prettier": "^3.10.3",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",

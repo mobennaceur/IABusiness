@@ -1102,6 +1102,7 @@ Unicité : (tenant_id, id).
 | `read_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
 | `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `mailed_at` | timestamptz |  |  |
 
 Unicité : (tenant_id, id).
 

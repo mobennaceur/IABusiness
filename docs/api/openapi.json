@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Adjugo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "API de gestion des affaires, appels d’offres et propositions. Chaque route applique les permissions de l’appelant : une affaire non visible répond 404."
  },
  "servers": [
@@ -60,6 +60,9 @@
   },
   {
    "name": "Compétences"
+  },
+  {
+   "name": "Équipe"
   },
   {
    "name": "Audit qualité"
@@ -126,6 +129,9 @@
   },
   {
    "name": "Équipe d’exploitation"
+  },
+  {
+   "name": "Données personnelles"
   },
   {
    "name": "Administration"
@@ -570,10 +576,38 @@
          },
          "preferences": {
           "type": "object",
-          "propertyNames": {
-           "type": "string"
-          },
-          "additionalProperties": {}
+          "properties": {
+           "courriels": {
+            "type": "object",
+            "properties": {
+             "rythme": {
+              "type": "string",
+              "enum": [
+               "aucun",
+               "heure",
+               "jour"
+              ]
+             },
+             "sujets": {
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+               "type": "string",
+               "enum": [
+                "taches",
+                "validations",
+                "alertes",
+                "affaires"
+               ]
+              }
+             }
+            },
+            "required": [
+             "rythme",
+             "sujets"
+            ]
+           }
+          }
          }
         }
        }
@@ -8149,6 +8183,39 @@
     }
    }
   },
+  "/annuaire": {
+   "get": {
+    "tags": [
+     "Équipe"
+    ],
+    "summary": "Collègues : fonction, rôle, disponibilité, compétences et charge",
+    "description": "Toute personne connectée.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
   "/competences/{id}": {
    "patch": {
     "tags": [
@@ -13742,6 +13809,123 @@
         "regie",
         "mco",
         "hybride"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/calendrier": {
+   "get": {
+    "tags": [
+     "Pilotage"
+    ],
+    "summary": "Échéances et absences sur une période",
+    "description": "Toute personne connectée.",
+    "parameters": [
+     {
+      "name": "du",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+      }
+     },
+     {
+      "name": "au",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/calendrier/fichier": {
+   "get": {
+    "tags": [
+     "Pilotage"
+    ],
+    "summary": "Calendrier au format iCalendar, pour Outlook ou Google Agenda",
+    "description": "Toute personne connectée.",
+    "parameters": [
+     {
+      "name": "du",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+      }
+     },
+     {
+      "name": "au",
+      "in": "query",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+      }
+     },
+     {
+      "name": "miennes",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "default": "non",
+       "type": "string",
+       "enum": [
+        "oui",
+        "non"
        ]
       }
      }
@@ -25604,6 +25788,365 @@
     }
    }
   },
+  "/admin/confidentialite": {
+   "get": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Conservation, demandes en attente, destinataires et registre",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/confidentialite/menage": {
+   "post": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Effacer maintenant les traces arrivées à échéance",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/confidentialite/affaires": {
+   "post": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Supprimer des affaires closes depuis plus longtemps que la durée retenue",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ids": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         },
+         "confirmation": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "ids",
+         "confirmation"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/utilisateurs/{id}/donnees": {
+   "get": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Exporter les données d’une personne",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/moi/donnees": {
+   "get": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Télécharger ses propres données",
+    "description": "Toute personne connectée.",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/utilisateurs/{id}/anonymisation": {
+   "post": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Anonymiser un compte fermé",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "confirmation": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "confirmation"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/consultants/{id}/donnees": {
+   "get": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Exporter les données d’un consultant du vivier",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données » ou « Confirmer une disponibilité ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/consultants/effacement": {
+   "post": {
+    "tags": [
+     "Données personnelles"
+    ],
+    "summary": "Effacer des profils du vivier",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données » ou « Confirmer une disponibilité ».",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "ids": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "required": [
+         "ids"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
   "/admin/utilisateurs": {
    "get": {
     "tags": [
@@ -27297,7 +27840,7 @@
      "Réglages"
     ],
     "summary": "Lire les réglages",
-    "description": "Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA ».",
+    "description": "Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ».",
     "parameters": [],
     "responses": {
      "200": {
@@ -27330,7 +27873,7 @@
      "Réglages"
     ],
     "summary": "Modifier un réglage",
-    "description": "Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA ».",
+    "description": "Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ».",
     "parameters": [
      {
       "name": "cle",

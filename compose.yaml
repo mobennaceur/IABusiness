@@ -1,3 +1,4 @@
+# Installation sur une machine : base PostgreSQL et serveur Adjugo. Les valeurs viennent du fichier .env (modèle : .env.example).
 services:
   base:
     image: postgres:16
@@ -14,19 +15,20 @@ services:
       retries: 20
   adjugo:
     build: .
+    image: adjugo:2
     restart: unless-stopped
+    init: true
     depends_on:
       base: { condition: service_healthy }
+    env_file: [{ path: .env, required: false }]
     environment:
       DATABASE_URL: postgres://adjugo:${POSTGRES_PASSWORD}@base:5432/adjugo
-      ADJUGO_ADMIN_EMAIL: ${ADJUGO_ADMIN_EMAIL:-admin@localhost}
-      ADJUGO_ADMIN_PASSWORD: ${ADJUGO_ADMIN_PASSWORD:-}
-      ADJUGO_HTTPS: ${ADJUGO_HTTPS:-0}
-      ADJUGO_PROXY: ${ADJUGO_PROXY:-0}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ADJUGO_FILES: /donnees/fichiers
     volumes: [fichiers:/donnees]
-    # Écoute locale : le mandataire HTTPS est seul exposé.
-    ports: ['127.0.0.1:8080:8080']
+    # Écoute locale : seul le mandataire HTTPS est exposé.
+    ports: ['127.0.0.1:${ADJUGO_PORT:-8080}:8080']
+    # Laisse finir les travaux en cours avant l'arrêt.
+    stop_grace_period: 60s
 volumes:
   base:
   fichiers:

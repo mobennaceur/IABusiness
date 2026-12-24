@@ -2,7 +2,7 @@
 
 > Page produite par `npm run docs:api` à partir du code. Ne pas la modifier à la main.
 
-351 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
+362 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
 
 ## Session
 
@@ -204,6 +204,12 @@
 | DELETE | `/competences/:id` | Supprimer une compétence que personne ne porte | Permission : « Gérer missions, matching et shortlist » ou « Gérer les référentiels de chiffrage et de service ». |
 | PUT | `/personnes/:id/competences` | Enregistrer les compétences d’une personne | Toute personne connectée. |
 
+## Équipe
+
+| Méthode | Chemin | Rôle | Accès |
+|---|---|---|---|
+| GET | `/annuaire` | Collègues : fonction, rôle, disponibilité, compétences et charge | Toute personne connectée. |
+
 ## Audit qualité
 
 | Méthode | Chemin | Rôle | Accès |
@@ -291,6 +297,8 @@
 |---|---|---|---|
 | GET | `/pilotage` | Indicateurs du périmètre choisi | Permission : « Voir ses propres indicateurs » ou « Voir les indicateurs de son activité » ou « Voir les indicateurs de sa division » ou « Voir les indicateurs du portefeuille ». |
 | GET | `/pilotage/export` | Exporter les indicateurs en Excel | Permission : « Voir ses propres indicateurs » ou « Voir les indicateurs de son activité » ou « Voir les indicateurs de sa division » ou « Voir les indicateurs du portefeuille ». |
+| GET | `/calendrier` | Échéances et absences sur une période | Toute personne connectée. |
+| GET | `/calendrier/fichier` | Calendrier au format iCalendar, pour Outlook ou Google Agenda | Toute personne connectée. |
 | GET | `/pilotage/direction` | Vue de la direction : activité, statuts, montants, prévisions | Permission : « Voir les indicateurs du portefeuille » ou « Voir les indicateurs de sa division ». |
 | GET | `/pilotage/equipe` | Vue d’un responsable d’activité : charge, compétences, offres, contributions | Permission : « Voir les indicateurs de son activité » ou « Voir les indicateurs de sa division » ou « Voir les indicateurs du portefeuille ». |
 | GET | `/pilotage/travail` | Vue d’un chef de projet ou d’un contributeur : tâches, dépendances, avancement | Toute personne connectée. |
@@ -503,6 +511,19 @@
 | POST | `/plateforme/equipe` | Ajouter un administrateur de la plateforme | Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ». |
 | PATCH | `/plateforme/equipe/:id` | Modifier un administrateur de la plateforme | Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ». |
 
+## Données personnelles
+
+| Méthode | Chemin | Rôle | Accès |
+|---|---|---|---|
+| GET | `/admin/confidentialite` | Conservation, demandes en attente, destinataires et registre | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| POST | `/admin/confidentialite/menage` | Effacer maintenant les traces arrivées à échéance | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| POST | `/admin/confidentialite/affaires` | Supprimer des affaires closes depuis plus longtemps que la durée retenue | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/admin/utilisateurs/:id/donnees` | Exporter les données d’une personne | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/moi/donnees` | Télécharger ses propres données | Toute personne connectée. |
+| POST | `/admin/utilisateurs/:id/anonymisation` | Anonymiser un compte fermé | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/consultants/:id/donnees` | Exporter les données d’un consultant du vivier | Permission : « Sauvegarder, restaurer et réinitialiser les données » ou « Confirmer une disponibilité ». |
+| POST | `/consultants/effacement` | Effacer des profils du vivier | Permission : « Sauvegarder, restaurer et réinitialiser les données » ou « Confirmer une disponibilité ». |
+
 ## Administration
 
 | Méthode | Chemin | Rôle | Accès |
@@ -547,8 +568,8 @@
 
 | Méthode | Chemin | Rôle | Accès |
 |---|---|---|---|
-| GET | `/admin/reglages` | Lire les réglages | Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA ». |
-| PUT | `/admin/reglages/:cle` | Modifier un réglage | Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA ». |
+| GET | `/admin/reglages` | Lire les réglages | Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ». |
+| PUT | `/admin/reglages/:cle` | Modifier un réglage | Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ». |
 
 ## Journaux
 
