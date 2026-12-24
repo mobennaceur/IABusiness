@@ -1,9 +1,11 @@
 /** Intitulés et structures : ce qu'un constat doit dire quand on le lit seul, loin de son chapitre. Toutes les phrases sont inventées. */
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { buyerIn } from '../../src/engine/analysis/identity.ts';
 import { analyzeByRules, headline } from '../../src/engine/analysis/rules.ts';
 import { chapterName, infinitiveOf, nested, rowTitle, standalone } from '../../src/engine/analysis/titles.ts';
 import type { SourcePassage } from '../../src/engine/analysis/types.ts';
+import { parseText } from '../../src/engine/documents/parse.ts';
 import { extractMissions } from '../../src/engine/missions.ts';
 
 type Row = string | [kind: SourcePassage['kind'], text: string];
@@ -106,7 +108,68 @@ describe('demandes de profils', () => {
     expect(names(m[0], true)).toEqual(expect.arrayContaining(['Centreon', 'PowerShell'])); expect(names(m[0], false)).toEqual(['Ansible', 'Terraform']); expect(m[0].constraints).toContain('Permis B indispensable'); expect(m[0].responsibilities).toEqual(['Administrer les serveurs Red Hat']);
     expect(names(m[1], true)).toEqual(['SQL', 'Talend']); expect(names(m[1], false)).toEqual(['Italien']); expect(m[1].constraints[0]).toBe('À 60 % (lundi, mardi, mercredi)');
   });
+  it('un courriel qui annonce ses postes, puis les détaille : une fiche par poste, conditions communes comprises', async () => {
+    const text = parseText(await readFile('tests/fixtures/courriel-ondine.txt', 'utf8'), 'txt').passages.map((p, i) => ({ ...p, id: `o${i}`, versionId: 'o', document: 'courriel.txt' })) as SourcePassage[], x = extractMissions(text) as any[];
+    expect(x.map((k) => [k.title, k.headcount, k.city, k.startOn, k.durationMonths, k.rateCeiling, k.minYears])).toEqual([['Scrum master', 1, 'Quimper', '2027-03-01', 9, 540, 5], ['Administrateur Linux', 2, 'Brest', null, 9, 480, null], ['Développeur Python', 3, 'Quimper', null, 14, 520, 1]]);
+    // Les partenaires espagnols ne sont pas une langue demandée ; la certification appréciée ne barre pas la route.
+    expect(x[0].languages.map((l: any) => l.name)).toEqual(['Anglais']); expect(x[1].skills.filter((k: any) => !k.required).map((k: any) => k.name)).toEqual(['RHCE']);
+    // Deux niveaux dans une fiche : chaque exigence reste écrite, et le mot de la responsable rejoint les postes qu'elle cite.
+    expect(x[2].constraints).toEqual(expect.arrayContaining(['Le senior a 7 ans d\'expérience au moins', 'Pour les juniors, 1 an suffit', 'Un développeur à l\'aise avec l\'accessibilité serait un plus'])); expect(x[1].constraints.join()).not.toMatch(/accessibilité/); expect(x.map((k) => k.remotePolicy)).toEqual(Array(3).fill('Trois jours sur site par semaine, le reste à distance'));
+  });
   it('dans l’analyse, chaque constat d’un profil porte son nom', () => {
     const t = titles(rows, 'regie'); expect(t).toEqual(expect.arrayContaining(['Ingénieur(e) système, durée de la mission : 9 mois', 'Ingénieur(e) système, tarif journalier : de 430 à 470 €', 'Analyste décisionnel, tarif journalier : 520 € au plus'])); expect(facts(rows, 'regie').filter((f) => f.category === 'budget' && (f.value as any)?.value > 3000)).toEqual([]);
   });
+});
+
+/** Constats de la quatrième mesure à l'aveugle, repris avec d'autres phrases : chacune est inventée pour cet essai. */
+describe('ce qu’un dossier dit sans le mot « doit »', () => {
+  const T = (rows: Row[], service?: string) => facts(rows, service).map((f) => `${f.category}/${f.obligation} ${f.title.replace(/[\u202f\u00a0]/g, ' ')}`);
+  it('la durée d’une phase n’est pas celle du marché, et « renouvelable » n’invente pas un nombre de reconductions', () => {
+    const f = facts([['titre', '1. Conditions'], 'Le contrat est signé pour deux ans, renouvelable.', ['titre', '5. Transition'], 'Durée : dix semaines.', ['titre', '9. Fin du contrat'], 'En fin de contrat, le prestataire organise un transfert de connaissances de six semaines vers son successeur.']);
+    expect(f.filter((x) => x.value?.kind === 'duree').map((x) => x.title)).toEqual(['Durée du marché : 2 ans, renouvelable']); expect(f.map((x) => x.title)).toContain('Transition : dix semaines');
+    expect(f.find((x) => x.value?.kind === 'duree')!.question).toMatch(/Combien de fois/); expect(f.filter((x) => x.category === 'contradiction')).toEqual([]);
+  });
+  it('prix, propriété, sous-traitance, composition de l’équipe', () => {
+    expect(T([['titre', '6. Conditions du marché'], 'Les prix sont exprimés en euros hors taxes.', 'Les interventions sont facturées au temps passé.', 'Les études réalisées deviennent la propriété de la régie.', 'La sous-traitance est autorisée jusqu’à 20 % du montant.', 'Votre équipe comprend un rédacteur technique.', 'Le prestataire ne peut céder le contrat sans accord.'])).toEqual([
+      'contractuel/obligatoire Les prix sont exprimés en euros hors taxes', 'contractuel/obligatoire Les interventions sont facturées au temps passé', 'contractuel/obligatoire Les études réalisées deviennent la propriété de la régie', 'contractuel/obligatoire La sous-traitance est autorisée jusqu’à 20 % du montant', 'organisation/obligatoire Votre équipe comprend un rédacteur technique', 'contractuel/obligatoire Le prestataire ne peut céder le contrat sans accord',
+    ].map((x) => expect.stringContaining(x.split(' ').slice(1).join(' ')))); });
+  it('la solution décrite au présent, dans son chapitre', () => expect(T([['titre', 'L’application des agents de tournée'], 'L’application fonctionne sans connexion pendant toute la tournée.'])).toEqual(['fonctionnel/obligatoire L’application fonctionne sans connexion pendant toute la tournée']));
+  it('sous une annonce éliminatoire, chaque ligne élimine et reprend le verbe', () => expect(T([['titre', '3. Capacités'], 'Sous peine d’irrecevabilité, le soumissionnaire dispose :', ['liste', 'd’une agence à moins de cent kilomètres du siège ;'], ['liste', 'd’au moins trois techniciens habilités.']])).toEqual(['eliminatoire/obligatoire Disposer d’une agence à moins de cent kilomètres du siège', 'eliminatoire/obligatoire Disposer d’au moins trois techniciens habilités']));
+  it('ce qui arrive trop tard, et ce qui est traité « de même »', () => {
+    const t = T([['titre', 'Votre réponse'], 'Votre dossier nous parvient avant le 9 avril 2027 à midi. Ce qui arrive ensuite ne sera pas lu.', 'Un devis envoyé sans date de validité est écarté d’office. Même règle pour une offre signée par une personne non habilitée.']);
+    expect(t).toContain('eliminatoire/obligatoire Réponse remise hors délai : écartée'); expect(t).toContain('eliminatoire/obligatoire Une offre signée par une personne non habilitée : même sanction'); expect(t.filter((x) => x.startsWith('eliminatoire'))).toHaveLength(3); });
+  it('une pièce que le candidat est libre de joindre reste facultative', () => {
+    expect(T([['titre', '4. Contenu de l’offre'], 'Une maquette d’écran peut être fournie ; elle n’est pas obligatoire.', 'Le candidat peut joindre un exemple de plan de formation ; ce document est facultatif.'])).toEqual(['livrable/souhaite Maquette d’écran : pièce facultative', 'livrable/souhaite Exemple de plan de formation : pièce facultative']); });
+  it('ce que le client garde ou écarte, dit autrement', () => {
+    expect(T([['titre', '7. Reprise'], 'Les dossiers sur microfilm ne seront ni numérisés ni importés.', 'Le prestataire forme sur place huit référents internes. Ces derniers se chargeront ensuite de former les équipes de nuit.'])).toEqual(expect.arrayContaining(['exclusion/information Hors périmètre : dossiers sur microfilm', 'exclusion/information À la charge du client : former les équipes de nuit']));
+    expect(kind(['Badge et ordinateur fournis par nos soins.'], 'Badge')).toEqual(['exclusion/information']); });
+  it('les demandes polies, les points de suivi et les épreuves', () => {
+    const t = T([['titre', 'La suite'], 'Merci de ne pas appeler les agences directement.', 'On fait un bilan par semestre avec chaque prestataire.', 'Pour les développeurs il y aura un test pratique de deux heures.'], 'regie');
+    expect(t.map((x) => x.replace(/^\S+ /, ''))).toEqual(['Ne pas appeler les agences directement', 'On fait un bilan par semestre avec chaque prestataire', 'Pour les développeurs il y aura un test pratique de deux heures']); });
+  it('un échange listé avec son sens et sa fréquence est à réaliser, même au chapitre de l’existant', () => expect(T([['titre', '2. Notre existant'], ['tableau', 'Logiciel | Sens | Fréquence'], ['tableau', 'Logiciel : Cegid Paie | Sens : Sortant | Fréquence : Chaque nuit']])[0]).toMatch(/obligatoire Interface Cegid Paie : sortant, chaque nuit$/));
+  it('dans un tableau, « Paie » n’est pas un verbe', () => expect(facts([['titre', '2. Applications'], ['tableau', 'Application : Paie | Criticité : Forte | Utilisateurs : 18'], ['tableau', 'Application : Échange de fichiers | Criticité : Forte | Utilisateurs : 9']]).filter((f) => f.obligation === 'obligatoire')).toEqual([]));
+  it('les renvois à un article de code ne coupent pas la phrase', () => expect(titles([['titre', '1. Procédure'], 'Procédure adaptée passée en application des articles L. 2123-1, R. 2123-1 et R. 2123-4 du code de la commande publique.'])).toEqual(['Procédure : procédure adaptée']));
+});
+
+describe('dates dites comme on parle', () => {
+  const D = (rows: Row[], service?: string) => facts(rows, service).filter((f) => f.value?.kind === 'date').map((f) => f.title.replace(/[\u202f\u00a0]/g, ' '));
+  it('jour sans mois, période, semaine, décision, étape sans verbe', () => {
+    expect(D([['titre', 'Pour répondre'], 'Les questions arrivent avant le mardi 6 avril 2027. Les réponses partiront à tous les candidats le 9.', ['titre', 'La suite'], 'Lecture des dossiers du 19 au 21 avril 2027. Entretiens en visio les 27 et 28 avril. Décision le 4 mai au plus tard.'], 'regie').sort()).toEqual(['Choix du titulaire : mardi 4 mai 2027', 'Entretiens : du mardi 27 avril 2027 au mercredi 28 avril 2027', 'Lecture des dossiers : du lundi 19 avril 2027 au mercredi 21 avril 2027', 'Limite des questions : mardi 6 avril 2027', 'Réponses du client aux questions : vendredi 9 avril 2027'].sort()); });
+  it('deux créneaux de visite, une semaine d’auditions, la fin d’une étape', () => {
+    expect(D([['titre', '4. Visite du site'], 'Trois créneaux sont proposés : le lundi 8 mars 2027 à 10 h et le jeudi 11 mars 2027 à 14 h.', ['titre', '5. Calendrier'], ['tableau', 'Étape : Auditions | Date : Semaine du 12 avril 2027'], ['tableau', 'Étape : Fin du déploiement | Date : 30 novembre 2027'], ['tableau', 'Étape : Début de la maintenance | Date : 1er décembre 2027']]).sort()).toEqual(['Visite : lundi 8 mars 2027 à 10 h', 'Visite : jeudi 11 mars 2027 à 14 h', 'Soutenance : du lundi 12 avril 2027 au vendredi 16 avril 2027', 'Fin du déploiement : mardi 30 novembre 2027', 'Début de la maintenance : mercredi 1er décembre 2027'].sort()); });
+});
+
+describe('critères, volumes, acheteur et interlocuteurs', () => {
+  it('un poids écrit avant son critère, et un critère suivi de son mode d’appréciation', () => {
+    const c = (rows: Row[]) => facts(rows).filter((f) => f.category === 'critere').map((f) => `${f.title} ${f.weight}`);
+    expect(c([['titre', 'Notre choix'], 'Pour choisir, nous comptons 45 % sur la méthode, 35 % sur le prix et 20 % sur les délais.'])).toEqual(['Méthode 45', 'Prix 35', 'Délais 20']);
+    expect(c([['titre', '6. Jugement des offres'], ['tableau', 'Critère : 1. Qualité technique, appréciée sur le mémoire | Pondération : 60 %'], ['tableau', 'Critère : 2. Prix, calculé sur le détail estimatif | Pondération : 40 %']])).toEqual(['Qualité technique 60', 'Prix 40']); });
+  it('chaque population garde son nom, l’équipe informatique n’en est pas une', () => {
+    const v = facts([['titre', '1. Présentation'], 'Une DSI de 48 personnes sert nos 26 agences.', 'Le portail compte 3 400 utilisateurs.', 'Les dépannages reviennent à 210 techniciens de terrain, présents dans toute la région.', 'Ils réalisent chaque année près de 41 000 interventions.', ['titre', '4. Reprise des données'], 'Il faut reprendre les fiches des clients, soit environ 95 000 fiches, et 120 Go de documents.']).filter((f) => f.category === 'volumetrie').map((f) => f.title.replace(/[\u202f\u00a0]/g, ' '));
+    expect(v).toEqual(expect.arrayContaining(['Utilisateurs : 3 400', 'Techniciens de terrain : 210', 'Interventions : 41 000 par an', 'Enregistrements à reprendre : 95 000', 'Volume de documents : 120 Go'])); expect(v.join()).not.toMatch(/\b48\b/); });
+  it('l’acheteur présenté par une phrase, ou en capitales devant son adresse', () => {
+    expect(buyerIn(doc(['Orvanne Matériel', 'Dossier de consultation', 'Orvanne Matériel est une entreprise familiale de Bourges qui loue des échafaudages.'])).name).toBe('Orvanne Matériel');
+    expect(buyerIn(doc(['SYNDICAT DES EAUX DE LA VALSONNE Établissement public 3, rue du Lavoir, 69999 Valsonne', ['titre', 'Règlement de la consultation'], 'Le Syndicat des eaux de la Valsonne lance une consultation.'])).name).toBe('Syndicat des eaux de la Valsonne'); });
+  it('à qui s’adresser, avec sa fonction', () => {
+    expect(titles(['De : Paul Vernier <p.vernier@orvanne.example>', 'Bonjour,', 'Les questions s’adressent à Mme Lucie Amiel, responsable des achats (l.amiel@orvanne.example).', 'Paul Vernier', 'Directeur informatique'], 'forfait').filter((t) => t.startsWith('Interlocuteur'))).toEqual(['Interlocuteur : Paul Vernier, directeur informatique', 'Interlocuteur : Lucie Amiel, responsable des achats']); });
 });

@@ -98,7 +98,7 @@ export function parseText(text: string, ext: string): ParsedDocument {
   /** Une ligne courte, isolée au-dessus de son texte : « Contraintes », « Ce qu'on attend ». */
   const lone = (t: string, i: number): boolean => { const next = rows[i + 1]?.trim() ?? ''; return plain && !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l)) && t.length > 3 && t.length < 70 && /^[A-ZÀ-Ý]/.test(t) && !/[.,;:]$| : /.test(t) && !rows[i - 1]?.trim() && !!next && !/^(?:bonjour|bonsoir|cordialement|bien |salutations|merci)/i.test(t) && (BULLET.test(rows[i + 1]!) || orderOf(rows[i + 1]) !== null || next.length > t.length); };
   /** Un titre en capitales, seul entre deux lignes vides : « RÈGLES COMMUNES À TOUS LES BESOINS ». */
-  const shouted = (t: string, i: number): boolean => plain && t.length > 11 && t.length < 90 && t === t.toUpperCase() && /\p{Lu}{3,}[^\p{L}]+\p{Lu}/u.test(t) && !/[.,;:!?@]$|\d{4,}/.test(t) && !rows[i - 1]?.trim() && !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l));
+  const shouted = (line: string, i: number): boolean => { const t = line.replace(/\s*\([^()]{1,70}\)$/, ''); return plain && t.length > 11 && t.length < 90 && t === t.toUpperCase() && /\p{Lu}{2,}[^\p{L}]+\p{Lu}/u.test(t) && !/[.,;:!?@]$|\d{4,}/.test(t) && !rows[i - 1]?.trim() && !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l)); };
   for (const [i, line] of rows.entries()) {
     // « ===== » sous une ligne en fait un titre ; seul, ce trait ne dit rien.
     if (/^\s*([=_*~-])\1{3,}\s*$/.test(line)) { flush(); continue; }
@@ -259,6 +259,8 @@ async function pdfjs() {
   })();
   return pdfReady;
 }
+/** Une ligne numérotée dont la dernière colonne porte une valeur est une ligne de tableau : « 2. Prix des prestations | 35 % ». */
+const titled = (l: Line): boolean => looksLikeHeading(l.text) && !(l.cells.length > 1 && /\|\s*(?:[<>≥≤]\s*)?\d[\d\s.,]*(?:%|€|k€|points?|pts|jours?|heures?|h|mois|ans)?$/.test(l.text));
 const isMargin = (y: number, view: number[]) => y < view[1]! + (view[3]! - view[1]!) * 0.07 || y > view[3]! - (view[3]! - view[1]!) * 0.06;
 interface Bit { s: string; x: number; end: number }
 interface Line { text: string; y: number; x: number; size: number; /** Police de la ligne quand elle n'en a qu'une. */ font: string | null; page: number; bits: Bit[]; cells: number[] }
@@ -282,7 +284,7 @@ function tableAt(lines: Line[], i: number, /** Colonnes du tableau que le bas de
     const l = lines[j]!, before = lines[j - 1], after = lines[j + 1];
     // Un intitulé seul, suivi d'un nouvel en-tête : un autre tableau commence.
     if (j > i + 1 && l.cells.length < 2 && after?.page === l.page && after.cells.length > 1 && HEADER.test(normalize(after.text)) && !/\d/.test(after.text)) break;
-    if (l.page !== first.page || (j > i && (before!.y - l.y > l.size * 4.5 || looksLikeHeading(l.text) || BULLET.test(l.text)))) break;
+    if (l.page !== first.page || (j > i && (before!.y - l.y > l.size * 4.5 || titled(l) || BULLET.test(l.text)))) break;
     // Une ligne d'un seul tenant qui déborde sur la colonne voisine est du texte courant : le tableau est fini.
     if (l.cells.length < 2 && !aligned(l)) { const c = columnOf(l.x), edge = ref[c + 1]; if ((edge !== undefined && l.bits.at(-1)!.end > edge + l.size) || Math.abs(l.x - ref[c]!) > l.size * 3 || (edge === undefined && c === 0)) break; }
     body.push(l);
@@ -376,7 +378,7 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   const leaves = (l: Line, before: Line): boolean => { const head = cur!.lines[0]!, text = head.bits[1]?.x ?? head.x; return l.x < head.x - head.size * 0.5 || (l.x < text - head.size * 0.5 && l.page === before.page && /[.!?;:]$/.test(before.text) && /^[A-ZÀ-Ý«"]/.test(l.text)); };
   let prev: Line | null = null, open: Cut | null = null;
   for (let at = 0; at < lines.length; at++) {
-    const l = lines[at]!, follows = resume(open, prev, l), table = l.text.includes(' | ') && !looksLikeHeading(l.text) ? tableAt(lines, at, follows?.ref) : null;
+    const l = lines[at]!, follows = resume(open, prev, l), table = l.text.includes(' | ') && !titled(l) ? tableAt(lines, at, follows?.ref) : null;
     if (table) {
       // Un tableau coupé par la fin de page garde son en-tête, que la page suivante le répète ou non.
       const again = table.goes && normalize(table.rows[0]!.join('|')) === normalize(follows!.head.join('|')), head = table.goes ? follows!.head : table.rows[0]!, titled = head.every((c) => c.length < 60 && !/^\d+([.,]\d+)?\s*%?$/.test(c)) && head.filter(Boolean).length > 1;
@@ -388,7 +390,9 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
     const gap = prev && prev.page === l.page ? prev.y - l.y : 0, broken = !prev || gap > l.size * 1.9 || gap < 0 || (cur?.kind === 'texte' && stops(prev, l)), after = lines[at + 1], below = after?.page === l.page ? l.y - after.y : Infinity;
     const short = l.text.length < 90 && !/[.;:,|!?]$/.test(l.text) && /^[A-ZÀ-Ý]/.test(l.text) && !l.text.includes('|') && l.text.split(' ').length > 1, apart = !!l.font && l.font !== bodyFont && !!after && after.font !== l.font && !/^\d+ ?€|^\(/.test(l.text) && (gap === 0 || gap > l.size * 1.75 || below > l.size * 1.75);
     const near = (x: Line | null | undefined, ok: number) => (x && x.page === l.page && Math.abs(x.y - l.y) < l.size * ok ? x.text : undefined), listed = !l.text.includes(' | ') && inOrder(l.text, near(prev, 1.9), near(after, 1.9));
-    const big = l.size > median * 1.14 && l.text.length < 110, heading = !listed && looksLikeHeading(l.text) || (big && !/[.;,]$/.test(l.text)) || (short && apart), title = passages.at(-1);
+    // « RÈGLEMENT DE LA CONSULTATION », seul sur sa ligne et détaché du texte : un titre, même dans la police du corps.
+    const loud = l.text.length > 11 && l.text.length < 90 && l.text === l.text.toUpperCase() && /\p{Lu}{3,}[^\p{L}]+\p{Lu}/u.test(l.text) && !/[.;:,!?@|]|\d{4,}/.test(l.text) && (gap <= 0 || gap > l.size * 1.7) && below > l.size * 1.7;
+    const big = l.size > median * 1.14 && l.text.length < 110, heading = !listed && titled(l) || (big && !/[.;,]$/.test(l.text)) || (short && apart) || loud, title = passages.at(-1);
     // Un titre écrit sur deux lignes n'en fait qu'un.
     if (heading && big && title?.kind === 'titre' && !cur && prev?.page === l.page && Math.abs(prev.size - l.size) < 0.5 && gap < l.size * 1.7 && /^[a-zà-ÿ(]/.test(l.text)) { title.text = `${title.text} ${l.text}`; title.section = section = title.text; }
     else if (heading) { flush(); section = l.text; passages.push({ page: l.page, section, kind: 'titre', text: l.text }); }

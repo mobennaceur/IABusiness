@@ -10,7 +10,7 @@ export type FindingValue =
   | { kind: 'plage'; label: string; full: boolean; /** Heures couvertes par semaine. */ hours?: number }
   | { kind: 'volume'; /** Inducteur de charge connu, ou « autre: … » pour une quantité que le chiffrage ne sait pas employer. */ driver: string; label: string; value: number; min?: number; /** Unité écrite dans le dossier : « To », « par an ». */ unit?: string }
   | { kind: 'montant'; /** Hors taxes. */ value: number; min?: number; yearly?: boolean }
-  | { kind: 'duree'; months: number; renewal: number }
+  | { kind: 'duree'; months: number; renewal: number; open?: boolean }
   | { kind: 'critere'; items: { label: string; weight: number }[]; /** Critère dont celui-ci détaille la note : son poids y est compris, et ne s'ajoute pas aux autres. */ within?: string };
 /** Ce qu'un critère vaut dans la note, en toutes lettres. Vide quand le dossier ne le dit pas. */
 export const markOf = (f: { weight?: number | null; value?: FindingValue | null }): string => { const own = f.value?.kind === 'critere' ? f.value.items[0] : undefined, n = f.weight ?? own?.weight; return n ? `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(n)} %` : ''; };

@@ -147,6 +147,9 @@ export function volumesIn(text: string): Volume[] {
   // « Reprendra les données de 5 200 familles » : ce qui est compté est ce qui se reprend, quel que soit son nom.
   const taken = norm.match(new RegExp(String.raw`(?:repren\w+|reprise|migr\w+)[^.]{0,40}?(?:donnees|dossiers|historique|fiches|comptes)\b[^.;\d]{0,25}?(${NUM}) [a-z]{3,}`));
   if (taken && toNumber(taken[1]!) >= 100 && !out.some((o) => o.driver === 'enregistrements')) out.push({ driver: 'enregistrements', label: 'Enregistrements à reprendre', value: toNumber(taken[1]!) });
+  // « Sont à reprendre les fiches des machines, trois années d'interventions, soit environ 280 000 fiches ».
+  const sum = /\brepren\w+|\breprise\b|\bmigr\w+/.test(norm) ? norm.match(new RegExp(String.raw`\bsoit (?:environ |pres de |plus de |quelque )?(${NUM}) (?:fiches?|dossiers?|enregistrements?|documents?|lignes?|comptes?|contrats?|factures?|articles?|pieces?)\b`)) : null;
+  if (sum && toNumber(sum[1]!) >= 100 && !out.some((o) => o.driver === 'enregistrements')) out.push({ driver: 'enregistrements', label: 'Enregistrements à reprendre', value: toNumber(sum[1]!) });
   // « La reprise porte sur 2 à 3 millions d'examens ».
   const moved = norm.match(new RegExp(String.raw`(?:reprise|migration) (?:porte sur|concerne|couvre)[^.;\d]{0,30}?(?:(${NUM})\s*(?:a|et|-)\s*)?(${NUM})\s+(millions? |milliers? )?(?:de |d')?[a-z]{4,}`));
   if (moved && !out.some((o) => o.driver === 'enregistrements')) { const k = SCALE(moved[3]); out.push({ driver: 'enregistrements', label: 'Enregistrements à reprendre', value: toNumber(moved[2]!) * k, ...(moved[1] ? { min: toNumber(moved[1]) * k } : {}) }); }
@@ -174,7 +177,7 @@ const HEADCOUNT = /\b(?:emploie(?:nt)?|employant|effectifs?|c'est|compte(?:nt)?|
 const sizeOf = (noun: string): [RegExp, string, string] => { const w = noun.match(/^[a-z]+/)?.[0] ?? ''; return !w || /^(?:salaries|employes?|collaborateurs?|agents?|personnes)$/.test(w) ? [/^$/, 'autre:effectif', 'Effectif du client'] : [/^$/, `autre:${w}`, capitalize(w.replace(/^adherents?$/, 'adhérents'))]; };
 const slug = (s: string) => `autre:${normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 /** Colonne qui porte une quantité, et premier mot d'une ligne qui la nomme. */
-const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs?|unites?)\b/, UNIT_CELL = new RegExp(String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?))?$`), UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
+const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs?|unites?)\b/, UNIT_CELL = new RegExp(String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?|utiles?|bruts?|nets?|occupes?|alloues?))?$`), UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
 /** Ce qui se compte par an ou par jour sans mesurer une activité : réunions, jours de présence, euros. */
 const NOT_ACTIVITY = /^(?:fois|jours?|heures?|h|minutes?|mn|min|mois|semaines?|ans?|annees?|euros?|eur|k|m|points?|pages?|personnes?|comites?|reunions?|ateliers?|sessions?|seances?|visites?|audits?|tests?|exercices?|revues?|pour cent|incidents?|demandes?|tickets?|conges?|astreintes?|venues?|passages?|to|go|sur|a|au|et|ou)\b/;
 /** « 2 visites par an » est une présence demandée ; « 2 900 visites par an » est l'activité d'un service. */
@@ -202,19 +205,22 @@ export function measuresIn(text: string): Volume[] {
   const flat = text.replace(/[\u00a0\u202f]/g, ' ');
   for (const m of flat.matchAll(new RegExp(String.raw`(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s+(?:(millions?|milliers?) d(?:e |['’]))?((?:\p{L}[\p{L}’'-]*)(?:\s(?:de |d['’]|du |des )?\p{L}[\p{L}’'-]*){0,2}?)\s(?:par|chaque)\s(an|année|mois|jour|semaine|heure)\b`, 'giu'))) { const what = normalize(m[3]!); if ((NOT_ACTIVITY.test(what) && !(OFTEN.test(what) && toNumber(m[1]!) >= 100)) || /^utilisateurs?\b|\bse\b/.test(what)) continue; add(m[3]!, toNumber(m[1]!) * SCALE(m[2]?.toLowerCase()), `par ${m[4] === 'année' ? 'an' : m[4]}`); }
   for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?(To|Po)\b(?:\s(?:de |d['’])(données|stockage|documents|fichiers|archives|sauvegardes?))?/g)) add(m[3] && !/^stockage$/i.test(m[3]) ? `Volume de ${m[3]}` : 'Stockage', toNumber(m[1]!), m[2]);
+  for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?Go\s(?:de |d['’])(données|documents|fichiers|archives|sauvegardes?|pièces jointes|images|photos|plans)\b/g)) if (toNumber(m[1]!) >= 5) add(`Volume de ${m[2]}`, toNumber(m[1]!), 'Go');
+  // « Qui réalisent chaque année près de 96 000 interventions » : la cadence vient avant le nombre.
+  for (const m of flat.matchAll(/\b(?:chaque|par)\s(an|année|mois|jour|semaine)\s(?:environ\s|près de\s|plus de\s|quelque\s|en moyenne\s|jusqu['’]à\s)?(\d{1,3}(?: \d{3})+|\d{3,})\s((?:\p{L}[\p{L}’'-]*)(?:\s(?:de |d['’]|du |des )\p{L}{3,})?)/giu)) if (!NOT_ACTIVITY.test(normalize(m[3]!))) add(m[3]!, toNumber(m[2]!), `par ${m[1] === 'année' ? 'an' : m[1]}`);
   // « Le volume estimé est de 180 jours par an » : une charge annoncée, en jours ou en unités d'œuvre.
   const load = normalize(flat).match(new RegExp(String.raw`\b(?:volume|charge|enveloppe|quantite|forfait)\b[^.;\d]{0,60}?(${NUM}) (jours?|j\/h|jh|jours[- ]hommes?|unites? d'oeuvre|uo)\b[^.;]{0,14}?(par an\b|annuel\w*|chaque annee)`)) ?? normalize(flat).match(new RegExp(String.raw`\b(?:volume|charge|enveloppe|quantite|forfait) annuel\w*\b[^.;\d]{0,50}?(${NUM}) (jours?|j\/h|jh|jours[- ]hommes?|unites? d'oeuvre|uo)\b`)); if (load) add('Charge annoncée', toNumber(load[1]!), /^(?:u|unite)/.test(load[2]!) ? 'unités d’œuvre par an' : 'jours par an');
   // « Une croissance moyenne du stockage de 11 % par an » : elle dimensionne la plateforme sur la durée du contrat.
   const grown = flat.match(/\b(croissance|augmentation|progression|hausse)\b([^.;%\d]{0,70}?)\s(?:de\s|d['’]environ\s|estimée?\sà\s|évaluée?\sà\s|:\s)?(\d{1,2}(?:[.,]\d+)?)\s?%([^.;]{0,24})/i);
   if (grown && /annuel|par an|chaque année|\/ ?an\b/i.test(`${grown[2]} ${grown[4]}`)) { const of = grown[2]!.match(/\s(?:du|de la|de l['’]|des)\s?\p{L}+(?:\s(?:de |d['’]|du |des )\p{L}+)?/u)?.[0]?.trim(); add(`${capitalize(grown[1]!.toLowerCase())} annuelle${of ? ` ${of}` : ''}`, toNumber(grown[3]!), '%'); }
   if (PAST_YEAR.test(flat)) for (const m of flat.matchAll(/(?<!\p{L})(?:a|ont|avons)\s(?:été\s)?(?:traité|reçu|enregistré|géré|accueilli|instruit|délivré|réalisé|édité|émis|produit|comptabilisé|recensé|organisé|facturé|expédié|livré)e?s?\s(?:environ\s|près de\s|plus de\s|quelque\s)?(\d{1,3}(?: \d{3})+|\d+)\s(\p{L}{4,}(?:\s(?:de |d['’]|du |des )\p{L}{3,})?)/giu)) if (toNumber(m[1]!) >= 60 && !/^(?:incidents?|demandes?|tickets?|euros?|heures?|jours?)\b/.test(normalize(m[2]!))) add(m[2]!, toNumber(m[1]!), 'par an');
-  for (const m of flat.matchAll(PLACES)) if (toNumber(m[1]!) >= 5) add(m[2]!, toNumber(m[1]!));
+  for (const m of flat.matchAll(PLACES)) if (toNumber(m[1]!) >= 5) add(m[2]!.replace(/\sd['’](?:articles?|objets?|habillement|occasion)$/i, ''), toNumber(m[1]!));
   for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+)\s(traitements?|jobs?|batchs?)\s(?:de nuit|nocturnes?|planifiés?|ordonnancés?|batch|quotidiens?)/gi)) add('Traitements planifiés', toNumber(m[1]!));
   return out;
 }
-export interface Length { months: number; /** Mois de reconduction possibles, en plus de la durée ferme. */ renewal: number }
+export interface Length { months: number; /** Mois de reconduction possibles, en plus de la durée ferme. */ renewal: number; /** « Renouvelable », sans dire combien de fois ni pour combien de temps. */ open?: boolean }
 const TERM = String.raw`${COUNT}${AGAIN}\s*(ans?|annees?|mois)\b`, inMonths = (n: string, u: string) => Math.round(toNumber(n) * (u.startsWith('mois') ? 1 : 12));
-const CONTRACT = /\b(?:marche|contrat|accord-cadre|convention(?! collective)|engagement (?:contractuel|ferme|initial|minimal|minimum|de (?=\d|un|deux|trois|quatre|cinq))|conclu\w*|duree|periode (?:ferme|initiale|contractuelle)|retenue? pour|confiee?s? au (?:titulaire|prestataire))\b/, OTHER = /\b(?:garantie|experience|anciennete|conserv\w*|archiv\w*|preavis|delai|depuis|transition|prise en charge|reversibilite|pilote|phase|historique|retention|moins de|validite|derniere?s?|bout de|existe|expirer?a?|termine\w*|prend fin|prendra fin|echeance|actuel|dans)\b(?![^.;]*\b(?:marche|contrat|accord-cadre|mission) (?:(?:est |sera )?(?:conclu|passe|attribue|signe)|court|porte|dure))[^.;]{0,45}$/;
+const CONTRACT = /\b(?:marche|contrat|accord-cadre|convention(?! collective)|engagement (?:contractuel|ferme|initial|minimal|minimum|de (?=\d|un|deux|trois|quatre|cinq))|conclu\w*|duree|periode (?:ferme|initiale|contractuelle)|retenue? pour|confiee?s? au (?:titulaire|prestataire))\b/, OTHER = /\b(?:garantie|experience|anciennete|conserv\w*|archiv\w*|preavis|delai|depuis|transition|prise en charge|reversibilite|pilote|phase|historique|retention|moins de|validite|transfert|accompagnement|recouvrement|tuilage|formation|periode d'essai|derniere?s?|bout de|existe|expirer?a?|termine\w*|prend fin|prendra fin|echeance|actuel|dans)\b(?![^.;]*\b(?:marche|contrat|accord-cadre|mission) (?:(?:est |sera )?(?:conclu|passe|attribue|signe)|court|porte|dure))[^.;]{0,45}$/;
 /** « La durée de vie des équipements », « la durée d'utilité administrative » : autre chose que la durée du marché. */
 const OF_CONTRACT = 'marche|contrat|accord|convention|engagement|mission|prestations?|execution|exploitation|infogerance|externalisation|maintenance|supports?|services?|hebergement|tma|mco|periode|lot|tranche', FOREIGN = new RegExp(`^(?: (?:moyenne|maximale|minimale|totale|globale|initiale|previsionnelle|ferme|estimee))? (?:de la |de l'|du |des |de (?!la |l')|d')\\s?(?!(?:(?:present|presente|futur|future|premiere?) )?(?:${OF_CONTRACT})\\b)[a-z]`);
 /** Le contrat que le client a déjà : sa durée n'est pas celle du marché à venir. */
@@ -222,7 +228,7 @@ const CURRENT = /(?:\b(?:marche|contrat|convention|accord-cadre|infogerance)s? (
 /** « Les baux des agences ont une durée de 9 ans » : la durée est celle de son sujet, pas du marché. */
 const OWNED_TERM = /^(?!.*\b(?:marche|contrat|accord-cadre|convention|mission|prestations?|titulaire|prestataire|infogerance|service|consultation|engagement)\b).*\b(?:a|ont|ayant|avec|d') ?une duree\b/;
 /** « À la fin du contrat, le prestataire accompagne la reprise pendant quatre mois » : la durée est celle de la sortie. */
-const CLOSING = /\b(?:fin|terme|issue|echeance|expiration|cessation|sortie) (?:du |de la |de l'|de ce |de cette |d'un )\s?(?:present |presente )?(?:marche|contrat|mission|accord-cadre|convention|periode|prestation)\b(?![^.;]*\b(?:duree|conclu\w*|nouveau|nouvelle|futur)\b)[^.;]*$/;
+const CLOSING = /\b(?:fin|terme|issue|echeance|expiration|cessation|sortie) (?:du |de la |de l'|de ce |de cette |d'un |de )\s?(?:present |presente )?(?:marche|contrat|mission|accord-cadre|convention|periode|prestation)\b(?![^.;]*\b(?:duree|conclu\w*|nouveau|nouvelle|futur)\b)[^.;]*$/;
 const alien = (before: string): boolean => CURRENT.test(before) || CLOSING.test(before) || OWNED_TERM.test(before) || FOREIGN.test(before.slice(before.lastIndexOf('duree') < 0 ? before.length : before.lastIndexOf('duree') + 5));
 /** « Conclu pour 4 ans fermes », « trois ans, reconductible une fois un an », « du 3 mai 2027 au 30 avril 2031 ». */
 export function contractLength(text: string): Length | null {
@@ -235,14 +241,14 @@ export function contractLength(text: string): Length | null {
   const norm = normalize(text), again = norm.search(/\b(?:recondu[ci]\w*|renouvel\w*|prorog\w*|prolong\w*|suivi(?:e|s|es)? (?:de|d'une?) (?:\S+ )?(?:options?|periodes?|tranches?|annees? optionnelles?))/), firm = again < 0 ? norm : norm.slice(0, again);
   if (!CONTRACT.test(norm) && !/prestations? se deroul|\bmission\b/.test(norm)) return null;
   const terms = [...firm.matchAll(new RegExp(TERM, 'g'))].filter((m) => !OTHER.test(firm.slice(0, m.index)) && !alien(firm.slice(0, m.index)) && CONTRACT.test(firm.slice(Math.max(0, m.index - 130), m.index))), best = terms.find((m) => /^\s*fermes?\b/.test(firm.slice(m.index + m[0].length))) ?? terms[0];
-  let months = best ? inMonths(best[1]!, best[2]!) : 0, renewal = 0;
+  let months = best ? inMonths(best[1]!, best[2]!) : 0, renewal = 0, open = false;
   if (!months && !CURRENT.test(firm)) { const d = findDates(text), link = d.length === 2 ? norm.slice(d[0]!.index + d[0]!.text.length, d[1]!.index) : ''; if (d.length === 2 && ((/\bdu\s*$/.test(norm.slice(0, d[0]!.index)) && /^[^.;]{0,12}\bau\b/.test(link)) || (/\b(?:prend effet|debute|commence|demarre|court)\b/.test(norm.slice(0, d[0]!.index)) && /\b(?:s'acheve|prend fin|se termine|expire|jusqu'au)\b/.test(link)))) months = Math.round(diffDays(d[0]!.day, d[1]!.day) / 30.44); }
   if (again >= 0) {
     const tail = norm.slice(again), times = tail.match(new RegExp(String.raw`\b${COUNT}${AGAIN}\s+(?:fois|periodes?|options?|reconductions?|tranches?)`)), step = tail.replace(times?.[0] ?? '\u0000', '').match(new RegExp(TERM)), per = step ? inMonths(step[1]!, step[2]!) : months;
     // « Quatre ans, reconductions comprises » : la durée donnée est déjà un maximum.
-    if (!/^reconductions? (?:comprises?|incluses?)/.test(tail)) renewal = per * (times ? toNumber(times[1]!) : step || /tacite|reconductible|renouvelable|prolongeable/.test(tail) ? 1 : 0);
+    if (!/^reconductions? (?:comprises?|incluses?)/.test(tail)) { if (times || step) renewal = per * (times ? toNumber(times[1]!) : 1); else open = /tacite|reconductible|renouvelable|prolongeable/.test(tail) && !/\b(?:non|pas) $/.test(norm.slice(0, again)); }
   }
-  return months > 0 && months <= 240 ? { months, renewal } : null;
+  return months > 0 && months <= 240 ? { months, renewal, ...(open ? { open } : {}) } : null;
 }
 
 /** « Une garantie de 12 mois », « garantie d'un an » : la durée qui suit un mot donné, en mois. */

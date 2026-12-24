@@ -18,9 +18,11 @@ export function jobTitle(head: string): string {
   const t = numberless(head).replace(new RegExp(String.raw`^(?:${Object.keys(WORD_NUM).filter((w) => w.length > 1).join('|')}|\d{1,2})\s+`, 'i'), '').replace(/^(?:une?|des|les?|la)\s+/i, '').replace(/\s*[,(–-]?\s*(?:à|a)\s(?:mi-temps|temps partiel|temps plein|plein temps)\)?$/i, '').trim();
   return capitalize(/s$/.test(t.split(' ')[0]!) && new RegExp(String.raw`^${ROLE}$`).test(normalize(t.split(' ')[0]!)) ? t.replace(/^(\S+?)s(?=\s|$)/, '$1') : t);
 }
+/** Les capitales s'écrivent souvent sans accents : le titre les retrouve. */
+const ACCENTS: Record<string, string> = { ingenieur: 'ingénieur', developpeur: 'développeur', devops: 'DevOps', reseau: 'réseau', systeme: 'système', securite: 'sécurité', donnees: 'données', integrateur: 'intégrateur', metier: 'métier', operationnel: 'opérationnel' };
 /** Un titre en capitales reprend une casse courante, sans perdre celle des technologies : « DÉVELOPPEURS JAVA (2 postes) » → « Développeur Java ». */
 export function jobName(head: string): string {
-  let t = numberless(head).replace(/^(?:profil|poste|mission|lot|besoin)\s*(?:n[°o]\s*)?(?:\d+\s*[.:,–)-]?|[a-z]\s?[.:,–)-])\s*/i, '').replace(/\s*\((?:\d|un|une|deux|trois|poste|avec|h\s?\/\s?f)[^)]*\)/gi, '').trim();
-  if (t === t.toUpperCase()) { t = t.toLowerCase(); for (const [re, name] of TECHNOLOGIES) { const m = normalize(t).match(re); if (m?.index !== undefined && t.length === normalize(t).length) t = t.slice(0, m.index) + name + t.slice(m.index + m[0].length); } }
+  let t = numberless(head).replace(/^(?:profil|poste|mission|lot|besoin)\s*(?:n[°o]\s*)?(?:\d+\s*[.:,–)-]?|[a-z]\s?[.:,–)-])\s*/i, '').replace(/\s*\((?:\d|x\s?\d|un|une|deux|trois|poste|avec|h\s?\/\s?f)[^)]*\)/gi, '').trim();
+  if (t === t.toUpperCase()) { t = t.toLowerCase().replace(/(?<!\p{L})(?:ingenieur|developpeur|devops|reseau|systeme|securite|donnees|integrateur|metier|operationnel)(?=e?s?(?!\p{L}))/gu, (w) => ACCENTS[w] ?? w); for (const [re, name] of TECHNOLOGIES) { const m = normalize(t).match(re); if (m?.index !== undefined && t.length === normalize(t).length) t = t.slice(0, m.index) + name + t.slice(m.index + m[0].length); } }
   return jobTitle(t);
 }

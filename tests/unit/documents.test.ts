@@ -43,3 +43,17 @@ describe('Formes de réponse demandées à Claude', () => {
     expect(wrong).toEqual([]);
   });
 });
+
+describe('Règlement en PDF, critères numérotés', () => {
+  let list: Passage[]; beforeAll(async () => { list = (await parseDocument('reglement.pdf', new Uint8Array(await readFile('tests/fixtures/reglement-valsonne.pdf')))).passages; });
+  it('une ligne « 2. Prix | 30 % » est une ligne du tableau, pas un titre', () => {
+    expect(list.filter((x) => x.kind === 'titre').map((x) => x.text)).toEqual(['RÈGLEMENT DE LA CONSULTATION', 'Article 5 - Jugement des offres', 'Article 6 - Pénalités']);
+    expect(list.filter((x) => x.kind === 'tableau' && /%/.test(x.text))).toHaveLength(5);
+  });
+  it('les critères font cent, les sous-critères restent sous le leur, une pénalité est un engagement', () => {
+    const r = analyzeByRules(source(list, 'r'), { ...CTX, clientName: '' } as any), crit = r.findings.filter((f) => f.category === 'critere');
+    expect(crit.filter((f) => f.weight).map((f) => [f.title, f.weight])).toEqual([['Qualité du service', 60], ['Prix', 30], ['Démarche environnementale', 10]]);
+    expect(crit.filter((f) => !f.weight).map((f) => f.title)).toEqual(['Qualité du service, dont méthode d’exploitation et outils', 'Qualité du service, dont équipe proposée et remplacements']);
+    expect(r.findings.filter((f) => /€/.test(f.title)).map((f) => f.category)).toEqual(['sla', 'sla']); expect(r.hints.clientName).toBe('Syndicat des eaux de la Valsonne');
+  });
+});

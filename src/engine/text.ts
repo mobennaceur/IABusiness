@@ -27,7 +27,8 @@ export function sentences(text: string): string[] {
   for (let m = re.exec(text); m; m = re.exec(text)) {
     const end = m[0].startsWith('\n') ? m.index : m.index + 1;
     const chunk = text.slice(start, end).trim();
-    if (!m[0].startsWith('\n') && (ABBR.test(chunk) || /^\d+(\.\d+)*\.$/.test(chunk))) continue;
+    // « Articles L. 2124-1, R. 2124-3 et R. 2161-21 » : la lettre d'un code ne ferme pas la phrase.
+    if (!m[0].startsWith('\n') && (ABBR.test(chunk) || /^\d+(\.\d+)*\.$/.test(chunk) || (/(?:^|[\s(])[LRDA]\.$/.test(chunk) && /^\s+\d/.test(text.slice(end, end + 4))))) continue;
     if (chunk) out.push(chunk);
     start = m.index + m[0].length;
   }
