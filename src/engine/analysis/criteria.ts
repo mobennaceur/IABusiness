@@ -10,7 +10,7 @@ function scoreIn(row: string): [string | undefined, boolean] {
   const pt = row.match(/(\d{1,3}(?:[.,]\d+)?)\s*(?:points?|pts?)\b/i) ?? row.match(/(?:^| \| )(?:points?|note|pondération|ponderation|poids|coefficient|coef\.?|barème|bareme)[^:|]{0,20} : (\d{1,3}(?:[.,]\d+)?)(?= \||$)/i); return [pt?.[1], !!pt];
 }
 /** « Les offres sont jugées sur la qualité technique » : seul ce qui est jugé nomme le critère. */
-const JUDGED = /^.*?(?:jugée?s?|notée?s?|évaluée?s?|appréciée?s?|classée?s?|sélectionnée?s?|examinée?s?|départagée?s?|choisie?s?|choisirons|jugerons|attribuée?s?)\s+(?:sur|selon|d['’]après|au regard d(?:e|es|u)|en fonction d(?:e|es|u)|à partir d(?:e|es|u))\s+(?:les |des )?(?:critères\s+(?:suivants\s*)?:?\s*)?/i;
+const JUDGED = /^.*?(?:jugée?s?|notée?s?|évaluée?s?|appréciée?s?|classée?s?|sélectionnée?s?|examinée?s?|départagée?s?|choisie?s?|choisirons|jugerons|attribuée?s?|retenue?s?|(?:retiendrons|comparerons|classerons|sélectionnerons)(?:\s(?:les?|la|vos)\s\p{L}+)?)\s+(?:sur|selon|d['’]après|au regard d(?:e|es|u)|en fonction d(?:e|es|u)|à partir d(?:e|es|u))\s+(?:les |des )?(?:critères\s+(?:suivants\s*)?:?\s*)?/iu;
 /** « Le prix compte pour », « Critère 1 - Prix », « valeur technique pondérée à », « méthode sur » : le nom du critère, seul. */
 const criterionLabel = (s: string): string => s.replace(/^[\s,;]+/, '').replace(JUDGED, '').replace(/^(?:et|puis|ainsi que)\s+/i, '').replace(/^crit[èe]re\s*(?:n°\s*)?\d+\s*[-–:.]?\s*/i, '').replace(/^(?:les?|la|l['’])\s*(?=\p{L}{3})/iu, '').replace(/\s+(?:compte(?:nt|ra|ront)?|(?:est|sont|sera|seront)?\s*(?:pondérée?s?|notée?s?|évaluée?s?)|représentent?|valent|vaut|interviennent|intervient)(?:\s+(?:pour|à|sur|à hauteur de))?$/i, '').replace(/\s+(?:pour|à|sur|:)$/i, '').trim();
 /** Critères et poids d'une phrase : « prix (35 points) », « Prix : 40 points », « Critère 2 - Valeur technique : coefficient 6 ». */
@@ -21,7 +21,7 @@ function scoresIn(source: string): [string, string, boolean][] {
   return found.map(([l, w, p]): [string, string, boolean] => [criterionLabel(l), w, p]).filter(([l]) => l.length > 2 && l.length < 80);
 }
 const DETAILS = /^(?:l['’]|la |le |les )?(.{3,80}?)\s+(?:se décompose|se répartit|se divise|se compose|est (?:détaillée?|décomposée?|répartie?|appréciée?|notée?|évaluée?|jugée?)|comprend|regroupe)\b[^:]{0,60}:/i;
-const ABOUT = /\bcriteres? (?:suivants|ponderes|de jugement|d'attribution|de notation|de selection)|\bnotee?s? sur \d{2,3} points/, JUDGE = /\b(?:jug|not[ée]|compt|crit|pond|appreci|evalu|class|choisi|select|depart)\w*/;
+const ABOUT = /\bcriteres? (?:suivants|ponderes|de jugement|d'attribution|de notation|de selection)|\bnotee?s? sur \d{2,3} points/, JUDGE = /\b(?:jug|not[ée]|compt|crit|pond|appreci|evalu|class|choisi|select|depart|retiend|reten)\w*/;
 /** Critères d'une phrase ou d'une ligne. Hors d'un chapitre de notation, il faut que la phrase parle de juger et que ses poids fassent cent. */
 export function criteriaIn(s: string, p: SourcePassage, chapter: boolean): Criterion[] {
   const norm = normalize(s), pairs = p.kind === 'tableau' && !s.includes(' | ') && s.includes(' : ') ? [[s.slice(0, s.indexOf(' : ')), ...scoreIn(s)] as const] : s.includes(' | ') ? [[s.split(' | ')[0]!.replace(/^[^:]+ : /, ''), ...scoreIn(s)] as const] : scoresIn(s);

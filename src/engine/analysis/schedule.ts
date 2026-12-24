@@ -21,8 +21,8 @@ const ROLES: [Role, RegExp][] = [
   ['reponses', /reponses? (?:aux questions|de l'acheteur|du client|du pouvoir adjudicateur)|recoivent une reponse|(?:transmettra|apportera|publiera|repondra)(?: a? ?(?:ses|les|aux) (?:reponses?|questions?))?(?: aux questions)?|reponses? (?:sont|seront|est|sera) (?:publie|apporte|communique|diffuse|transmise|donne|mise|adresse|envoye)e?s?/g],
   ['questions', /questions?|demandes? de (?:renseignements?|precisions?)/g], ['candidature', /candidatures?|manifestations? d'interet/g], ['visite', /visites?\b/g],
   ['remise', /remise des (?:offres|plis|propositions|reponses)|remis\w* au plus tard|(?:offres?|plis?|propositions?|dossiers?) (?:sont |est |seront |sera |doivent etre |doit etre )?(?:remis\w*|attendu\w*|recu\w*|depos\w*|transmis\w*)|remettre|parvenir|parviendr\w*|remis(?:es?)?\b|recues?|transmettre|envoyer|retourner|renvoyer|adresser(?= (?:le|la|les|l'|votre|vos|leurs?|une?)\b)|(?:merci|priere|bien vouloir)\b[^.;:]{0,25}\badresser|transmis(?:es?)?\b|attendue?s? (?:pour|le|avant)|retours? (?:attendus?|souhaites?)|(?:depot|reception|envoi|cloture) des (?:offres|plis|propositions|reponses|dossiers)|limites? de (?:reception|depot|remise|reponse)|cloture (?:de la consultation|du depot|des depots)|\bdlro\b|echeance de (?:reponse|remise|depot)|depos\w*|reponses?|date limite/g],
-  ['soutenance', /auditionn\w*|soutenance|audition|presentations? orales?|entretiens?(?= (?:se |sont |ont |auront |avec les candidats))/g],
-  ['notification', /notification|notifie\w*|(?:notre|sa|la|leur) decision|decision (?:sera|est) (?:rendue|communiquee|prise)|choix (?:du|de la|de notre) (?:prestataire|titulaire|candidat|societe)|attribution (?:du|de la|des)|attribue\w*/g],
+  ['soutenance', /auditionn\w*|soutenance|audition|presentations? orales?|entretiens?(?= (?:se |sont |ont |auront |avec les candidats))|(?:candidats?|societes?|prestataires?|consultants?|profils?|finalistes?|vous)\b[^.;:]{0,45}\b(?:recus|recues|rencontree?s|convoquee?s|entendue?s)\b|demonstrations? (?:de (?:la|leur|votre|sa) |orale)/g],
+  ['notification', /notification|notifie\w*|(?:un |notre )?retour (?:de notre part|vous (?:est|sera))|vous (?:aurez|recevrez) (?:un |une |notre )?(?:retour|reponse)|(?:notre|sa|la|leur) decision|decision (?:sera|est) (?:rendue|communiquee|prise)|choix (?:du|de la|de notre) (?:prestataire|titulaire|candidat|societe)|attribution (?:du|de la|des)|attribue\w*/g],
   ['demarrage', /demarre\w*|demarrage|debut(?:e|era|ent)?\b|commence\w*|prestations? se deroul\w* du|prise (?:de (?:poste|fonctions?)|d'effet)|prend(?:ra)? effet/g],
   ['mise_en_service', /(?:mise|bascule|passage) en (?:service|production|ligne|exploitation)|prise de service|\bdeploiement(?! continu)|\bdeploye\w*|ouverture(?! des (?:plis|offres|candidatures|enveloppes))|generalisation|lancement(?! de la (?:consultation|procedure))/g],
 ];
@@ -47,20 +47,32 @@ export function roleOf(before: string, after: string): Role | null {
 
 /** Intitulé d'une ligne de calendrier. L'ordre compte : « réponses aux questions » avant « questions », « choix du prestataire » avant « remise ». */
 const LABELS: [Role, RegExp][] = [
-  ['intention', /intention de (?:repondre|soumissionner|candidater|participer)|confirmation (?:de |d')(?:participation|interet|candidature)/],
+  // Ce que le client envoie ou publie ouvre la consultation. Ce n'est pas ce que le candidat remet.
+  ['jalon', /^(?!.*\b(?:limite|butoir|au plus tard)\b)(?:date (?:de |d'))?(?:l'|la )?(?:envoi|diffusion|publication|transmission|mise (?:a disposition|en ligne)|lancement|emission|parution|retrait|reception)\b[^:|]{0,16}\b(?:dossiers?(?: de (?:la )?consultation)?(?= aux | a la disposition|$| par | complet$)|consultation|avis|cahiers?(?: des charges)?|appel(?: d'offres| a (?:propositions|concurrence|projets))?|dce|aapc|dossiers? de consultation|demande)\b/],
+  ['intention', /intention de (?:repondre|soumissionner|candidater|participer)|confirmation (?:de |d')(?:votre |leur |la |sa )?(?:participation|interet|candidature|intention)/],
   ['reponses', /(?:reponses?|publication|diffusion|retour)[^:|]{0,30}\bquestions?\b|reponses? (?:de l'acheteur|du client|du pouvoir)/], ['questions', /\bquestions?\b|demandes? (?:de (?:renseignements?|precisions?|complements?)|d'informations?)/],
-  ['visite', /\bvisites?\b/], ['soutenance', /soutenances?|auditions?|presentations? orales?|entretiens?|\boraux\b/], ['notification', /notification|\bchoix\b|\bdecision\b|\battribution\b|selection (?:du|de la|finale)|\bresultats?\b|signature d(?:u|e la) /],
+  ['visite', /\bvisites?\b/], ['soutenance', /soutenances?|auditions?|presentations? orales?|demonstrations?|entretiens?|\boraux\b/], ['notification', /notification|\bchoix\b|\bdecision\b|\battribution\b|selection (?:du|de la|finale)|\bresultats?\b|signature d(?:u|e la) /],
   ['candidature', /\bcandidatures?\b|manifestations? d'interet/], ['remise', /\bdlr[op]?\b|(?:remise|depot|reception|envoi|retour|limite|cloture|reponse|echeance)\b[^:|]{0,40}\b(?:offres?|plis?|propositions?|reponses?|dossiers?|devis|consultation)\b|dates?(?: et heures?)? limites?(?! de (?:validite|paiement|publication|retrait))|(?:offres?|reponses?|propositions?) (?:attendues?|a remettre)/],
   ['mise_en_service', /mise en (?:service|production|ligne)|generalisation|ouverture (?:du|de la|au|aux) (?:service|public|usagers)/], ['demarrage', /demarrage|\bdebut\b|lancement|prise (?:de poste|de fonctions?|d'effet)|kick/],
 ];
 export interface ReadDate { role: Role; day: string; until?: string; time?: string; /** Intitulé écrit dans le dossier, pour un jalon du projet. */ label?: string; optional?: boolean; /** Étape que le client mène de son côté : « publication », « ouverture des plis ». */ theirs?: boolean }
+/** « Le contrat en cours arrive à échéance le 30 juin 2027 » : la date qui commande la reprise du service. */
+export const ENDS = /\b(?:contrat|marche|infogerance|maintenance|convention|accord-cadre)\b[^.;]{0,80}\b(?:arriv\w+ a (?:echeance|(?:son )?terme)|prend(?:ra)? fin|s'acheve(?:ra)?|se termine(?:ra)?|expire(?:ra)?|echoit)\b/;
+const RUNNING = /\b(?:en cours|actuel\w*|sortant\w*|aujourd'hui|en place|existant\w*|en vigueur|dont le contrat)\b/;
+/** « Chaque année, avant le 31 janvier » : une cadence, pas une date. */
+const EVERY = /\b(?:chaque|tous les|toutes les|annuel\w*|anniversaire)\b/;
 /** Ce qui précède une date quand elle ferme une échéance de travail : « au plus tard le », « fixée au », « avant le ». */
-const DEADLINE = /(?:au plus tard|avant|d'ici|jusqu'au|pour|fixee?s? (?:au|le)|prevue?s? (?:le|au|pour le)|attendue?s? (?:le|pour le)|livree?s? le|achevee?s? (?:le|au)|terminee?s? (?:le|au)|remise? le|echeance (?:du|au|le))(?: (?:le|au|du))?(?: (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))?\s*$/;
+const DEADLINE = /(?:(?:a|ont|aura|auront) lieu\b[^.;]{0,70}?(?:,? (?:du|le|les|entre le|a partir du))|(?:se deroule\w*|s'effectue\w*|intervien\w*)\b[^.;]{0,50}? (?:du|le|les|entre le)|au plus tard|avant|d'ici|jusqu'au|pour|fixee?s? (?:au|le)|prevue?s? (?:le|au|pour le)|attendue?s? (?:le|pour le)|livree?s? le|achevee?s? (?:le|au)|terminee?s? (?:le|au)|remise? le|echeance (?:du|au|le))(?: (?:le|au|du))?(?: (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))?\s*$/;
 /** Dates d'une phrase, avec leur rôle. `subject` : la phrase d'avant, quand celle-ci commence par un pronom. */
-export function datesIn(s: string, place: Place | null, subject = '', /** Titre du chapitre : il parle quand la ligne ne dit que « date limite ». */ chapter = ''): ReadDate[] {
-  const found = findDates(s), out: ReadDate[] = []; if (!found.length) return out;
+export function datesIn(s: string, place: Place | null, subject = '', /** Titre du chapitre : il parle quand la ligne ne dit que « date limite ». */ chapter = '', /** Dates complètes du dossier, pour lire « d'ici vendredi 8 janvier ». */ near: readonly string[] = []): ReadDate[] {
+  // « Données au 31 décembre 2025 : Médiathèques | Valeur : 7 » : la date de l'en-tête ne date pas la ligne.
+  const heads: [number, number][] = []; if (s.includes(' | ')) { let from = 0; for (const c of s.split(' | ')) { const k = c.indexOf(' : '); if (k > 0 && k < 70) heads.push([from, from + k]); from += c.length + 3; } }
+  const full = findDates(s), whole = full.length || !near.length || EVERY.test(normalize(s)) ? full : findDates(s, near), found = whole.filter((d) => !heads.some(([a, b]) => d.index >= a && d.index < b)), out: ReadDate[] = []; if (!found.length) return out;
+  const guessed = !full.length;
   // « Soutenances : 17 et 18 février 2027 », « Étape : Remise des offres | Date : 12 février 2027 ».
-  const row = s.includes(' | '), cells = row ? s.split(' | ').map((c) => { const k = c.indexOf(' : '); return k > 0 && k < 45 ? c.slice(k + 3) : c; }) : [], head = row ? cells.find((c) => !findDates(c).length && /\p{L}{4}/u.test(c)) : s.slice(0, found[0]!.index).match(/^\s*([^:]{4,90}?)\s?:/)?.[1];
+  const row = s.includes(' | '), cells = row ? s.split(' | ').map((c) => { const k = c.indexOf(' : '); return k > 0 && k < 45 ? c.slice(k + 3) : c; }) : [], // « 18 janvier 2027 : date limite de réception des questions » : la date vient en premier, son rôle derrière elle.
+    ahead = !row && /^\s*(?:(?:le|du|les|au)\s)?(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)?\s*$/i.test(s.slice(0, found[0]!.index)) ? s.slice((found[1] && found[0]!.until === found[1].day ? found[1] : found[0]!).index + (found[1] && found[0]!.until === found[1].day ? found[1] : found[0]!).text.length).match(/^\s*[:–—-]\s*(\p{L}.{4,140}?)[.;\s]*$/u)?.[1] : undefined,
+    head = row ? cells.find((c) => !findDates(c).length && /\p{L}{4}/u.test(c)) : ahead ?? s.slice(0, found[0]!.index).match(/^\s*([^:]{4,90}?)\s?:/)?.[1];
   // « Notification » et « choix du titulaire » se suivent sans se confondre.
   const decided = (t: string) => (/notifi/.test(t) ? 'Notification du marché' : 'Choix du titulaire');
   const label = head && normalize(head), bare = !!label && /^(?:le |la |les )?(?:dates?|heures?|echeances?|limites?|delais?|dates? et heures?)(?: (?:limites?|butoirs?|previsionnelles?|prevues?|au plus tard))?$/.test(label), said = label ? LABELS.find(([, re]) => re.test(bare && chapter ? chapter : label))?.[0] : undefined, optional = OPTIONAL.test(normalize(subject + s));
@@ -69,8 +81,10 @@ export function datesIn(s: string, place: Place | null, subject = '', /** Titre 
     const before = normalize(subject + s.slice(0, d.index)), after = normalize(s.slice(d.index + d.text.length, d.index + d.text.length + 60)), first = i === 0 || (row && !out.length);
     // Une ligne de planning donne un début et une fin : la seconde date ferme la première.
     if (row && out.length === 1 && !out[0]!.until && d.day > out[0]!.day && /(?:^|\| )(?:date de )?(?:fin|terme|echeance|jusqu\w*|au)\b[^|]* ?: ?$/.test(before)) { out[0]!.until = d.day; continue; }
+    if (ENDS.test(before)) { out.push({ role: 'jalon', day: d.day, label: place === 'contexte' || RUNNING.test(before) ? 'Fin du contrat en cours' : 'Fin du marché', theirs: true }); continue; }
     const role = (first ? said : undefined) ?? (label && first && row ? 'jalon' : roleOf(`${before} `, after)) ?? (place === 'travail' && DEADLINE.test(before) ? 'jalon' : label && first && s.trim().length < 140 && place !== 'contexte' ? 'jalon' : null);
-    if (!role) continue;
+    // Une année déduite ne sert qu'aux échéances de la consultation, toutes proches les unes des autres.
+    if (!role || (guessed && !PROCEDURE.has(role))) continue;
     out.push({ role, day: d.day, until: d.until, time: d.time, ...(role === 'jalon' && place === 'procedure' ? { theirs: true } : {}), ...(role === 'jalon' && head ? { label: head.trim() } : role === 'notification' ? { label: decided(label && said === role ? label : before.slice(-70)) } : {}), ...(optional && role === 'visite' ? { optional } : {}) });
   }
   return out;

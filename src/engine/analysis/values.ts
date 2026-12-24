@@ -103,7 +103,7 @@ export function coverage(norm: string): Extract<FindingValue, { kind: 'plage' }>
 /** Ce que mesure une valeur, sans la valeur : deux lectures de la même mesure se comparent, deux mesures d'une même phrase restent deux constats. */
 export const measureOf = (v: FindingValue | null | undefined): string | null => (!v ? null : v.kind === 'date' ? (v.role === 'jalon' ? null : `date:${v.role}`) : v.kind === 'sla' ? `sla:${v.metric}:${v.scope}` : v.kind === 'volume' ? `volume:${v.driver}` : v.kind);
 
-export interface Volume { driver: string; label: string; value: number; /** Borne basse quand le dossier donne une fourchette : la valeur retenue est la borne haute. */ min?: number; /** Unité écrite : « To », « par an ». */ unit?: string }
+export interface Volume { driver: string; label: string; value: number; /** Borne basse quand le dossier donne une fourchette : la valeur retenue est la borne haute. */ min?: number; /** Unité écrite : « To », « par an ». */ unit?: string; /** Quantité telle que le dossier l'écrit, quand la valeur en est tirée : « 368 par an » donne 30,7 par mois. */ said?: string; /** Nom de la ligne ou de la mesure dans le dossier. */ as?: string }
 const SCALE = (s: string | undefined) => (s?.startsWith('million') ? 1e6 : s?.startsWith('millier') ? 1e3 : 1);
 /** Un volume annuel ou hebdomadaire est ramené au mois, l'unité du catalogue de services. */
 const paceOf = (noun: string) => (/^[a-z ]{4,22}?(?:(?:par|\/) an\b|annuel)/.test(noun) ? 1 / 12 : /^[a-z ]{4,22}?(?:par|\/) semaine\b/.test(noun) ? 52 / 12 : 1);
@@ -136,8 +136,9 @@ export function volumesIn(text: string): Volume[] {
   for (const m of norm.matchAll(new RegExp(String.raw`nombre (?:total |moyen |mensuel )?(?:de |d')([a-z][a-z' ]{3,50}?)\s*(?:est|sont|s'eleve\w*|atteint|:|=|\(|\|)[^.;\d]{0,40}?${count}(?![\d.,]*\d)(?!\s*(?:%|mois|ans?\b|jours?|heures?))`, 'g'))) { const hit = nounAt(m[1]!); if (hit && !aside(m.index)) put(hit, toNumber(m[2]!)); }
   // Ligne de tableau : « Applications critiques | 9 », « Élément : incidents par mois | Quantité : 230 ».
   if (norm.includes(' | ')) {
-    const cells = norm.split(' | ').map((c) => c.replace(/^[^:|]{2,40} ?: /, '').trim()), hit = nounAt(cells[0]!.replace(/^(?:nombre|nb|volume)\.? (?:total |moyen |mensuel )?(?:de |d'|des )?/, '')), n = cells.slice(1).find((c) => new RegExp(`^${NUM}$`).test(c));
-    if (hit && n) put(hit, toNumber(n));
+    const cells = cellsOf(norm), hit = nounAt(cells[0]!.value.replace(/^(?:nombre|nb|volume)\.? (?:total |moyen |mensuel )?(?:de |d'|des )?/, '')), n = quantityOf(cells.filter((c) => new RegExp(`^${NUM}$`).test(c.value)));
+    // « Volume des archives | Go | 815 » : une unité de mesure ne compte pas des archives.
+    if (hit && n && !paceIn(cells) && !UNITS[normalize(unitIn(cells))]) put(hit, toNumber(n.value));
   }
   // « Reprendra les données de 5 200 familles » : ce qui est compté est ce qui se reprend, quel que soit son nom.
   const taken = norm.match(new RegExp(String.raw`(?:repren\w+|reprise|migr\w+)[^.]{0,40}?(?:donnees|dossiers|historique|fiches|comptes)\b[^.;\d]{0,25}?(${NUM}) [a-z]{3,}`));
@@ -150,6 +151,18 @@ export function volumesIn(text: string): Volume[] {
   return /\bform(er|era|eront|ation)\b/.test(norm) ? out.filter((o) => o.driver !== 'utilisateurs') : out;
 }
 
+/* ---------- Tableaux de volumétrie ---------- */
+interface Cell { head: string; value: string }
+/** « Donnée : Interfaces | Unité : flux | 2024 : 44 | 2025 : 46 » : une valeur et son en-tête par colonne. */
+export const cellsOf = (row: string): Cell[] => row.split(' | ').map((c) => { const m = c.match(/^([^:|]{1,70}?) ?: (.*)$/s); return m ? { head: normalize(m[1]!), value: m[2]!.trim() } : { head: '', value: c.trim() }; });
+const YEAR = /^(?:annee |exercice |en |realise |constate )?(20\d\d)\b/;
+/** Parmi les colonnes chiffrées, celle à retenir : l'année la plus récente, sinon la colonne qui dit porter une quantité, sinon la première. */
+const quantityOf = (cells: Cell[]): Cell | undefined => { const years = cells.filter((c) => YEAR.test(c.head)).sort((a, b) => +b.head.match(YEAR)![1]! - +a.head.match(YEAR)![1]!); return years[0] ?? cells.find((c) => QUANTITY.test(c.head)) ?? cells[0]; };
+/** Unité écrite dans sa propre colonne : « tickets par an », « Go », « personnes ». */
+const unitIn = (cells: Cell[]): string => cells.find((c) => /^unites?(?: de (?:mesure|compte))?$/.test(c.head) && !/\d/.test(c.value))?.value.trim() ?? '';
+/** Cadence donnée par la colonne d'unité, pour un flux compté par an ou par semaine. */
+const paceIn = (cells: Cell[]): string | undefined => normalize(unitIn(cells)).match(/(?:par|\/) ?(an|annee|mois|jour|semaine)\b/)?.[1];
+
 /* ---------- Durée du contrat ---------- */
 /** « L'établissement emploie 380 agents » donne la taille du client, pas le nombre de personnes qui se serviront de la solution. */
 const HEADCOUNT = /\b(?:emploie(?:nt)?|employant|effectifs?|c'est|compte(?:nt)?|regroupe(?:nt)?|rassemble(?:nt)?|reuni(?:t|ssent))\b[^.;]{0,70}?\d[\d ]* (?:salaries|employes|collaborateurs|agents|personnes)\b/, SERVES = /\b(?:utilis\w+|acced\w+|connect\w+|form\w+|equip\w+|solution|application|logiciel|portail|poste de travail|postes de travail)\b/;
@@ -157,17 +170,19 @@ const HEADCOUNT = /\b(?:emploie(?:nt)?|employant|effectifs?|c'est|compte(?:nt)?|
 const sizeOf = (noun: string): [RegExp, string, string] => { const w = noun.match(/^[a-z]+/)?.[0] ?? ''; return !w || /^(?:salaries|employes?|collaborateurs?|agents?|personnes)$/.test(w) ? [/^$/, 'autre:effectif', 'Effectif du client'] : [/^$/, `autre:${w}`, capitalize(w.replace(/^adherents?$/, 'adhérents'))]; };
 const slug = (s: string) => `autre:${normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 /** Colonne qui porte une quantité, et premier mot d'une ligne qui la nomme. */
-const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs? actuelles?|unites?)\b/, UNIT_CELL = new RegExp(String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?))?$`), UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
+const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs?|unites?)\b/, UNIT_CELL = new RegExp(String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?))?$`), UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
 /** Ce qui se compte par an ou par jour sans mesurer une activité : réunions, jours de présence, euros. */
 const NOT_ACTIVITY = /^(?:fois|jours?|heures?|h|minutes?|mn|min|mois|semaines?|ans?|annees?|euros?|eur|k|m|points?|pages?|personnes?|comites?|reunions?|ateliers?|sessions?|seances?|visites?|audits?|tests?|exercices?|revues?|pour cent|incidents?|demandes?|tickets?|conges?|astreintes?|venues?|passages?|to|go|sur|a|au|et|ou)\b/;
 /** Quantités que le chiffrage n'emploie pas, relevées telles que le dossier les écrit : lignes de volumétrie, activité par an ou par jour, capacité de stockage. */
 export function measuresIn(text: string): Volume[] {
   const out: Volume[] = [], add = (label: string, value: number, unit?: string) => { const l = capitalize(label.replace(/\s+/g, ' ').trim()), driver = slug(l); if (value > 0 && l.length > 2 && l.length < 70 && !out.some((o) => o.driver === driver)) out.push({ driver, label: l, value, ...(unit ? { unit } : {}) }); };
   if (text.includes(' | ')) {
-    const cells = text.split(' | ').map((c) => { const k = c.indexOf(' : '); return k > 0 && k < 45 ? { head: normalize(c.slice(0, k)), value: c.slice(k + 3).trim() } : { head: '', value: c.trim() }; }), hit = cells.slice(1).find((c) => QUANTITY.test(c.head) && UNIT_CELL.test(normalize(c.value)));
+    const cells = cellsOf(text), own = unitIn(cells), hit = quantityOf(cells.slice(1).filter((c) => (QUANTITY.test(c.head) || YEAR.test(c.head)) && UNIT_CELL.test(normalize(c.value))));
     const name = cells[0]!.value, m = hit && normalize(hit.value).match(UNIT_CELL)!; if (!m || /\d{3}/.test(name) || !/\p{L}{3}/u.test(name)) return out;
-    const what = normalize(name).replace(/^(?:nombre|nb|volume)\.? (?:total |moyen |mensuel )?(?:de |d'|des )?/, ''), pace = m[2]?.match(/(an|mois|semaine)$/)?.[1], flow = pace && what.match(/^(incidents?|demandes?(?: de service)?|tickets?)(?: ouverts?| crees?| traites?)?$/)?.[1];
-    if (flow) { const known = VOLUME_NOUNS.find(([, d]) => d === (flow.startsWith('incident') ? 'incidents_mois' : 'demandes_mois'))!; return [{ driver: known[1], label: known[2], value: Math.round((toNumber(m[1]!) * (pace === 'an' ? 1 / 12 : pace === 'semaine' ? 52 / 12 : 1)) * 10) / 10 }]; }
+    const what = normalize(name).replace(/^(?:nombre|nb|volume)\.? (?:total |moyen |mensuel )?(?:de |d'|des )?/, ''), pace = (m[2]?.match(/(an|mois|semaine)$/)?.[1] ?? paceIn(cells))?.replace('annee', 'an'), flow = pace && pace !== 'jour' && what.match(/^(incidents?|anomalies?|demandes?|tickets?)\b(?! (?:de (?!service)|d'(?!assistance|intervention)|du |des ))/)?.[1];
+    if (flow) { const known = VOLUME_NOUNS.find(([, d]) => d === (/^(?:incident|anomalie)/.test(flow) ? 'incidents_mois' : 'demandes_mois'))!, n = toNumber(m[1]!); return [{ driver: known[1], label: known[2], value: Math.round((n * (pace === 'an' ? 1 / 12 : pace === 'semaine' ? 52 / 12 : 1)) * 10) / 10, ...(pace === 'mois' ? {} : { said: `${new Intl.NumberFormat('fr-FR').format(n)} par ${pace}`, as: capitalize(name) }) }]; }
+    // L'unité a sa propre colonne : elle suit la valeur, sans répéter le nom de la ligne.
+    if (own) { const unit = UNITS[normalize(own)]; if (nounAt(what) && !pace && !unit) return out; const words = normalize(own).split(/\s+/), kept = words[0] && what.includes(words[0].replace(/s$/, '')) ? own.split(/\s+/).slice(1).join(' ') : own; add(name, toNumber(m[1]!), unit ?? (kept || undefined)); return out; }
     // « Documents numérisés : 1,2 To » : l'unité change ce qui est mesuré, le nom reste celui du dossier.
     if (nounAt(what) && !m[2]) return out;
     // « Escales par an : 1 850 » : la cadence écrite dans l'intitulé vaut unité.
@@ -178,7 +193,7 @@ export function measuresIn(text: string): Volume[] {
   for (const m of flat.matchAll(new RegExp(String.raw`(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s+(?:(millions?|milliers?) d(?:e |['’]))?((?:\p{L}[\p{L}’'-]*)(?:\s(?:de |d['’]|du |des )?\p{L}[\p{L}’'-]*){0,2}?)\s(?:par|chaque)\s(an|année|mois|jour|semaine|heure)\b`, 'giu'))) { const what = normalize(m[3]!); if (NOT_ACTIVITY.test(what)) continue; add(m[3]!, toNumber(m[1]!) * SCALE(m[2]?.toLowerCase()), `par ${m[4] === 'année' ? 'an' : m[4]}`); }
   for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?(To|Po)\b(?:\s(?:de |d['’])(données|stockage|documents|fichiers|archives|sauvegardes?))?/g)) add(m[3] && !/^stockage$/i.test(m[3]) ? `Volume de ${m[3]}` : 'Stockage', toNumber(m[1]!), m[2]);
   // « Le volume estimé est de 180 jours par an » : une charge annoncée, en jours ou en unités d'œuvre.
-  const load = normalize(flat).match(new RegExp(String.raw`\b(?:volume|charge|enveloppe|quantite|forfait)\b[^.;\d]{0,60}?(${NUM}) (jours?|j\/h|jh|jours[- ]hommes?|unites? d'oeuvre|uo)\b[^.;]{0,14}?(par an\b|annuel\w*|chaque annee)`)); if (load) add('Charge annoncée', toNumber(load[1]!), /^(?:u|unite)/.test(load[2]!) ? 'unités d’œuvre par an' : 'jours par an');
+  const load = normalize(flat).match(new RegExp(String.raw`\b(?:volume|charge|enveloppe|quantite|forfait)\b[^.;\d]{0,60}?(${NUM}) (jours?|j\/h|jh|jours[- ]hommes?|unites? d'oeuvre|uo)\b[^.;]{0,14}?(par an\b|annuel\w*|chaque annee)`)) ?? normalize(flat).match(new RegExp(String.raw`\b(?:volume|charge|enveloppe|quantite|forfait) annuel\w*\b[^.;\d]{0,50}?(${NUM}) (jours?|j\/h|jh|jours[- ]hommes?|unites? d'oeuvre|uo)\b`)); if (load) add('Charge annoncée', toNumber(load[1]!), /^(?:u|unite)/.test(load[2]!) ? 'unités d’œuvre par an' : 'jours par an');
   for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+)\s(traitements?|jobs?|batchs?)\s(?:de nuit|nocturnes?|planifiés?|ordonnancés?|batch|quotidiens?)/gi)) add('Traitements planifiés', toNumber(m[1]!));
   return out;
 }

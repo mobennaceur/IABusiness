@@ -7,14 +7,14 @@ import type { Category, Priority, ServiceType } from '@shared/domain.ts';
 import { findDates, formatDay, formatTime } from '@shared/dates.ts';
 import { capitalize, euros, lcFirst, listFr, phrase, plural } from '@shared/format.ts';
 import { has, jaccard, normalize, sentences, stems, tidy, truncate } from '../text.ts';
-import { ASKED, ASSISTED, BUYER_ACTION, CAPABILITY, CATEGORY_TERMS, CERTIFICATIONS, CHATTER, CODED, DELAY, DESIRED, DUTY, ELIMINATORY, ENGAGED, EXCLUDED, FIRM_CHAPTER, FORMAL, FUTURE_PASSIVE, FUTURE_VERB, GIVES, HOSTILE, LEGACY, MAIL_HEADER, MANDATORY, NORMATIVE, NOWADAYS, OWED, PERMISSIVE, POSTPONED, PRESENT_STATE, PROVIDER, SEEKS, SYSTEMS, TECHNOLOGIES, TIMED, TOPICS, USER_CAN, VAGUE, type Topic } from './lexicon.ts';
+import { ASKED, ASSISTED, BUYER_ACTION, CAPABILITY, CATEGORY_TERMS, CERTIFICATIONS, CHATTER, CLAUSE, CODED, COVERS, DELAY, DESIRED, DUTY, EASED, ELIMINATORY, ENGAGED, EXCLUDED, FIRM_CHAPTER, FORMAL, FUTURE_PASSIVE, FUTURE_VERB, GIVES, HOSTILE, LATE, LEGACY, LIMIT, MAIL_HEADER, MANDATORY, NORMATIVE, NOWADAYS, OWED, PERMISSIVE, POSTPONED, PRESENT_STATE, PROVIDER, REDUCTION, SEEKS, SYSTEMS, TECHNOLOGIES, TIMED, TOPICS, USER_CAN, VAGUE, type Topic } from './lexicon.ts';
 import { Outline } from './chapters.ts';
 import { criteriaIn, nested, type Criterion } from './criteria.ts';
 import { buyerIn, subjectIn } from './identity.ts';
-import { datesIn, INFORMATIVE, PROCEDURE, ROLE_LABEL, type ReadDate } from './schedule.ts';
+import { datesIn, ENDS, INFORMATIVE, PROCEDURE, ROLE_LABEL, type ReadDate } from './schedule.ts';
 import { isSubCriterion, markOf, type AffairHints, type AnalysisContext, type AnalysisResult, type BriefSection, type DraftFinding, type FindingValue, type SourcePassage } from './types.ts';
-import { budgetIn, clientHours, contractLength, coverage, durations, NUM, slaValues, toNumber, UNIT_LABEL, VAT, measuresIn, volumesIn, weaker, type Length, type Money, type SlaValue, type Volume } from './values.ts';
-import { binds, isBuyer, isInfinitive, isJob, isMission, voiceOf } from './voice.ts';
+import { budgetIn, cellsOf, clientHours, contractLength, coverage, durations, NUM, slaValues, toNumber, UNIT_LABEL, VAT, measuresIn, volumesIn, weaker, type Length, type Money, type SlaValue, type Volume } from './values.ts';
+import { binds, isBuyer, isInfinitive, isJob, isMission, voiceOf, type Subject } from './voice.ts';
 
 export const topicsOf = (norm: string): Topic[] => (Object.keys(TOPICS) as Topic[]).map((t) => ({ t, n: has(norm, TOPICS[t].terms).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.t);
 const found = (list: [RegExp, string][], norm: string): string[] => list.filter(([re]) => re.test(norm)).map(([, l]) => l);
@@ -81,7 +81,7 @@ function bareHeadline(text: string): string {
     const cells = s.split(' | ').map((c) => c.replace(/^[^:|]{2,40} : /, ''));
     return truncate(cells.slice(0, 3).join(', '), 96);
   }
-  const content = s.match(/^(?:il|elle|ce document|le mémoire[^,]{0,30}?|l['’]offre|la réponse|le dossier de réponse)\s(?:comporte|comprend|contient|inclut|comportera|comprendra|contiendra)\s+(.+)$/i), cap = s.match(/^(.{3,60}?)\sne\s(?:dépassent?\spas|excèdent?\spas|doi(?:t|vent)\spas\s(?:dépasser|excéder)|peu(?:t|vent)\s(?:dépasser|excéder))\s(\d[\d\s]*(?:[.,]\d+)?\s?\S+)/i), wish = s.match(/^(?:la possibilité|le fait) (?:de |d['’])(.+?)\s(?:serait|est|sera)\s(?:un plus|un atout|appréciée?|souhaitée?|souhaitable)/i);
+  const content = s.match(/^(?:il|elle|ce document|le mémoire[^,]{0,30}?|l['’]offre|la réponse|le dossier de réponse|le (?:marché|contrat)|la (?:prestation|mission))\s(?:comporte|comprend|contient|inclut|comportera|comprendra|contiendra)\s+(.+)$/i), cap = s.match(/^(.{3,60}?)\sne\s(?:dépassent?\spas|excèdent?\spas|doi(?:t|vent)\spas\s(?:dépasser|excéder)|peu(?:t|vent)\s(?:dépasser|excéder))\s(\d[\d\s]*(?:[.,]\d+)?\s?\S+)/i), wish = s.match(/^(?:la possibilité|le fait) (?:de |d['’])(.+?)\s(?:serait|est|sera)\s(?:un plus|un atout|appréciée?|souhaitée?|souhaitable)/i);
   if (content) {
     const what = content[1]!.replace(/^(?:obligatoirement|notamment|au minimum|au moins)\s+/i, '').replace(/[.;\s]+$/, '');
     // « L'offre comprend une garantie de 12 mois » : l'objet suffit. « Le mémoire comporte 40 pages au plus » : la limite porte sur le mémoire.
@@ -139,7 +139,7 @@ export function exclusionTitle(text: string, /** Le client dit s'en charger : «
 }
 /** Une phrase qui écarte une chose et en demande une autre se lit en deux temps. */
 const SPLIT = /\s*;\s+|,?\s+(?:mais|en revanche|tandis que|alors que)\s+|\set\s(?=(?:la|le|les|une?|des)\s[^.;,]{3,60}?\s(?:est|sont|doit|doivent|sera|seront)\s)/i;
-const refuses = (norm: string): boolean => EXCLUDED.test(norm) && !ASSISTED.test(norm) && !OWED.test(norm) && !(DESIRED.test(norm) && !/pas (?:[a-z]+ )?(?:souhait|appreci)|\bne souhait\w* (?:pas|aucune?)\b/.test(norm)) && !/\bvisites?\b/.test(norm);
+const refuses = (norm: string): boolean => EXCLUDED.test(norm) && !EASED.test(norm) && !ASSISTED.test(norm) && !OWED.test(norm) && !(DESIRED.test(norm) && !/pas (?:[a-z]+ )?(?:souhait|appreci)|\bne souhait\w* (?:pas|aucune?)\b/.test(norm)) && !/\bvisites?\b/.test(norm);
 function clauses(s: string): string[] {
   if (EXCLUDED.test(normalize(s))) {
     const parts = s.split(SPLIT).map((x) => x.trim()).filter((x) => x.length > 12);
@@ -169,10 +169,12 @@ const NAMELY = /^(?:voir|cf|source|note|nota|exemple|par exemple|annexe|document
 /** « 42 serveurs virtuels » : une quantité seule est un volume, pas une demande. */
 const onlyCounts = (s: string): boolean => /^\s*(?:environ |près de |plus de )?\d/.test(s) && volumesIn(s).length > 0;
 const WISH = /^(?:la|le|l'|les)\s?[a-z' -]{2,50}?\s(?:souhaite|veut|entend|cherche a|attend)\b/;
+/** « Elle souhaite se recentrer sur les projets des métiers », « c'est dans ce contexte que la collectivité souhaite se doter d'un outil » : l'intention du client, dite dans sa présentation. */
+const INTENT = /\b(?:souhait\w+|veu(?:t|lent)|voulons|enten(?:d|dent|dons)|cherch\w+ a|envisag\w+(?: de)?|ambitionn\w+(?: de)?) (?:ainsi |donc |aujourd'hui |desormais |egalement )?(?:(?:se |s'|en |y )\s?)?[a-z]{3,}(?:er|ir|re|oir)\b/;
 /** « Les factures sont réglées sous 30 jours » : ce que le client doit au titulaire, pas un travail à chiffrer. */
 const PAYMENT = /^(?:la |le |l'|les |des |toute |chaque )?\s?(?:factures?|paiements?|acomptes?|avances?|reglements?|sommes?|prix|penalites?|indemnites?)\b/;
 /** Une interdiction engage autant qu'une demande : « aucun accès direct ne sera accepté ». */
-const PROHIBITED = /\b(aucune?|nul|nulle)\b[^.]*\b(accepte|autorise|tolere|admis|permis)|\b(interdite?s?|proscrite?s?|exclue?s?)\b|\bne (peut|peuvent|pourra|pourront|pouvant) (pas|en aucun cas|quitter|etre)|\bne (?:sort|sortent|quitte|quittent|transite|transitent|circule|circulent) (?:pas|jamais|en aucun cas)\b|\bne sont (?:pas|jamais) (?:transfere|heberge|stocke|exporte|communique|copie)e?s?\b|^(?:pas|aucune?) (?:de |d')?\s?[a-z][^.;]{2,60}? (?:hors|sans|en dehors|avant|vers)\b|\b(?:pas|aucune?) (?:de |d')?(?:sous-traitan\w+|portage|independants?|freelances?|offshore|delocalisation)\b/;
+const PROHIBITED = /\b(aucune?|nul|nulle)\b[^.]*\b(accepte|autorise|tolere|admis|permis)|\b(?:n'est|ne sont|ne sera|ne seront) (?:pas|en aucun cas|plus) (?:autorise|accepte|admis|permis|tolere)\w*|\bnon autorisee?s?\b|\bsans (?:ajouter|modifier|supprimer|en modifier)\b|\b(interdite?s?|proscrite?s?|exclue?s?)\b|\bne (peut|peuvent|pourra|pourront|pouvant) (pas|en aucun cas|quitter|etre)|\bne (?:sort|sortent|quitte|quittent|transite|transitent|circule|circulent) (?:pas|jamais|en aucun cas)\b|\bne sont (?:pas|jamais) (?:transfere|heberge|stocke|exporte|communique|copie)e?s?\b|^(?:pas|aucune?) (?:de |d')?\s?[a-z][^.;]{2,60}? (?:hors|sans|en dehors|avant|vers)\b|\b(?:pas|aucune?) (?:de |d')?(?:sous-traitan\w+|portage|independants?|freelances?|offshore|delocalisation)\b/;
 function classify(said: string, hint: Category | null): Category {
   // « Pendant toute la durée du marché » date une obligation, elle ne fixe pas une clause.
   const norm = said.replace(/\b(?:pendant|durant|sur|tout au long de) (?:toute )?(?:la duree )?(?:d'execution )?(?:du |de la |de l')\s?(?:marche|contrat|mission|prestation|accord-cadre)\b/g, '');
@@ -205,6 +207,10 @@ function serviceTitle(row: string): string {
 }
 /** Un parc cité pour décrire les références ou la taille du candidat ne mesure pas le marché. */
 const ELSEWHERE = /\breferences?\b[^.;]{0,80}\b(?:portant|similaires?|comparables?|equivalentes?|d'au moins|de moins de|recentes?)\b|\bchiffre d'affaires\b/;
+/** « L'équipe compte 22 personnes, réparties en trois squads » : l'équipe du projet, pas l'effectif du client. */
+const TEAM = /\b(?:equipe|squads?|direction|dsi|departement|pole|cellule)\b[^.;]{0,40}\b(?:compte|reunit|regroupe|comprend|rassemble)|\breparti\w* en [a-z0-9]+ (?:squads?|equipes?|poles?|cellules?)\b|\bl'\s?equipe\b[^|]*\belle compte\b/;
+/** Lignes qui se partagent un même parc : leur somme en donne la taille. */
+const SHARES = [['virtuel', 'physique'], ['linux', 'windows', 'unix', 'aix'], ['preproduction', 'production', 'recette', 'developpement', 'qualification', 'integration', 'formation'], ['interne', 'externe'], ['fixe', 'portable', 'mobile']];
 /** « Limité à 60 pages », « 50 pages au plus ». */
 const PAGES = /\b(?:limitee?s? a|n'excede(?:nt|ra|ront)? pas|ne (?:depasse|excede)(?:nt|ra|ront)? pas|ne (?:doit|doivent|devra|devront|peut|peuvent) pas (?:depasser|exceder)|pas plus de|maximum(?: de)?|au plus) \d{1,3} pages\b|\b\d{1,3} pages (?:au plus|maximum|au maximum|maximales?)\b/;
 /** Fiche de poste : chaque ligne y est une condition, sans verbe. */
@@ -236,6 +242,12 @@ export function requirementRow(row: string): Sheet | null {
 /** « Déploiement avant le 1er septembre 2027, sinon on rate la rentrée » : ce qui précède l'échéance la nomme. */
 const what = (s: string, d: ReadDate): string => { const at = findDates(s).find((x) => x.day === d.day)?.index ?? 0, head = s.slice(0, at).replace(/\s*(?:,\s*)?(?:au plus tard|avant|d['’]ici|jusqu['’]au|pour|fixée?s? (?:au|le)|prévue?s? (?:le|au|pour le)|attendue?s? (?:le|pour le)|échéance)?\s*(?:le|au|du)?\s*(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)?\s*$/i, '').trim(); return head.length > 3 && head.length < 90 ? headline(head) : headline(s); };
 interface Raw { f: DraftFinding; norm: string; doc: string }
+/** Groupe sujet tel qu'écrit, retrouvé derrière le sujet normalisé que donne la lecture du verbe. */
+function subjectOf(s: string, who: string): { raw?: string; who?: string } {
+  if (who.length < 5 || who.length > 70 || /^(?:il|elle|ils|elles|on|nous|vous|ce|cela|ceci|qui)$/.test(who)) return {};
+  for (let i = Math.max(3, who.length - 4); i <= Math.min(s.length, who.length + 12); i++) if (/[\s,]/.test(s[i] ?? ' ') && normalize(s.slice(0, i)).trim().replace(/[,;:]$/, '') === who) return { raw: s.slice(0, i).trim().replace(/[,;:]$/, ''), who };
+  return {};
+}
 /** « 48 mois » se dit « 4 ans », « 18 mois » reste « 18 mois ». */
 export const span = (months: number): string => (months >= 12 && months % 12 === 0 ? plural(months / 12, 'an') : `${months} mois`);
 
@@ -249,27 +261,30 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
   };
   const slaSeen: { v: SlaValue; p: SourcePassage; s: string }[] = [];
   const dates: (ReadDate & { p: SourcePassage; s: string })[] = [];
-  const volumes: (Volume & { p: SourcePassage; s: string })[] = [], lengths: Length[] = [], budgets: Money[] = [];
+  const volumes: (Volume & { p: SourcePassage; s: string; /** Somme de plusieurs lignes d'un même parc. */ shared?: boolean })[] = [], lengths: Length[] = [], budgets: Money[] = [];
   let criteria: Criterion[] = []; const missed: SourcePassage[] = [];
-  let spoken: { section: string | null; owned: boolean } = { section: null, owned: false };
+  let spoken: { section: string | null; owned: boolean; /** Dernier sujet nommé, tel qu'écrit et sur texte normalisé, avec sa nature. */ raw?: string; who?: string; subject?: Subject } = { section: null, owned: false };
   let lead: { section: string | null; mandatory: boolean; excluded: boolean; pieces?: boolean } = { section: null, mandatory: false, excluded: false };
-  const buyerSeen = buyerIn(passages, ctx.clientName), names = buyerSeen.aliases, outline = new Outline(passages);
+  const buyerSeen = buyerIn(passages, ctx.clientName), names = buyerSeen.aliases, outline = new Outline(passages), near = [...new Set(passages.flatMap((p) => findDates(p.text).map((d) => d.day)))];
 
   for (const [rank, p] of passages.entries()) {
     outline.at(p); if (p.kind === 'titre') { lead = { section: p.section, mandatory: false, excluded: false }; continue; }
     if (p.kind === 'tableau' && !/\d/.test(p.text) && !p.text.includes(' : ')) continue; // ligne d'en-tête
+    // « Données au 31 décembre 2025 | Valeur » : l'en-tête que chaque ligne suivante reprend devant sa valeur.
+    if (p.kind === 'tableau' && passages[rank + 1]?.versionId === p.versionId && passages[rank + 1]!.text.startsWith(`${p.text.split(' | ')[0]} : `)) continue;
     const sec = normalize(p.section ?? ''), { hint, place, trail } = outline, working = place === 'travail', asking = ctx.serviceType === 'regie' && place === null;
     const sheet = p.kind === 'tableau' ? requirementRow(p.text) : null, strong = FIRM_CHAPTER.test(trail.join(' ')), mark = [out.length, volumes.length, criteria.length, dates.length].join();
     const units = (p.kind === 'texte' ? sentences(p.text) : sheet ? mixed(sheet.text) : mixed(p.text)).flatMap(clauses);
     for (const [at, s] of units.entries()) {
-      const norm = normalize(s), noun = /^cel(?:le|ui)s? (?:de|des|du) /.test(norm) && units[at - 1]?.match(/^(?:L['’]|La |Le |Les |Une? )[\p{L}-]{4,}/iu)?.[0], named = noun ? `${noun}${s.slice(s.indexOf(' '))}` : s;
+      const norm = normalize(s), noun = /^cel(?:le|ui)s? (?:de|des|du) /.test(norm) && units[at - 1]?.match(/^(?:L['’]|La |Le |Les |Une? )[\p{L}-]{4,}/iu)?.[0]; let named = noun ? `${noun}${s.slice(s.indexOf(' '))}` : s;
       if (norm.length < (sheet || hint === 'critere' ? 3 : 12) || (p.kind === 'texte' && (MAIL_HEADER.test(norm) || (CHATTER.test(norm) && !findDates(s).length)))) continue;
       if (HOSTILE.test(norm)) { add(p, s, { category: 'risque', nature: 'deduction', priority: 'P2', title: 'Passage adressé à un outil de lecture automatique', statement: `« ${truncate(s, 240)} » Cette consigne s’adresse à un logiciel. Elle n’est pas suivie et ne compte pas comme une exigence.` }); continue; }
       const inList = p.kind === 'liste' && lead.section === p.section && lead.mandatory, piece = inList && !!lead.pieces, announced = /\b(?:sont|est) (?:hors|exclue?s?|a la charge)[^:]*:$|\bne sont pas (?:compris|inclus|demande|prevu|concerne)\w*[^:]*:$/.test(norm);
       // Ce que le client écarte : ni exigence, ni volume, ni travail à chiffrer.
+      // Les pièces que le client remet : le chapitre du dossier de consultation, ou la phrase qui en parle.
       // Au présent, dans le contexte, « géré par la direction informatique » décrit l'existant : le volume cité reste à chiffrer.
       const existing = PRESENT_STATE.test(norm) && (hint === 'contexte' || NOWADAYS.test(norm));
-      const voice = voiceOf(norm, names, s), asked = ASKED.test(norm) && !SEEKS.test(norm), chat = CHATTER.test(norm);
+      const voice = voiceOf(norm, names, s), asked = ASKED.test(norm) && !SEEKS.test(norm), chat = CHATTER.test(norm) || /\bn'est pas (?:determinant|redhibitoire)/.test(norm);
       // « Nous fournissons l'ordinateur et les accès » : le client s'en charge, rien n'est à chiffrer.
       const theirs = !!voice && voice.subject === 'client' && isBuyer(voice.who, names) && !['pouvoir', 'passe', 'conditionnel'].includes(voice.tense) && place !== 'contexte' && GIVES.test(norm) && !asked;
       if ((refuses(norm) && !existing) || theirs || announced || (p.kind === 'liste' && lead.section === p.section && lead.excluded) || (hint === 'exclusion' && !MANDATORY.test(norm)) || sheet?.level === 'exclu') {
@@ -277,27 +292,36 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
         if (!announced) add(p, s, { category: 'exclusion', priority: 'P3', title: exclusionTitle(s, theirs), statement: s, ...(PRESENT_STATE.test(norm) && volumesIn(s).length ? { question: `« ${truncate(s, 200)} » Cette prestation reste-t-elle au client pendant le marché, ou s’agit-il de la situation actuelle ?` } : {}) });
         continue;
       }
-      const eliminatory = ELIMINATORY.test(norm) || sheet?.level === 'eliminatoire', userCan = USER_CAN.test(norm) && hint !== 'contexte', desired = sheet?.level === 'souhaite' || (sheet?.level !== 'obligatoire' && !userCan && (DESIRED.test(norm) && !/\b(doit|doivent|devra|devront)\b/.test(norm) || /competences? appreciees?/.test(norm)));
+      const eliminatory = ELIMINATORY.test(norm) || sheet?.level === 'eliminatoire', userCan = USER_CAN.test(norm) && hint !== 'contexte', desired = sheet?.level === 'souhaite' || (sheet?.level !== 'obligatoire' && !userCan && (DESIRED.test(norm) && !/\b(doit|doivent|devra|devront)\b/.test(norm) && !(voice?.subject === 'client' && voice.tense === 'pouvoir') || /competences? appreciees?/.test(norm)));
       const spans = durations(norm), found = findDates(s), buyer = BUYER_ACTION.test(norm), dated = found.length > 0, acts = voice?.subject === 'client' && voice.tense !== 'pouvoir' && !/\b(?:doit|doivent|devra|devront) (?:pouvoir|etre|disposer|avoir)\b/.test(norm);
       const future = FUTURE_VERB.test(norm) && !buyer && !dated && hint !== 'contexte' && !(acts && !DUTY.test(norm)) && voice?.subject !== 'document';
-      const duty = hint !== 'contexte' && hint !== 'critere' && (DUTY.test(norm) || (PROVIDER.test(norm) && !PERMISSIVE.test(norm)) || (DELAY.test(norm) && spans.length > 0 && !dated) || (/plage|horaires?|heures? (?:de service|d'ouverture)|couverture|\b(?:support|assistance|centre de services?|hotline|supervision|astreinte)\b/.test(norm) && !!coverage(norm)) || (working && !buyer && FUTURE_PASSIVE.test(norm)) || (working && !buyer && ((CAPABILITY.test(norm) && !LEGACY.test(norm)) || userCan || (TIMED.test(norm) && !PAYMENT.test(norm)))));
+      const judged = hint === 'critere' && !/\b(?:attributaire|titulaire|prestataire|candidats? (?:retenus?|pressentis?|selectionnes?))\b/.test(norm);
+      const duty = hint !== 'contexte' && !judged && (DUTY.test(norm) || (PROVIDER.test(norm) && !PERMISSIVE.test(norm)) || (DELAY.test(norm) && spans.length > 0 && !dated) || (/plage|horaires?|heures? (?:de service|d'ouverture)|couverture|\b(?:support|assistance|centre de services?|hotline|supervision|astreinte)\b/.test(norm) && !!coverage(norm)) || (working && !buyer && FUTURE_PASSIVE.test(norm)) || (working && !buyer && ((CAPABILITY.test(norm) && !LEGACY.test(norm)) || userCan || (TIMED.test(norm) && !PAYMENT.test(norm)))));
       // Écrit au présent dans un chapitre d'exigences, numéroté, ou propre à l'exécution du contrat : cela engage, avec une confiance moyenne.
       const facts = LEGACY.test(norm) || NOWADAYS.test(norm) || PRESENT_STATE.test(norm);
       // « Notre intranet date de 2015. Il ne fonctionne pas sur mobile » : le pronom reprend un sujet qui n'est pas la prestation.
-      const relay = !!voice && /^(?:il|elle|ils|elles|celui-ci|celle-ci|ceux-ci|celles-ci)$/.test(voice.who), foreign = relay && spoken.section === p.section && spoken.owned; if (voice && !relay) spoken = { section: p.section, owned: voice.subject === 'client' || voice.tense === 'passe' || LEGACY.test(norm) || NOWADAYS.test(norm) || (!MANDATORY.test(norm) && !binds(voice, norm) && voice.subject === 'chose') };
+      const relay = !!voice && /^(?:il|elle|ils|elles|celui-ci|celle-ci|ceux-ci|celles-ci)$/.test(voice.who), foreign = relay && spoken.section === p.section && spoken.owned, heir = relay && spoken.section === p.section && spoken.raw && !spoken.owned ? spoken : null, told = heir ? norm.replace(/^(?:il|elle|ils|elles|celui-ci|celle-ci|ceux-ci|celles-ci)\b/, heir.who!) : norm;
+      // « Elle ne dépasse pas 50 pages » : l'intitulé reprend le sujet que le pronom remplace.
+      if (heir) named = s.replace(/^\s*\p{L}+(?:-ci)?/u, heir.raw!);
+      const supplied = /\b(?:dossier (?:de|des) (?:la )?consultation|dce)\b/.test(trail[0] ?? '') || /^(?:le |ce |l'ensemble du )?\s?dossier de (?:la )?consultation\b/.test(told);
+      if (voice && !relay) spoken = { section: p.section, ...subjectOf(s, voice.who), subject: voice.subject, owned: voice.subject === 'client' || voice.tense === 'passe' || LEGACY.test(norm) || NOWADAYS.test(norm) || (!MANDATORY.test(norm) && !binds(voice, norm) && voice.subject === 'chose') };
       // En régie, chaque puce d'un profil est une de ses conditions : « 10 ans d'expérience minimum », « Lyon, 3 jours sur site ».
       const profile = ctx.serviceType === 'regie' && p.kind === 'liste' && hint !== 'livrable' && place !== 'procedure' && place !== 'contexte' && !dated && norm.split(' ').length > 2 && !NAMELY.test(norm);
-      const bound = hint !== 'critere' && !foreign && place !== 'contexte' && !LEGACY.test(norm) && !NOWADAYS.test(norm) && !desired && binds(voice, norm) && (working || (hint === 'livrable' && place === 'procedure') || (place !== 'procedure' && ((asking && isMission(voice!.who)) || voice!.subject === 'prestataire' || isJob(voice!.who))));
+      const bound = !judged && !foreign && place !== 'contexte' && !LEGACY.test(norm) && !NOWADAYS.test(norm) && !desired && binds(voice, norm) && (working || (hint === 'livrable' && place === 'procedure') || (place !== 'procedure' && ((asking && isMission(voice!.who)) || voice!.subject === 'prestataire' || isJob(voice!.who))));
       const expected = working && hint !== 'critere' && !onlyCounts(s) && ((p.kind === 'liste' && (EXPECTED.test(trail[0] ?? '') || isInfinitive(norm.replace(/^(?:ne pas |pouvoir |se |s'\s?|y |en |l'\s?|le |la |les )*/, '').split(/[^a-z]/)[0]!))) || (hint === 'livrable' && !voice) || (!voice && !dated && place === 'travail' && hint !== 'objectif' && p.kind !== 'tableau' && norm.split(' ').length > 2 && (p.kind === 'liste' || /[.;]$/.test(s.trim())) && !NAMELY.test(norm) && !names.some((n) => norm.startsWith(n))));
-      const stated = hint !== 'contexte' && hint !== 'critere' && !facts && (CODED.test(s) || (strong && NORMATIVE.test(norm)) || ENGAGED.test(norm) || (p.kind === 'liste' && hint === 'livrable') || PAGES.test(norm) || (ctx.serviceType === 'regie' && PROFILE_LINE.test(norm)) || profile ), formal = place !== 'contexte' && !dated && voice?.subject === 'procedure' && FORMAL.test(norm);
-      const mandatory = !desired && !chat && !(acts && !asked && !sheet && !inList) && !(buyer && !/\b(doit|doivent|devra|devront|obligatoire)/.test(norm) && FUTURE_VERB.test(norm)) && (!!sheet || stated || formal || (expected && !facts && !acts) || asked || bound || MANDATORY.test(norm) || future || PROHIBITED.test(norm) || duty || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
-      if (p.kind !== 'liste') lead = { section: p.section, mandatory: /:$/.test(s) && (mandatory || HANDING.test(norm) || /suivant/.test(norm)), excluded: false, pieces: /:$/.test(s) && HANDING.test(norm) && voice?.subject !== 'client' };
+      const stated = hint !== 'contexte' && !judged && !facts && (CODED.test(s) || (strong && NORMATIVE.test(norm)) || ENGAGED.test(norm) || (p.kind === 'liste' && hint === 'livrable') || PAGES.test(norm) || (ctx.serviceType === 'regie' && PROFILE_LINE.test(norm)) || profile ), formal = place !== 'contexte' && !dated && !supplied && (voice?.subject === 'procedure' || heir?.subject === 'procedure') && FORMAL.test(told);
+      // Un plafond, une clause, un minimum d'équipe ou un périmètre énoncé engagent dans tous les chapitres, hors de la présentation du client.
+      const here = place !== 'contexte' && !facts && !supplied, limit = here && LIMIT.test(norm), clause = here && CLAUSE.test(norm), floor = here && working && !!voice && /\bau (?:minimum|moins)\b/.test(norm) && !names.some((n) => voice.who.startsWith(n)), field = here && working && voice?.tense === 'etat' && /^(?:les?|la|l')\s?(?:modules?|applications?|domaines?|processus|sites?|perimetre|environnements?|composants?|systemes?|services?|fonctions?)\b[^.;]{0,30}\b(?:concernee?s?|couverte?s?|vise(?:e|s|es)?|retenue?s?|inclus(?:es?)?)$/.test(voice.who);
+      // « Pièce : Acte d'engagement | Précisions : Complété et daté par le candidat » : une pièce par ligne.
+      const paper = p.kind === 'tableau' && !sheet && !supplied && !dated && (hint === 'livrable' || place === 'procedure') && /^(?:pieces?|documents?|livrables?|elements?|rubriques?|parties?)\b[^:|]{0,30} : /.test(norm);
+      const mandatory = !desired && !chat && !(acts && !asked && !sheet && !inList && !limit && !floor) && !(buyer && !/\b(doit|doivent|devra|devront|obligatoire)/.test(norm) && FUTURE_VERB.test(norm)) && (!!sheet || stated || formal || limit || clause || floor || field || paper || (expected && !facts && !acts) || asked || bound || MANDATORY.test(norm) || future || PROHIBITED.test(norm) || duty || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
+      if (p.kind !== 'liste') lead = { section: p.section, mandatory: /:$/.test(s) && !supplied && (mandatory || HANDING.test(told) || /suivant/.test(norm) || (here && COVERS.test(norm))), excluded: false, pieces: /:$/.test(s) && !supplied && HANDING.test(told) && voice?.subject !== 'client' };
 
       // Dates porteuses d'un rôle. Une échéance de la procédure devient un jalon de l'affaire, pas une exigence.
       let procedural = false, carried = false, milestone: FindingValue | null = null, due: ReadDate | null = null;
       // « Une visite est obligatoire. Elle aura lieu le 9 février » : le pronom reprend le sujet de la phrase d'avant.
       const subject = /^(?:elles?|ils?|celles?-ci|ceux-ci|celui-ci)\b/.test(norm) && at ? `${units[at - 1]} ` : '';
-      if (!LEGACY.test(norm)) for (const d of datesIn(s, place, subject, trail[0])) {
+      if (!LEGACY.test(norm) || ENDS.test(norm)) for (const d of datesIn(s, place, subject, trail[0], near)) {
         // Une échéance de travail complète l'exigence qui la porte : « une version pilote est livrée au plus tard le 15 novembre ».
         if (d.role === 'jalon' && !d.label) { milestone = { kind: 'date', role: 'jalon', day: d.day, time: d.time }; due = { ...d, label: what(s, d) }; continue; }
         dates.push({ ...d, p, s }); if (PROCEDURE.has(d.role)) procedural = true; else carried = true;
@@ -308,15 +332,16 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
       const slas = slaValues(norm);
       for (const v of slas) slaSeen.push({ v, p, s });
       const wide = p.kind === 'tableau' && /\| .* \|/.test(s), known = volumes.length;
-      const counted = volumesIn(wide ? s.split(' | ').filter((c, k) => k === 0 || new RegExp(`^(?:[^:|]{2,40} ?: )?${NUM}$`).test(normalize(c))).join(' | ') : s);
+      const counted = volumesIn(wide ? s.split(' | ').filter((c, k) => k === 0 || new RegExp(`^(?:unites?\\b[^:|]{0,12} ?: \\D+|(?:[^:|]{2,40} ?: )?${NUM})$`).test(normalize(c))).join(' | ') : s);
       if (wide) counted.push(...measuresIn(s).filter((m) => !counted.length || !m.driver.startsWith('autre:')));
-      if (!chat && place !== 'procedure') for (const v of counted) if (!(v.driver === 'utilisateurs' && v.value < 15) && !ELSEWHERE.test(norm)) volumes.push({ ...v, p, s });
+      if (!chat && place !== 'procedure') for (const v of counted) if (!(v.driver === 'utilisateurs' && v.value < 15) && !(v.driver === 'autre:effectif' && TEAM.test(`${relay && at ? normalize(units[at - 1]!) : ''} ${norm}`)) && !ELSEWHERE.test(norm)) volumes.push({ ...v, p, s });
 
       // « Le périmètre comprend 26 applications » : le volume dit tout, la phrase n'ajoute pas un second constat.
       const onlyVolume = volumes.length > known && !technologiesIn(norm).length;
       // « Postes à quai | 23 » : une ligne de volumétrie est dite par son volume.
       if (p.kind === 'tableau' && !sheet && volumes.length > known && !slas.length) continue;
-      if (eliminatory) { add(p, s, { category: 'eliminatoire', obligation: 'obligatoire', priority: 'P1', title: headline(sheet && s === p.text ? sheet.what : named), statement: sheet?.ref ? `${sheet.ref} : ${s === p.text ? sheet.what : s}` : s }); continue; }
+      if (eliminatory) { add(p, s, { category: 'eliminatoire', obligation: 'obligatoire', priority: 'P1', title: LATE.test(norm) && /^(?:passe|celles?|ceux|elles?|ils?)\b/.test(norm) ? 'Réponse remise hors délai : écartée' : headline(sheet && s === p.text ? sheet.what : named), statement: sheet?.ref ? `${sheet.ref} : ${s === p.text ? sheet.what : s}` : s }); continue; }
+      const passing = p.kind === 'tableau' && norm.match(/^(?:type de |mode de )?(?:procedure|passation)\b[^:|]{0,20}(?: : | \| )/); if (passing) { add(p, s, { category: 'contractuel', title: ((v) => (/^proc[ée]dure\b/i.test(v) ? capitalize(v) : `Procédure : ${lcFirst(v)}`))(truncate(s.slice(passing[0].length).split(/[,;|]/)[0]!.trim(), 80)), statement: s }); continue; }
       if (procedural) continue;
       const budget = budgetIn(norm);
       if (budget) {
@@ -339,16 +364,17 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
       const lots = norm.match(new RegExp(`\\b(?:divise|decompose|reparti|alloti|scinde|comprend|compose|decoupe)\\w*\\b[^.;]{0,20}?(${NUM}|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\\s+lots\\b`)), single = /\bn'est pas alloti\b|\bnon alloti\b|\blot unique\b/.test(norm);
       if ((lots || single) && /\b(?:marche|consultation|accord-cadre|prestations?)\b/.test(norm)) { add(p, s, { category: 'contractuel', title: single ? 'Marché non alloti' : `Marché en ${toNumber(lots![1]!)} lots`, statement: s, priority: 'P2' }); continue; }
       const valid = /\b(?:offres?|propositions?)\b/.test(norm) && /\bvalab\w+|\bvalidite\b|\bvalides?\b/.test(norm) ? s.match(/\b\d{2,3}\s(?:jours|mois)(?:\s(?:calendaires|ouvrés|francs))?/)?.[0] : null;
-      if (valid) { add(p, s, { category: 'contractuel', title: `Validité de l’offre : ${valid}`, statement: s }); continue; }
+      if (valid) { add(p, s, { category: 'contractuel', obligation: 'obligatoire', title: `Validité de l’offre : ${valid}`, statement: s }); continue; }
+      if (hint === 'contexte' && INTENT.test(norm) && (voice?.subject === 'client' || relay || /^c'\s?est /.test(norm)) && !asked) { add(p, s, { category: 'objectif', priority: 'P2', title: headline(s.replace(/^.{2,90}?\s(?:souhait\p{L}+|veu(?:t|lent)|voulons|enten(?:d|dent|dons)|cherch\p{L}+ à|envisag\p{L}+(?: de)?|ambitionn\p{L}+(?: de)?)\s+/iu, '')), statement: s }); continue; }
       if (desired && WISH.test(norm) && !/\b(candidat|titulaire|prestataire|option)/.test(norm)) { add(p, s, { category: 'objectif', priority: 'P2', title: headline(s.replace(/^.{2,60}?\s(?:souhaite|veut|entend|cherche à|attend)\s+/i, '')), statement: s }); continue; }
       // « La prise en charge débute le 5 avril » : la date relevée dit déjà toute la phrase.
       if (carried && !asked && !sheet && !slas.length && !MANDATORY.test(norm) && !future && !desired && p.kind !== 'liste') continue;
       // Un tarif journalier garde sa valeur : la borne haute quand le client donne une fourchette.
       if (/\b(?:tjm|taux journalier|tarif journalier)\b[^.]*\d/.test(norm) && !sheet) { const m = [...norm.matchAll(new RegExp(`(${NUM})\\s*(?:€|euros?)`, 'g'))].map((x) => toNumber(x[1]!)).filter((x) => x >= 100 && x <= 3000); add(p, s, { category: 'budget', title: headline(named), statement: s, obligation: 'obligatoire', priority: 'P2', value: m.length ? { kind: 'montant', value: Math.max(...m) } : null }); continue; }
       // « Au titre de l'offre, il remet : » annonce la liste qui suit, où chaque ligne est relevée pour elle-même.
-      const after = passages[rank + 1]; if (/:$/.test(s) && !slas.length && after?.versionId === p.versionId && (after.kind === 'liste' || after.kind === 'tableau')) continue;
+      const after = passages[rank + 1]; if (/:$/.test(s) && !slas.length && !limit && after?.versionId === p.versionId && (after.kind === 'liste' || after.kind === 'tableau')) continue;
       if (mandatory || desired) {
-        const kind = formal || piece || (hint === 'livrable' && ((!voice && !!expected) || (place === 'procedure' && !slas.length))) || (p.kind === 'liste' && hint === 'livrable') ? 'livrable' : classify(norm, hint), plage = coverage(norm), category = (slas.length || (plage && !plage.full)) && ['fonctionnel', 'technique', 'planning'].includes(kind) ? 'sla' : ctx.serviceType === 'regie' && /^(?:lieu|localisation|site|presence|teletravail)\b/.test(norm) ? 'organisation' : profile && ['fonctionnel', 'technique'].includes(kind) ? (/\b(?:sites?|teletravail|presence|presentiel|lieu|locaux|bureaux|horaires?|deplacements?)\b/.test(norm) ? 'organisation' : 'competence') : kind;
+        const kind = formal || piece || paper || (hint === 'livrable' && ((!voice && !!expected) || (place === 'procedure' && !slas.length))) || (p.kind === 'liste' && hint === 'livrable') ? 'livrable' : classify(norm, hint), plage = coverage(norm), category = (slas.length || (plage && !plage.full)) && ['fonctionnel', 'technique', 'planning'].includes(kind) ? 'sla' : ctx.serviceType === 'regie' && /^(?:lieu|localisation|site|presence|teletravail)\b/.test(norm) ? 'organisation' : profile && ['fonctionnel', 'technique'].includes(kind) ? (/\b(?:sites?|teletravail|presence|presentiel|lieu|locaux|bureaux|horaires?|deplacements?)\b/.test(norm) ? 'organisation' : 'competence') : kind;
         const priority: Priority = desired ? 'P4' : category === 'sla' || category === 'reglementaire' ? 'P2' : 'P3';
         const value = slas[0] ?? (category === 'sla' ? plage : null) ?? milestone;
         const title = p.kind === 'tableau' && slas.length && !sheet ? serviceTitle(s) : headline(sheet && s === p.text ? sheet.what : named);
@@ -358,7 +384,7 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
       if (due) dates.push({ ...(due as ReadDate), p, s });
       if (chat || due) continue;
       if (SEEKS.test(norm) || /(vise a|objectif (est|du)|ambition|afin de reduire|a pour but)/.test(norm) || (hint === 'objectif' && p.kind === 'liste')) add(p, s, { category: 'objectif', title: headline(named), statement: s });
-      else if (slas.length || /penalit/.test(norm)) add(p, s, { category: 'sla', obligation: 'obligatoire', priority: 'P2', title: headline(named), statement: s, value: slas[0] ?? null });
+      else if (slas.length || /penalit/.test(norm) || REDUCTION.test(norm)) add(p, s, { category: 'sla', obligation: 'obligatoire', priority: 'P2', title: headline(named), statement: s, value: slas[0] ?? null });
       else if (hint === 'contexte' && p.kind === 'texte' && out.filter((x) => x.f.category === 'contexte').length < 8) add(p, s, { category: 'contexte', title: truncate(headline(named), 80), statement: s });
       else if (/demarre le|(pour|de) \d+ mois/.test(norm)) add(p, s, { category: 'planning', title: headline(named), statement: s });
       else if (CATEGORY_TERMS.contractuel!.some(([t, w]) => w >= 4 && has(norm, [t]).length)) add(p, s, { category: 'contractuel', title: headline(named), statement: s });
@@ -369,7 +395,7 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
       // Une mention sans point ni phrase (« Consultation RTV-2027-014, version rectifiée ») n'apprend rien sur le besoin.
       else if (p.kind !== 'tableau' && working && hint !== 'contexte' && hint !== 'critere' && !dated && !buyer && !onlyVolume && norm.length > 30 && !names.some((n) => norm.replace(/[.]$/, '') === n) && !(p.kind === 'texte' && !/[.;:!?»)]$/.test(s.trim()) && (!voice || s.trim().split(/\s+/).length < 8))) add(p, s, { category: classify(norm, hint), title: headline(named), statement: s, confidence: 'moyenne' });
     }
-    if (p.kind === 'tableau' && mark === [out.length, volumes.length, criteria.length, dates.length].join() && hint !== 'contexte') missed.push(p);
+    if (p.kind === 'tableau' && mark === [out.length, volumes.length, criteria.length, dates.length].join() && (hint !== 'contexte' || /\d/.test(p.text))) missed.push(p);
   }
 
   // Dédoublonnage : une exigence répétée est gardée une fois, à sa première occurrence.
@@ -391,12 +417,19 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
   // Deux lots, deux profils : chacun a ses valeurs. Elles ne se contredisent que si le dossier parle du même.
   const LOT = /\b(?:lots?|tranches?|profils?|postes?|missions?) ?(?:n° ?)?(\d+|[a-d]\b)/, lotOf = (p: SourcePassage, s: string) => (normalize(s).match(LOT) ?? normalize(p.section ?? '').match(LOT))?.[0] ?? null, together = (a: { p: SourcePassage; s: string }, x: { p: SourcePassage; s: string }) => { const i = lotOf(a.p, a.s), j = lotOf(x.p, x.s), m = areaOf(a.s), n = areaOf(x.s); return (i === null || j === null || i === j) && (m === null || n === null || m === n); };
   const rival = (a: (typeof volumes)[number], x: (typeof volumes)[number]) => together(a, x) && a.unit === x.unit && !(a.driver.startsWith('autre:') && x.p.versionId === a.p.versionId) && Math.abs(x.value - a.value) / a.value > 0.02 && (x.p.versionId !== a.p.versionId || (x.p.id !== a.p.id && WHOLE.test(normalize(x.s)) && WHOLE.test(normalize(a.s))));
+  // « Serveurs virtuels | 118 », « Serveurs physiques | 9 » : 127 serveurs à exploiter, et le détail reste lisible.
+  for (const [, rows] of Map.groupBy(volumes.filter((v) => v.p.kind === 'tableau'), (v) => `${v.driver}|${v.p.versionId}|${v.p.section}`)) {
+    if (rows.length < 2) continue;
+    const names = rows.map((v) => cellsOf(v.s)[0]!.value), share = SHARES.find((f) => { const own = names.map((x) => f.find((k) => new RegExp(`\\b${k}`).test(normalize(x)))); return own.every(Boolean) && new Set(own).size === own.length; }); if (!share) continue;
+    const first = rows[0]!, tag = (x: string) => x.split(/\s+/).find((w) => share.some((k) => normalize(w).startsWith(k))) ?? x;
+    first.said = `${listFr(rows.map((v, i) => `${fr(v.value)} ${tag(names[i]!).toLowerCase()}`))}`; first.shared = true; first.value = rows.reduce((n, v) => n + v.value, 0); first.s = rows.map((v) => v.s).join(' ; '); for (const v of rows.slice(1)) volumes.splice(volumes.indexOf(v), 1);
+  }
   const byDriver = Map.groupBy(volumes, (v) => v.driver);
   for (const [driver, list] of byDriver) {
     if (driver === 'utilisateurs' && list.length > 1) list.sort((a, b) => b.value - a.value);
     // Deux documents, deux valeurs : chacune reste un fait sourcé. Le chiffrage retient la plus exigeante, la contradiction est signalée plus bas.
     const first = list[0]!, others = driver === 'utilisateurs' ? [] : [...new Map(list.filter((x) => rival(first, x)).map((x) => [x.value, x])).values()].slice(0, 2);
-    for (const v of [first, ...others]) push({ ...base(v.p, v.s), category: 'volumetrie', nature: 'fait', title: `${v.label} : ${v.min ? `de ${fr(v.min)} à ` : ''}${fr(v.value)}${v.unit ? ` ${v.unit}` : ''}`, statement: v.s, priority: 'P3', topics: topicsOf(normalize(v.s)), value: { kind: 'volume', driver, label: v.label, value: v.value, ...(v.min ? { min: v.min } : {}), ...(v.unit ? { unit: v.unit } : {}) }, confidence: 'haute' });
+    for (const v of [first, ...others]) push({ ...base(v.p, v.shared ? v.p.text : v.s), category: 'volumetrie', nature: 'fait', title: v.shared ? `${v.label} : ${fr(v.value)}, dont ${v.said}` : v.said ? `${v.as ?? v.label} : ${v.said}, soit ${fr(v.value)} par mois` : `${v.label} : ${v.min ? `de ${fr(v.min)} à ` : ''}${fr(v.value)}${v.unit ? ` ${v.unit}` : ''}`, statement: v.s, priority: 'P3', topics: topicsOf(normalize(v.s)), value: { kind: 'volume', driver, label: v.label, value: v.value, ...(v.min ? { min: v.min } : {}), ...(v.unit ? { unit: v.unit } : {}) }, confidence: 'haute' });
   }
   // Critères
   const hints: AffairHints = {};
@@ -407,12 +440,16 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
     for (const c of criteria) push({ ...base(c.p, c.s), category: 'critere', nature: 'fait', title: c.label, statement: `${c.label} : ${fr(c.weight)} % de la note${c.written ? ` (${fr(c.written)} points)` : ''}`, priority: c.weight >= 30 ? 'P1' : c.weight >= 15 ? 'P2' : 'P3', weight: c.weight, topics: topicsOf(normalize(c.p.text)), confidence: 'haute', value: { kind: 'critere', items: [{ label: c.label, weight: c.weight }] } });
     if (Math.abs(sum - 100) > 0.5) push({ ...base(criteria[0]!.p, criteria[0]!.p.text), category: 'contradiction', nature: 'a_confirmer', title: `Pondération des critères : total de ${sum} %`, statement: `Les critères relevés totalisent ${sum} % au lieu de 100 %. Un critère manque ou une pondération est erronée.`, priority: 'P2', topics: [], confidence: 'moyenne', question: `Le total des pondérations relevées est de ${sum} %. Pouvez-vous confirmer la grille de notation complète ?` });
   }
+  // Une demande de profils attend des candidatures : leur dépôt est la remise.
+  if (ctx.serviceType === 'regie' && !dates.some((x) => x.role === 'remise')) for (const x of dates) if (x.role === 'candidature') x.role = 'remise';
   // Dates
   const written = (x: ReadDate) => `${x.until ? `du ${formatDay(x.day, 'long')} au ${formatDay(x.until, 'long')}` : formatDay(x.day, 'long')}${x.time ? ` à ${formatTime(x.time)}` : ''}`;
   for (const x of dates.filter((d) => d.role === 'jalon')) push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: x.theirs ? 'information' : 'obligatoire', title: `${capitalize(truncate(x.label ?? headline(x.s), 70))} : ${written(x)}`, statement: x.s, priority: x.theirs ? 'P3' : 'P2', topics: [], value: { kind: 'date', role: 'jalon', day: x.day, time: x.time }, confidence: 'moyenne' });
   for (const [role, all] of Map.groupBy(dates.filter((d) => d.role !== 'jalon'), (d) => d.role)) {
     // « Initialement fixée au 12 mars, la remise est reportée au 19 mars » : la date abandonnée ne compte plus.
-    const moved = all.filter((x) => POSTPONED.test(normalize(x.s))), list = all.filter((x) => !moved.includes(x) || x.day === moved.filter((y) => y.s === x.s).at(-1)!.day), d = list.find((x) => moved.includes(x)) ?? list[0]!;
+    const moved = all.filter((x) => POSTPONED.test(normalize(x.s))), kept = all.filter((x) => !moved.includes(x) || x.day === moved.filter((y) => y.s === x.s).at(-1)!.day);
+    // Plusieurs dates pour la remise : celle qui nomme les offres, porte une heure et vient après les questions l'emporte. Une date plus faible n'est pas une contradiction.
+    const asked = dates.filter((x) => x.role === 'questions').map((x) => x.day).sort()[0], weight = (x: (typeof all)[number]) => (role !== 'remise' ? 0 : (/\b(?:offres?|plis?|propositions?|reponses?|devis|cotations?|candidatures?)\b/.test(normalize(x.s)) ? 2 : 0) + (x.time ? 1 : 0) - (asked && x.day < asked ? 3 : 0)), top = Math.max(...kept.map(weight)), list = kept.filter((x) => moved.includes(x) || weight(x) >= top - 1).sort((x, y) => weight(y) - weight(x)), d = list.find((x) => moved.includes(x)) ?? list[0]!;
     const note = (x: typeof d) => {
       push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: INFORMATIVE.has(role) || x.optional ? 'information' : 'obligatoire', title: `${role === 'notification' && x.label ? x.label : ROLE_LABEL[role]}${x.optional ? ' facultative' : ''} : ${written(x)}`, statement: x.s, priority: role === 'remise' || role === 'candidature' ? 'P1' : INFORMATIVE.has(role) || x.optional ? 'P3' : 'P2', topics: [], value: { kind: 'date', role, day: x.day, time: x.time }, confidence: 'haute' });
       // La phrase a déjà pu être relevée comme exigence de planning : la date qualifiée la remplace.
@@ -428,7 +465,7 @@ export function analyzeByRules(source: SourcePassage[], ctx: AnalysisContext): A
   }
   if (!hints.dueDay && hints.applicationDay) { hints.dueDay = hints.applicationDay; hints.dueTime = hints.applicationTime; }
   // Deux durées de marché dans le dossier : la durée multiplie toutes les charges récurrentes. Deux lots peuvent avoir chacun la leur.
-  const terms = findings.filter((f) => f.value?.kind === 'duree'), monthsOf = (f: DraftFinding) => (f.value?.kind === 'duree' ? f.value.months : 0), at = new Map(passages.map((p) => [p.id, p])), spot = (f: DraftFinding) => ({ p: at.get(f.passageId ?? '') ?? passages[0]!, s: f.statement }), first = terms[0], clash = terms.find((f) => monthsOf(f) !== monthsOf(first!) && together(spot(f), spot(first!)));
+  const terms = findings.filter((f) => f.value?.kind === 'duree'), monthsOf = (f: DraftFinding) => (f.value?.kind === 'duree' ? f.value.months : 0), at = new Map(passages.map((p) => [p.id, p])), spot = (f: DraftFinding) => ({ p: at.get(f.passageId ?? '') ?? passages[0]!, s: f.statement }), first = terms[0], clash = terms.find((f) => monthsOf(f) !== monthsOf(first!) && together(spot(f), spot(first!)) && !(ctx.serviceType === 'regie' && spot(f).p.section !== spot(first!).p.section));
   if (first && clash) push({ ...base(null, clash.excerpt), passageId: clash.passageId, category: 'contradiction', nature: 'a_confirmer', title: `Durée du marché : ${span(monthsOf(first))} ou ${span(monthsOf(clash))}`, statement: `Le dossier donne deux durées : « ${truncate(first.statement, 160)} » et « ${truncate(clash.statement, 160)} ». Le prix du service récurrent en dépend directement.`, priority: 'P1', topics: [], confidence: 'haute', question: `Deux durées sont indiquées pour le marché : ${span(monthsOf(first))} et ${span(monthsOf(clash))}. Laquelle fait foi ?` });
   // Contradictions entre valeurs de service
   const METRIC: Record<string, string> = { disponibilite: 'Disponibilité', prise_en_charge: 'Prise en charge', retablissement: 'Rétablissement', rto: 'Délai de reprise (RTO)', rpo: 'Perte de données (RPO)' };
@@ -492,8 +529,11 @@ function missingFor(type: ServiceType, t: string, vol: Map<string, unknown>, ask
   }
   if (type === 'mco' || type === 'hybride') {
     need(vol.has('applications'), 'Nombre d’applications absent', 'Le nombre d’applications est l’inducteur principal du chiffrage MCO.', 'Combien d’applications entrent dans le périmètre, et lesquelles sont critiques ?', 'P1', ['support']);
-    need(vol.has('incidents_mois'), 'Volume d’incidents absent', 'Sans volume constaté, la charge de support repose sur une hypothèse.', 'Quel est le volume mensuel d’incidents par priorité sur les douze derniers mois ?', 'P1', ['support']);
-    need(vol.has('demandes_mois'), 'Volume de demandes de service absent', 'Les demandes représentent une part importante de la charge récurrente.', 'Quel est le volume mensuel de demandes de service et de changements, même estimé ?', 'P1', ['support']);
+    // « 1 350 sollicitations par mois » : le volume est connu, sa répartition ne l'est pas.
+    const tickets = [...vol.keys()].some((k) => /^autre:(?:sollicitations|tickets|appels|contacts)/.test(k));
+    if (tickets) need(vol.has('incidents_mois') && vol.has('demandes_mois'), 'Répartition entre incidents et demandes non précisée', 'Le dossier donne un volume global de sollicitations. Incidents et demandes de service n’ont ni la même charge ni les mêmes délais.', 'Comment les sollicitations se répartissent-elles entre incidents et demandes de service ?', 'P1', ['support']);
+    need(tickets || vol.has('incidents_mois'), 'Volume d’incidents absent', 'Sans volume constaté, la charge de support repose sur une hypothèse.', 'Quel est le volume mensuel d’incidents par priorité sur les douze derniers mois ?', 'P1', ['support']);
+    need(tickets || vol.has('demandes_mois'), 'Volume de demandes de service absent', 'Les demandes représentent une part importante de la charge récurrente.', 'Quel est le volume mensuel de demandes de service et de changements, même estimé ?', 'P1', ['support']);
     need(vol.has('environnements'), 'Nombre d’environnements absent', 'Chaque environnement ajoute des tâches d’exploitation et de déploiement.', 'Combien d’environnements sont maintenus pour chaque application ?', 'P2', ['exploitation']);
     need(/obsolescence|version cible|montee de version/.test(t), 'Politique d’obsolescence non précisée', 'Les montées de version peuvent représenter une charge majeure, incluse ou non dans la redevance.', 'Les montées de version majeures sont-elles incluses dans la redevance ou traitées à la demande ?', 'P2', ['exploitation']);
     need(/indexation|syntec|revision des prix/.test(t), 'Révision des prix non précisée', 'Sur un contrat pluriannuel, l’absence d’indexation pèse sur la marge.', 'Quelle formule de révision des prix s’applique au contrat ?', 'P3');

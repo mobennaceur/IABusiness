@@ -108,8 +108,15 @@ const MONTHS: Record<string, number> = {
 };
 const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 export interface FoundDate { day: Day; time?: string; index: number; text: string; /** « Du 10 au 12 février » : dernier jour de la période que cette date ouvre. */ until?: Day }
-/** Dates écrites en français dans un texte : « vendredi 22 janvier 2027 à 12h00 », « 22/01/2027 ». */
-export function findDates(text: string): FoundDate[] {
+const WEEK = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+/** « D'ici vendredi 8 janvier » : l'année se déduit d'une date voisine du même dossier, à quatre mois au plus. Le jour de la semaine, s'il est écrit, doit tomber juste. */
+function nearestYear(month: number, date: number, week: string | undefined, near: readonly Day[]): number | null {
+  const years = new Set(near.flatMap((d) => [+d.slice(0, 4) - 1, +d.slice(0, 4), +d.slice(0, 4) + 1])); let best: number | null = null, gap = 120;
+  for (const y of years) { const at = utc(`${y}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`); if (Number.isNaN(at) || (week && WEEK[new Date(at).getUTCDay()] !== week)) continue; const away = Math.min(...near.map((d) => Math.abs(utc(d) - at) / 86_400_000)); if (away < gap) { gap = away; best = y; } }
+  return best;
+}
+/** Dates écrites en français dans un texte : « vendredi 22 janvier 2027 à 12h00 », « 22/01/2027 ». Avec des dates voisines, une date sans année est lue aussi. */
+export function findDates(text: string, near: readonly Day[] = []): FoundDate[] {
   const s = strip(text), out: FoundDate[] = [], opened: number[] = [];
   const time = String.raw`(?:\s*(?:,|a|avant|-|–)?\s*(\d{1,2}|midi|minuit)(?:(?<=midi|minuit)|\s*(?:h|:)\s*(\d{2})?))?`;
   const push = (y: number, m: number, d: number, h: string | undefined, mn: string | undefined, index: number, len: number) => {
@@ -135,6 +142,7 @@ export function findDates(text: string): FoundDate[] {
   for (const m of s.matchAll(new RegExp(String.raw`(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{2})(?![\d/])` + time, 'g'))) push(2000 + +m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
   // Forme ISO, celle des exports : « 2027-03-12 ».
   for (const m of s.matchAll(new RegExp(String.raw`(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])` + time, 'g'))) push(+m[1]!, +m[2]!, +m[3]!, m[4], m[5], m.index!, m[0].length);
+  if (near.length) for (const m of s.matchAll(new RegExp(String.raw`(?<![\d/.,-])(?:(${WEEK.join('|')})\s+)?(\d{1,2})(?:er)?\s+(${names})(?![a-z]|\s+\d{4})` + time, 'g'))) { const at = m.index! + m[0].search(/\d/), y = out.some((x) => at >= x.index && at < x.index + Math.max(2, x.text.length)) ? null : nearestYear(MONTHS[m[3]!]!, +m[2]!, m[1], near); if (y) push(y, MONTHS[m[3]!]!, +m[2]!, m[4], m[5], at, m[0].length - (at - m.index!)); }
   out.sort((a, b) => a.index - b.index);
   for (const [i, d] of out.entries()) { const next = out[i + 1]; if (next && !/\d{4}|\d\/\d/.test(d.text) && opened.some((end) => end > next.index && end <= next.index + next.text.length + 1)) d.until = next.day; }
   return out;

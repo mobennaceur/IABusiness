@@ -27,12 +27,16 @@ export interface Buyer { name?: string; /** Façons dont le dossier le nomme, su
 export function buyerIn(passages: readonly SourcePassage[], known = ''): Buyer {
   const texts = passages.map((p) => p.text), votes = new Map<string, { name: string; score: number }>(), vote = (name: string, score: number) => { const clean = name.replace(/\s+/g, ' ').replace(/[\s,.;:’'–-]+$/, '').trim(), k = normalize(clean); if (k.length < 3 || k.length > 110) return; const x = votes.get(k) ?? { name: clean, score: 0 }; x.score += score; if (x.name === x.name.toUpperCase() && clean !== clean.toUpperCase()) x.name = clean; votes.set(k, x); }, shorts = new Map<string, string>();
   for (const t of texts) for (const m of t.matchAll(ORGANISATION)) vote(m[0], 1);
+  /** Nombre de phrases où ce nom agit ou possède : « Sovérial fabrique », « les usines de Sovérial », « par Sovérial ». Un intitulé de projet répété en titre n'y suffit pas. */
+  const saysOf = (n: string, own: string): number => { const word = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), acts = new RegExp(`(?:^|[.;:!?] )${word} (?:est|a|n'|se|s'|souhaite|recherche|lance|fournit|dispose|emploie|exploite|gere|refond|compte|met|prend|assure|reste|conserve|peut|demande|consulte|fabrique|utilise|attend|valide|designe|remet|garde|heberge|developpe|exerce|propose|[a-z]+(?:e|it|ent)) `), holds = new RegExp(`(?:\\b(?:de|chez|par|avec|pour|a|entre)|\\bd') ?${word}(?![a-z])`); return texts.filter((t) => t.trim() !== own && t.length > 60 && [acts, holds].some((re) => re.test(normalize(t)))).length; };
   const first = new Set<string>(); for (const [i, p] of passages.entries()) {
     const t = p.text.trim(), said = t.match(OPENS)?.[1], near = t.match(ADDRESS)?.[1], opening = !first.has(p.versionId) || passages.slice(Math.max(0, i - 8), i).some((x) => x.versionId !== p.versionId) || i < 8; first.add(p.versionId);
     if (said && !PAPER.test(normalize(said))) vote(said, 60);
     if (near && !PAPER.test(normalize(near)) && !/^\p{Ll}/u.test(near)) vote(near, 25);
     // Page de garde en capitales.
     if (opening && t.length < 110 && t === t.toUpperCase() && HEAD_NORM.test(normalize(t)) && !PAPER.test(normalize(t))) vote(lower(t, texts), 40);
+    // « Courtevaux Logistique » seul en tête du document, puis sujet de ses phrases : un nom sans mot de tête reconnu, que le dossier emploie comme celui du client.
+    if (opening && p.kind !== 'tableau' && t.length < 60 && /^\p{Lu}/u.test(t) && !/[.;:!?\d@]/.test(t)) { const n = normalize(t); if (!PAPER.test(n) && !BOILER.test(n) && !HEAD_NORM.test(n) && n.split(' ').length < 6) { const again = saysOf(n, t); if (again > 1) vote(t === t.toUpperCase() ? lower(t, texts) : t, 20 + Math.min(20, again * 3)); } }
     for (const m of t.matchAll(new RegExp(`((?:[${UP}][\\p{L}’'-]+)(?:\\s(?:de |du |des |de la |de l[’']|d[’']|et )?[\\p{L}’'-]+){1,7})\\s\\(([${UP}]{2,8})\\)`, 'gu'))) { const name = m[1]!.replace(/^(?:Les?|La|L[’'])\s?/, ''); if (initials(name, m[2]!) && texts.filter((x) => new RegExp(`\\b${m[2]}\\b`).test(x)).length > 2 && HEAD_NORM.test(normalize(name))) { vote(name, 20); shorts.set(normalize(name), normalize(m[2]!)); } }
   }
   // Le nom propre, dégagé de son mot de tête, qui revient dans le dossier désigne mieux le client qu'une organisation citée une fois.

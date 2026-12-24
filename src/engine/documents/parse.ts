@@ -94,10 +94,14 @@ export function parseText(text: string, ext: string): ParsedDocument {
   const sizes = rows.map((l) => l.trim().length).filter(Boolean).sort((a, b) => a - b), full = sizes[Math.floor(sizes.length * 0.9)] ?? 0, closes = (a: string, b: string | undefined): boolean => plain && !!b?.trim() && (full > 110 || a.trim().length < full * 0.72) && /^[A-ZÀ-Ý«"\d]/.test(b.trim());
   const bars = (l: string | undefined): number => (l && !l.trim().startsWith('|') ? l.split(/\s\|\s|\t/).length : 0);
   /** Une ligne courte, isolée au-dessus de son texte : « Contraintes », « Ce qu'on attend ». */
-  const lone = (t: string, i: number): boolean => { const next = rows[i + 1]?.trim() ?? ''; return plain && t.length > 3 && t.length < 70 && /^[A-ZÀ-Ý]/.test(t) && !/[.,;:]$| : /.test(t) && !rows[i - 1]?.trim() && !!next && !/^(?:bonjour|bonsoir|cordialement|bien |salutations|merci)/i.test(t) && (BULLET.test(rows[i + 1]!) || orderOf(rows[i + 1]) !== null || next.length > t.length); };
+  const lone = (t: string, i: number): boolean => { const next = rows[i + 1]?.trim() ?? ''; return plain && !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l)) && t.length > 3 && t.length < 70 && /^[A-ZÀ-Ý]/.test(t) && !/[.,;:]$| : /.test(t) && !rows[i - 1]?.trim() && !!next && !/^(?:bonjour|bonsoir|cordialement|bien |salutations|merci)/i.test(t) && (BULLET.test(rows[i + 1]!) || orderOf(rows[i + 1]) !== null || next.length > t.length); };
   for (const [i, line] of rows.entries()) {
+    // « ===== » sous une ligne en fait un titre ; seul, ce trait ne dit rien.
+    if (/^\s*([=_*~-])\1{3,}\s*$/.test(line)) { flush(); continue; }
+    const under = plain && /^\s*([=-])\1{3,}\s*$/.test(rows[i + 1] ?? '') && line.trim().length < 120 && /\p{L}{3}/u.test(line);
     const t = line.trim(), md = t.match(/^#{1,6}\s+(.*)$/), follows = item; item = false;
     if (!t) { flush(); continue; }
+    if (under) { flush(); section = t; passages.push({ page: null, section, kind: 'titre', text: section }); continue; }
     if (!md && inOrder(line, aheadOf(rows, i, -1), aheadOf(rows, i, 1))) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(ORDERED, '') }); item = true; continue; }
     // La suite d'une puce, en retrait ou en minuscule, lui appartient.
     if (follows && !md && !BULLET.test(line) && !t.startsWith('|') && (/^\s{2,}\S/.test(line) || /^[a-zà-ÿ(]/.test(t))) { const last = passages.at(-1)!; last.text = `${last.text} ${t}`; item = true; continue; }
@@ -115,22 +119,24 @@ export function parseText(text: string, ext: string): ParsedDocument {
 
 const HEADER = /^(perimetres?|themes?|rubriques?|criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|ref|repere|id|n°|code|obligatoire|caractere|importance|criticite|besoins?|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?)\b/;
 /** Une ligne de tableau devient « En-tête : valeur | En-tête : valeur », lisible hors de son tableau. */
-function rowsToPassages(rows: (string | number | boolean | null)[][], section: string | null, page: number | null = null, /** Le document déclare sa première ligne comme en-tête. */ headed = false): Passage[] {
+function rowsToPassages(rows: (string | number | boolean | null)[][], section: string | null, page: number | null = null, /** Le document déclare sa première ligne comme en-tête. */ headed = false, /** Feuille de classeur : une phrase seule sur sa ligne est une consigne, pas une donnée. */ free = false): Passage[] {
   const clean = rows.map((r) => r.map((c) => String(c ?? '').replace(/\s+/g, ' ').trim())).filter((r) => r.some(Boolean));
   if (!clean.length) return [];
   const width = Math.max(...clean.map((r) => r.filter(Boolean).length));
   // Deux colonnes sans vraie ligne d'en-tête : « Date limite | 22 janvier » est un couple intitulé et valeur.
   if (width === 2 && !headed && !clean.find((r) => r.filter(Boolean).length === 2)!.filter(Boolean).every((c) => HEADER.test(normalize(c)))) return clean.map((r) => ({ page, section, kind: 'tableau' as const, text: r.filter(Boolean).join(' : ') }));
   const at = clean.findIndex((r) => r.filter(Boolean).length >= Math.max(2, width * 0.6));
-  const head = at >= 0 && clean.length > at + 1 && clean[at]!.every((c) => c.length < 60 && !/^\d+([.,]\d+)?\s*%?$/.test(c)) ? clean[at]! : null;
+  // « Donnée | Unité | 2024 | 2025 » : une année est un en-tête comme un autre, derrière des intitulés.
+  const head = at >= 0 && clean.length > at + 1 && clean[at]!.every((c) => c.length < 60 && (!/^\d+([.,]\d+)?\s*%?$/.test(c) || /^20\d\d$/.test(c))) && /\p{L}/u.test(clean[at]!.find(Boolean) ?? '') ? clean[at]! : null;
   return clean.flatMap((r, i): Passage[] => {
+    const alone = free && r.filter(Boolean).length === 1 ? r.find(Boolean)! : ''; if (alone.split(' ').length > 3) return [{ page, section, kind: 'texte', text: alone }];
     const text = head && i > at ? r.map((c, j) => (c ? (head[j] ? `${head[j]} : ${c}` : c) : '')).filter(Boolean).join(' | ') : r.filter(Boolean).join(' | ');
     return text ? [{ page, section, kind: 'tableau', text }] : [];
   });
 }
 
 async function parseXlsx(bytes: Bytes): Promise<ParsedDocument> {
-  return { passages: (await readWorkbook(bytes, true)).flatMap((s) => rowsToPassages(s.rows, s.name)), pages: null, warnings: [] };
+  return { passages: (await readWorkbook(bytes, true)).flatMap((s) => rowsToPassages(s.rows, s.name, null, false, true)), pages: null, warnings: [] };
 }
 
 async function parsePptx(bytes: Bytes): Promise<ParsedDocument> {
