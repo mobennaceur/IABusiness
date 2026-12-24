@@ -133,7 +133,7 @@ const READINGS: Reading[] = [
   { name: 'lire_pilotage', description: 'Indicateurs du périmètre de la personne : affaires, réussite, montants, retards.', input: z.object({ vue: z.enum(['personnel', 'activite', 'division', 'global']).optional() }), run: async (t, i) => { const v = i.vue ?? (['global', 'division', 'activite', 'personnel'] as const).find((x) => t.c.user.permissions.has(`pilotage.${x}`)) ?? 'personnel', d = must(await t.read('Lecture des indicateurs', '/pilotage', { vue: v })); return { perimetre: d.label, du: d.from, au: d.to, indicateurs: d.kpis, attention: d.attention, par_type: d.byType, par_activite: d.byActivity }; } },
 ];
 const ACTIONS = ['proposer_tache', 'proposer_question', 'proposer_risque'] as const;
-const SYSTEM = (c: C, affair: string | null) => `Tu es l'assistant d'Adjugo, une application de réponse aux appels d'offres. Tu réponds à ${c.user.firstName} ${c.user.lastName}, ${c.user.jobTitle ?? 'collaborateur'}, dont les rôles sont : ${c.user.roles.join(', ')}.
+const SYSTEM = (c: C, affair: string | null) => `Tu es l'assistant d'Adjugo, une application de réponse aux appels d'offres. Tu réponds à ${c.user.firstName} ${c.user.lastName}, ${c.user.jobTitle ?? 'collaborateur'}, dont les rôles sont : ${c.user.roles.map((r) => r.name).join(', ')}.
 
 - Réponds en français, en quelques phrases ou une liste courte. Va droit à ce qui aide la personne dans son rôle.
 - Tout ce que tu affirmes vient d'un outil appelé pendant cet échange. Cite les passages par leur numéro entre crochets, par exemple [2]. Si les outils ne donnent rien, dis-le.

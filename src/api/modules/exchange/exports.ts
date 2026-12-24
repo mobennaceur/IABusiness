@@ -1,7 +1,7 @@
 /** Exports : les données d'un écran, mises en rapport. Tout passe par les routes de lecture : un export ne montre jamais plus que l'écran. */
 import { z } from 'zod';
 import { AVAILABILITIES, CATEGORIES, CONFIDENCES, CONSULTATION_TYPES, DELIVERABLE_STATUSES, KNOWLEDGE_KINDS, NATURES, OBLIGATIONS, OUTCOMES, PRIORITIES, REVIEW_STATUSES, SENIORITIES, SERVICE_TYPES, STAGES, TASK_STATUSES, type Category } from '@shared/domain.ts';
-import { EXPORTS, EXPORT_KEYS, FORMATS, type ExportKey, type Format } from '@shared/exports.ts';
+import { EXPORT_RIGHT, EXPORTS, EXPORT_KEYS, FORMATS, type ExportKey, type Format } from '@shared/exports.ts';
 import { dayOf, formatDay, today } from '@shared/dates.ts';
 import { euros, fullName, num, plural } from '@shared/format.ts';
 import type { TemplateAnalysis } from '@engine/deck/template.ts';
@@ -107,6 +107,7 @@ const tag = 'Import et export';
 async function answer(c: C, key: string, affair: boolean): Promise<Response> {
   const def = EXPORTS[key as ExportKey];
   if (!def || !!def.affair !== affair) throw notFound('Export');
+  if (!def.own && !c.user.permissions.has(EXPORT_RIGHT)) throw new AppError(403, 'interdit', 'Votre profil n’ouvre pas l’export des données.');
   if (affair) { if (def.affair !== 'lecture' && !(def.affair as string[]).some((x) => c.can(x as never))) throw new AppError(403, 'interdit', 'Cet export demande des droits sur l’affaire que vous n’avez pas.'); }
   else if (!def.permission!.some((x) => c.user.permissions.has(x))) throw new AppError(403, 'interdit', 'Votre profil n’ouvre pas cet export.');
   const { format } = c.query as z.output<typeof query>;
@@ -116,7 +117,7 @@ async function answer(c: C, key: string, affair: boolean): Promise<Response> {
   return file(out.bytes, out.name, out.mime);
 }
 export const exportRoutes: Route[] = [
-  route({ method: 'GET', path: '/exports', tag, summary: 'Documents que l’on peut produire', access: 'connecte', handler: (c) => EXPORT_KEYS.filter((k) => !EXPORTS[k].affair && EXPORTS[k].permission!.some((p) => c.user.permissions.has(p))).map((key) => ({ key, ...EXPORTS[key] })) }),
+  route({ method: 'GET', path: '/exports', tag, summary: 'Documents que l’on peut produire', access: 'connecte', handler: (c) => EXPORT_KEYS.filter((k) => !EXPORTS[k].affair && (EXPORTS[k].own || c.user.permissions.has(EXPORT_RIGHT)) && EXPORTS[k].permission!.some((p) => c.user.permissions.has(p))).map((key) => ({ key, ...EXPORTS[key] })) }),
   route({ method: 'GET', path: '/exports/:document', tag, summary: 'Produire un document : direction, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique', access: 'connecte', query, handler: (c) => answer(c, c.params.document!, false) }),
   route({ method: 'GET', path: '/affaires/:affairId/rapports/:document', tag, summary: 'Produire un document d’une affaire : analyse, conformite, plan, dossier', access: { affaire: 'lecture' }, query, handler: (c) => answer(c, c.params.document!, true) }),
 ];

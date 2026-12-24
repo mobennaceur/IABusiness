@@ -12,7 +12,8 @@ import { containment, jaccard, normalize, quoteFound, stems, truncate } from '@e
 import { writeWorkbook, type Cell } from '@engine/xlsx.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
-import { conflict, invalid, notFound } from '../kernel/errors.ts';
+import { EXPORT_RIGHT } from '@shared/exports.ts';
+import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
@@ -258,6 +259,7 @@ export const analysisRoutes: Route[] = [
   route({
     method: 'GET', path: '/affaires/:affairId/exports/exigences', tag: 'Analyse', summary: 'Exporter le référentiel des exigences (Excel)', access: { affaire: ['analyse.revoir', 'affaire.modifier'] },
     async handler(c) {
+      if (!c.user.permissions.has(EXPORT_RIGHT)) throw forbidden('Votre profil n’ouvre pas l’export des données.');
       const f = await c.db.q<any>(`select f.*, (select string_agg(t.code, ', ' order by t.code) from task_findings x join tasks t on t.id = x.task_id where x.finding_id = f.id and t.status <> 'annulee') as tasks from findings f where affair_id = $1 and status <> 'rejete' order by code`, [c.affair.id]), a = await affairName(c.db, c.affair.id);
       const head = ['Code', 'Catégorie', 'Intitulé', 'Énoncé', 'Nature', 'Obligation', 'Priorité', 'Revue', 'Document', 'Page', 'Section', 'Extrait source', 'Extrait vérifié', 'Tâches', 'Origine'], H = { bold: true, color: 'FFFFFF', fill: '0D2A4A', wrap: true, valign: 'center' as const }, W = { wrap: true, border: 'bas' as const };
       const rows: Cell[][] = [[{ v: `${a.reference}. Référentiel des exigences`, s: { bold: true, size: 14 } }], [{ v: `${a.clientName}, ${a.name}. Export du ${formatDay(today())}`, s: { color: '4F6378' } }], [], head.map((v) => ({ v, s: H })), ...f.map((x) => [x.code, CATEGORIES[x.category as Category].label, x.title, x.statement, (NATURES as any)[x.nature].label, (OBLIGATIONS as any)[x.obligation], x.priority, (REVIEW_STATUSES as any)[x.status], x.sourceDocument, x.sourcePage, x.sourceSection, x.sourceExcerpt, x.sourceVerified ? 'Oui' : 'Non', x.tasks, x.origin].map((v) => ({ v: v ?? null, s: W })))];

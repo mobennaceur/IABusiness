@@ -50,8 +50,10 @@ export function chunk(text: string, size = 900): string[] {
   if (line) out.push(line);
   return out;
 }
+/** À faire quand le texte d'une source vient de changer dans l'index. */
+export const afterIndex: { [K in SourceKind]?: (host: Host, refs: string[]) => Promise<void> } = {};
 /** Met l'index à jour pour quelques références. Rejouée sans changement, l'opération n'écrit rien. */
-export async function indexRefs(host: Host, kind: SourceKind, refs: string[]): Promise<number> {
+export async function indexRefs(host: Host, kind: SourceKind, refs: string[], changed?: Set<string>): Promise<number> {
   const src = sources[kind]; if (!src || !refs.length) return 0;
   const model = await embedderOf(host); let written = 0;
   for (const ref of refs) {
@@ -59,6 +61,7 @@ export async function indexRefs(host: Host, kind: SourceKind, refs: string[]): P
     for (const e of entries) { const stamp = (await sha256(`${e.title}\u001f${e.place ?? ''}\u001f${e.text}`)).slice(0, 24), old = known.get(e.part); if (old?.stamp !== stamp || old.model !== model.id) fresh.push({ ...e, stamp }); }
     const gone = [...known.values()].filter((x) => !keep.has(x.part) || fresh.some((f) => f.part === x.part)).map((x) => x.id as string);
     if (!gone.length && !fresh.length) continue;
+    changed?.add(ref);
     const vectors: Vector[] = []; for (let i = 0; i < fresh.length; i += 64) vectors.push(...(await model.embed(fresh.slice(i, i + 64).map((e) => `${e.title}. ${e.text}`))));
     await host.db.tx(async (t) => {
       if (gone.length) await t.q(`delete from search_index where id = any($1::text[])`, [gone]);
@@ -75,7 +78,7 @@ export async function drainIndex(core: Core): Promise<boolean> {
   const host = await core.at(next.tenantId), rows = await host.db.q<{ kind: SourceKind; refId: string }>(`update index_queue set claimed_at = now() where (kind, ref_id) in (select kind, ref_id from index_queue where ${due} order by at limit 40 for update skip locked) returning kind, ref_id`);
   for (const [kind, list] of Map.groupBy(rows, (r) => r.kind)) {
     const refs = list.map((r) => r.refId);
-    try { await indexRefs(host, kind, refs); await host.db.q(`delete from index_queue where kind = $1 and ref_id = any($2::text[]) and claimed_at is not null`, [kind, refs]); }
+    try { const changed = new Set<string>(); await indexRefs(host, kind, refs, changed); if (changed.size) await afterIndex[kind]?.(host, [...changed]); await host.db.q(`delete from index_queue where kind = $1 and ref_id = any($2::text[]) and claimed_at is not null`, [kind, refs]); }
     // Plafond d'IA atteint : l'index attend une heure et la recherche se fait par les mots. Ce n'est pas une panne.
     catch (e) { if (e instanceof AppError && e.code === 'ia_indisponible') { await host.db.q(`update index_queue set claimed_at = now() + interval '55 minutes' where kind = $1 and ref_id = any($2::text[])`, [kind, refs]); continue; } await recordError(core, { source: 'travail', place: `Indexation, ${SOURCE_KINDS[kind].toLowerCase()}`, error: e, tenant: next.tenantId }); }
   }

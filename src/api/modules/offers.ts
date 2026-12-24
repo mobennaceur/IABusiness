@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { REQUIREMENT_CATEGORIES, SERVICE_TYPES } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import { EMPTY_OFFER, missingForReview, OFFER_FIELDS, completeness, type OfferContent, type OfferField } from '@shared/offers.ts';
-import { topicsOf } from '@engine/analysis/rules.ts';
-import { isEvidence, matchOffers as compare, type OfferSide, type Proof, type Requirement } from '@engine/coverage.ts';
+import { certificationsIn, technologiesIn, topicsOf } from '@engine/analysis/rules.ts';
+import { commitmentsIn, compareCommitments, type Commitment } from '@engine/capabilities.ts';
+import { isEvidence, matchOffers as compare, type OfferSide, type Pledge, type Proof, type Requirement } from '@engine/coverage.ts';
 import { checkSignature, extension, mimeOf } from '@engine/documents/parse.ts';
 import { normalize, stems } from '@engine/text.ts';
 import type { Host } from '../kernel/core.ts';
@@ -20,7 +21,7 @@ import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { keepFile } from '../kernel/blobs.ts';
 import { PERSON } from './common.ts';
 import { MAX_UPLOAD } from './documents.ts';
-import { embedderOf, sources, type Entry } from './search.ts';
+import { afterIndex, embedderOf, sources, type Entry } from './search.ts';
 
 type C = Ctx<any, any>;
 const tag = 'Catalogue d’offres', feature = 'offres' as const, see = { profil: ['offre.voir', 'offre.gerer', 'offre.gerer.toutes', 'offre.valider'] } as const satisfies { profil: string[] }, manage = { profil: ['offre.gerer', 'offre.gerer.toutes'] } as const satisfies { profil: string[] };
@@ -72,23 +73,43 @@ sources.offre = {
 
 /* ---------- Rapprochement ---------- */
 /** Exigences utiles d'une affaire, avec leur vecteur. */
-export async function requirementsOf(host: Host, db: Db, affairId: string): Promise<Requirement[]> {
-  const rows = await db.q<any>(`select id, code, title, statement, category, obligation, priority, topics from findings where affair_id = $1 and status <> 'rejete' and category = any($2::text[]) order by code`, [affairId, REQUIREMENT_CATEGORIES]), model = await embedderOf(host), v = await model.embed(rows.map((r) => `${r.title}. ${r.statement}`)); return rows.map((r, i) => ({ ...r, topics: r.topics ?? [], vector: v[i]! }));
+export async function requirementsOf(host: Host, db: Db, affairId: string): Promise<(Requirement & { value: any })[]> {
+  const rows = await db.q<any>(`select id, code, title, statement, category, obligation, priority, topics, value from findings where affair_id = $1 and status <> 'rejete' and category = any($2::text[]) order by code`, [affairId, REQUIREMENT_CATEGORIES]), model = await embedderOf(host), v = await model.embed(rows.map((r) => `${r.title}. ${r.statement}`)); return rows.map((r, i) => { const text = normalize(`${r.title}. ${r.statement}`); return { ...r, topics: r.topics ?? [], vector: v[i]!, certifications: certificationsIn(text), technologies: technologiesIn(text) }; });
+}
+/** Engagements chiffrés que chaque offre publiée écrit, dans son PDF ou dans sa fiche. */
+export async function commitmentsByOffer(db: Db): Promise<Map<string, Commitment[]>> {
+  const texts = await db.q<any>(`select o.id, v.name, p.text, p.page, p.section from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' join offer_passages p on p.version_id = v.id where o.status = 'active'`), cards = await db.q<any>(`select o.id, v.name, v.positioning, v.services, v.strengths from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' where o.status = 'active'`);
+  return Map.groupBy([...texts.flatMap((t) => commitmentsIn(t.text, { offerId: t.id, offer: t.name, place: t.section ? `PDF, ${t.section}` : 'PDF de référence', page: t.page })), ...cards.flatMap((c) => commitmentsIn([c.positioning, ...c.services.map((s: any) => `${s.title}. ${s.text}`), ...c.strengths].join('\n'), { offerId: c.id, offer: c.name, place: 'Fiche', page: null }))], (c) => c.offerId);
+}
+/** Ce qu'une offre promet sur une exigence chiffrée. Plusieurs valeurs dans la même exigence : la moins bien tenue l'emporte. */
+function pledgeOf(ours: Commitment[], r: Requirement & { value: any }): Pledge | null {
+  const all = compareCommitments([r], ours); if (!all.length) return null;
+  const rank = { insuffisant: 0, non_documente: 1, a_verifier: 2, tenu: 3 } as const, worst = all.sort((x, y) => rank[x.verdict] - rank[y.verdict])[0]!, b = worst.best;
+  return { verdict: worst.verdict, asked: worst.asked, best: b?.text ?? null, evidence: b ? { place: b.place, page: b.page, excerpt: b.excerpt.slice(0, 260), source: b.place === 'Fiche' ? 'fiche' : 'pdf' } : null };
 }
 export async function offerSides(db: Db, model: string): Promise<(OfferSide & { versionId: string; name: string })[]> {
-  const offers = await db.q<any>(`select o.id, v.id as version_id, v.name, v.service_types, v.sectors, v.problems, v.needs, v.skills, v.positioning from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' where o.status = 'active'`), rows = await db.q<any>(`select ref_id, part, place, page, text, vector from search_index where kind = 'offre' and model = $1 and vector is not null and part not like 'fiche/problems/%'`, [model]), by = Map.groupBy(rows, (r) => r.refId as string);
-  return offers.map((o) => { const proofs: Proof[] = (by.get(o.id) ?? []).filter((r) => !r.part.startsWith('pdf/') || isEvidence(r.place, r.text)).map((r) => ({ ref: r.part, place: r.place, page: r.page, text: r.text, source: r.part.startsWith('pdf/') ? 'pdf' : 'fiche', vector: new Int8Array(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength), stems: new Set(stems(r.text)), topics: topicsOf(normalize(r.text)) })); return { offerId: o.id, versionId: o.versionId, name: o.name, proofs, topics: new Set(topicsOf(normalize([o.name, o.positioning, ...o.problems, ...o.needs, ...o.skills].join('. '))).slice(0, 5)), serviceTypes: o.serviceTypes, sectors: o.sectors }; });
+  const offers = await db.q<any>(`select o.id, v.id as version_id, v.name, v.service_types, v.sectors, v.problems, v.needs, v.skills, v.positioning from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' where o.status = 'active'`), rows = await db.q<any>(`select ref_id, part, place, page, text, vector from search_index where kind = 'offre' and model = $1 and vector is not null and part not like 'fiche/problems/%' and part not like 'fiche/needs/%'`, [model]), by = Map.groupBy(rows, (r) => r.refId as string);
+  return offers.map((o) => { const proofs: Proof[] = (by.get(o.id) ?? []).filter((r) => !r.part.startsWith('pdf/') || isEvidence(r.place, r.text)).map((r) => ({ ref: r.part, place: r.place, page: r.page, text: r.text, source: r.part.startsWith('pdf/') ? 'pdf' : 'fiche', vector: new Int8Array(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength), stems: new Set(stems(r.text)), topics: topicsOf(normalize(r.text)), certifications: certificationsIn(normalize(r.text)) })); return { offerId: o.id, versionId: o.versionId, name: o.name, proofs, topics: new Set(topicsOf(normalize([o.name, o.positioning, ...o.problems, ...o.needs, ...o.skills].join('. '))).slice(0, 5)), serviceTypes: o.serviceTypes, sectors: o.sectors, technologies: new Set(technologiesIn(normalize([...o.skills, ...proofs.map((p) => p.text)].join('. ')))) }; });
 }
 /** Propose à une affaire les offres qui la concernent. Une décision déjà prise reste telle quelle ; seuls les chiffres sont mis à jour. */
 export async function matchOffers(host: Host, affairId: string): Promise<{ kept: number; seen: number }> {
   const db = host.db, a = await db.one<any>(`select a.service_type, c.sector from affairs a join clients c on c.id = a.client_id where a.id = $1`, [affairId]); if (!a) return { kept: 0, seen: 0 };
-  const [reqs, model] = [await requirementsOf(host, db, affairId), await embedderOf(host)], sides = await offerSides(db, model.id), found = reqs.length ? compare(sides, reqs, a).map((m, i) => ({ ...m, versionId: sides[i]!.versionId })).filter((m) => m.score >= 25 && m.covered.some((x) => x.level === 'couverte')).sort((x, y) => y.score - x.score).slice(0, 8) : [];
+  const [reqs, model] = [await requirementsOf(host, db, affairId), await embedderOf(host)], sides = await offerSides(db, model.id), pledges = await commitmentsByOffer(db), byId = new Map(reqs.map((r) => [r.id, r])), found = reqs.length ? compare(sides, reqs, { ...a, pledge: (offerId, r) => pledgeOf(pledges.get(offerId) ?? [], byId.get(r.id)!) }).map((m, i) => ({ ...m, versionId: sides[i]!.versionId })).filter((m) => m.score >= 25 && m.covered.some((x) => x.level === 'couverte')).sort((x, y) => y.score - x.score).slice(0, 8) : [];
   await db.tx(async (t) => {
     await t.q(`delete from offer_matches where affair_id = $1 and decision = 'suggeree'`, [affairId]);
     for (const m of found) await t.q(`insert into offer_matches (id, affair_id, offer_id, version_id, score, coverage, gaps, reasons) values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (affair_id, offer_id) do update set version_id = excluded.version_id, score = excluded.score, coverage = excluded.coverage, gaps = excluded.gaps, reasons = excluded.reasons, engine = 'regles'`, [newId('ofm'), affairId, m.offerId, m.versionId, m.score, JSON.stringify(m.covered), JSON.stringify(m.gaps.slice(0, 40)), JSON.stringify(m.reasons)]);
   }); return { kept: found.length, seen: sides.length };
 }
-export const offerJobs: Record<string, JobHandler> = { async offres(host, job) { await matchOffers(host, job.affairId!); } };
+export const offerJobs: Record<string, JobHandler> = {
+  async offres(host, job) {
+    const fresh = (job.payload?.offers ?? []) as string[], known = fresh.length ? new Set((await host.db.q<any>(`select offer_id from offer_matches where affair_id = $1`, [job.affairId])).map((x) => x.offerId as string)) : new Set<string>(); await matchOffers(host, job.affairId!);
+    // Une offre publiée pendant la réponse et qui répond au dossier se signale à qui porte l'affaire.
+    const found = fresh.length ? (await host.db.q<any>(`select m.offer_id, v.name, a.owner_id, a.reference from offer_matches m join offer_versions v on v.id = m.version_id join affairs a on a.id = m.affair_id where m.affair_id = $1 and m.offer_id = any($2::text[]) and m.decision = 'suggeree' order by m.score desc`, [job.affairId, fresh])).filter((x) => !known.has(x.offerId)) : [];
+    if (found.length) await notify(host.db, [found[0].ownerId], { kind: 'offre', title: `${plural(found.length, 'offre nouvelle répond', 'offres nouvelles répondent')} à ${found[0].reference}`, body: found.map((x) => x.name).slice(0, 3).join(', '), link: `/affaires/${job.affairId}/offres`, affairId: job.affairId });
+  },
+};
+/** Une offre publiée, modifiée ou archivée se compare aussitôt aux réponses en cours, une fois son texte dans l'index. */
+afterIndex.offre = async (host, offers) => { for (const a of await host.db.q<any>(`select a.id from affairs a where a.state = 'active' and a.closed_at is null and a.submitted_at is null and exists (select 1 from findings f where f.affair_id = a.id and f.status <> 'rejete') and not exists (select 1 from jobs j where j.type = 'offres' and j.affair_id = a.id and j.status = 'en_attente')`)) await enqueue(host.db, 'offres', { offers }, { affairId: a.id }); };
 /** À appeler quand les exigences d'une affaire changent. */
 export const rematch = async (db: Db, affairId: string, userId?: string | null): Promise<void> => { if (!(await db.one(`select 1 from jobs where type = 'offres' and affair_id = $1 and status = 'en_attente'`, [affairId]))) await enqueue(db, 'offres', {}, { affairId, userId }); };
 export const matchesOf = (db: Db, affairId: string) => db.q<any>(`select m.id, m.offer_id, m.version_id, m.score, m.coverage, m.gaps, m.reasons, m.engine, m.decision, m.decision_note, m.decided_at, m.created_at, ${PERSON('u', 'decider')}, o.reference, o.status as offer_status, v.name, v.pitch, v.positioning, v.number, v.pdf_name, v.pdf_pages, a.name as activity, a.color, ${PERSON('w', 'owner')} from offer_matches m join offers o on o.id = m.offer_id join offer_versions v on v.id = m.version_id join activities a on a.id = o.activity_id left join users u on u.id = m.decided_by left join users w on w.id = o.owner_id where m.affair_id = $1 order by m.decision = 'ecartee', m.score desc`, [affairId]);

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { addDays, addMonths, countdown, formatDay, today, type Day } from '@shared/dates.ts';
 import { AFFAIR_STATES, OUTCOMES, SERVICE_TYPES } from '@shared/domain.ts';
-import { EXPORTS, FORMATS, type ExportKey } from '@shared/exports.ts';
+import { EXPORT_RIGHT, EXPORTS, FORMATS, type ExportKey } from '@shared/exports.ts';
 import { euros, pct, plural } from '@shared/format.ts';
 import { qs } from '../lib/api.ts';
 import { useApi, useDownload, useSession } from '../lib/hooks.tsx';
@@ -40,12 +40,13 @@ export function FilterButton({ f, only }: { f: BoardFilters; only?: readonly (ty
     </div></Drawer></>;
 }
 export function ExportMenu({ document, query = '', path }: { document: ExportKey; query?: string; /** Chemin d'un document d'affaire. */ path?: string }) {
-  const { can } = useSession(), d = EXPORTS[document], open = path ? true : !d.permission || can(...d.permission), save = useDownload(), NAMES = { pdf: ['Rapport PDF', 'À lire ou à imprimer'], pptx: ['Présentation PowerPoint', 'Graphiques modifiables, une idée par page'], docx: ['Document Word', 'À compléter'], xlsx: ['Classeur Excel', 'Toutes les lignes, une feuille par sujet'], csv: ['Fichier CSV', 'Pour un autre logiciel'] } as const;
+  const { can } = useSession(), d = EXPORTS[document], open = (d.own || can(EXPORT_RIGHT)) && (path ? true : !d.permission || can(...d.permission)), save = useDownload(), NAMES = { pdf: ['Rapport PDF', 'À lire ou à imprimer'], pptx: ['Présentation PowerPoint', 'Graphiques modifiables, une idée par page'], docx: ['Document Word', 'À compléter'], xlsx: ['Classeur Excel', 'Toutes les lignes, une feuille par sujet'], csv: ['Fichier CSV', 'Pour un autre logiciel'] } as const;
   return open ? <Menu lead={Download} label="Exporter" items={d.formats.map((x) => ({ label: NAMES[x][0], hint: NAMES[x][1], run: () => void save(`${path ?? `/exports/${document}`}${query ? `${query}&` : '?'}format=${x}`) }))} /> : null;
 }
 /** Rapports d'une affaire, tous formats confondus : un seul bouton par rubrique. */
 export function ReportsMenu({ base, documents, extra = [] }: { base: string; documents: ExportKey[]; extra?: MenuItem[] }) {
-  const save = useDownload();
+  const save = useDownload(), { can } = useSession();
+  if (!can(EXPORT_RIGHT)) return null;
   return <Menu lead={Download} label="Exporter" items={[...documents.flatMap((k) => EXPORTS[k].formats.map((x) => ({ label: `${EXPORTS[k].label}, ${FORMATS[x].label}`, run: () => void save(`${base}/rapports/${k}?format=${x}`) }))), ...extra]} />;
 }
 /** Définition de chaque chiffre : ce qu'il compte et ce qu'il laisse de côté. */

@@ -7,6 +7,7 @@ import { fullName, round } from '@shared/format.ts';
 import { writeWorkbook, type Cell, type Style } from '@engine/xlsx.ts';
 import { firmTask, rightsOn } from '../kernel/access.ts';
 import { meter } from '../kernel/tenancy.ts';
+import { EXPORT_RIGHT } from '@shared/exports.ts';
 import { forbidden, invalid } from '../kernel/errors.ts';
 import { file, route, type Ctx, type Route } from '../kernel/route.ts';
 import { listAffairs } from './affairs.ts';
@@ -87,6 +88,7 @@ export const reportingRoutes: Route[] = [
   route({
     method: 'GET', path: '/pilotage/export', tag: 'Pilotage', summary: 'Exporter les indicateurs en Excel', access: { profil: ['pilotage.personnel', 'pilotage.activite', 'pilotage.division', 'pilotage.global'] }, query: filters,
     async handler(c) {
+      if (!c.user.permissions.has(EXPORT_RIGHT)) throw forbidden('Votre profil n’ouvre pas l’export des données.');
       const d = await dashboard(c), H: Style = { bold: true, color: 'FFFFFF', fill: '0D2A4A', wrap: true, valign: 'center' }, T: Style = { border: 'bas' }, E: Style = { ...T, format: '#,##0 "€"', align: 'right' }, P: Style = { ...T, format: '0%', align: 'right' }, k = d.kpis, head = (x: string[]) => x.map((v): Cell => ({ v, s: H }));
       const kpi: [string, number | null, Style][] = [['Affaires ouvertes', k.open, T], ['Affaires à risque', k.risk, T], ['Affaires à surveiller', k.watch, T], ['Remises sous 14 jours', k.dueSoon, T], ['Montant des affaires ouvertes et chiffrées', k.pipeline, E], ['Offres remises sur la période', k.sent, T], ['Offres gagnées', k.won, T], ['Offres perdues', k.lost, T], ['Affaires abandonnées', k.dropped, T], ['Taux de réussite', k.rate, P], ['Budget annoncé des affaires ouvertes', k.budget, E], ['Montant gagné', k.amountWon, E], ['Délai moyen de réponse (jours)', k.leadDays, T], ['Remises dans les délais', k.onTime, P], ['Contributions en retard', k.tasksLate, T], ['Contributions validées sans reprise', k.firstPass, P], ['Score moyen d’audit', k.auditScore, T], ['Délai moyen de validation (jours ouvrés)', k.approvalDays, T], ['Écart entre charge de réponse prévue et passée', k.drift, P], ...(d.costs ? [['Marge moyenne des chiffrages approuvés', k.marginRate, P] as [string, number | null, Style]] : [])];
       const sheet = (name: string, rows: (Cell | string | null)[][], widths: number[]) => ({ name, widths, rows, freeze: 3 });

@@ -40,8 +40,8 @@ export function completeness(o: OfferContent, pdf: boolean): number {
   return Math.round((got / total) * 80 + (pdf ? 20 : 0));
 }
 export type CoverageLevel = 'couverte' | 'partielle';
-export interface CoveredRequirement { findingId: string; code: string; title: string; obligation: string; level: CoverageLevel; near: number; evidence: { place: string; page: number | null; excerpt: string; source: 'pdf' | 'fiche' } }
-export interface RequirementGap { findingId: string; code: string; title: string; obligation: string }
+export interface CoveredRequirement { findingId: string; code: string; title: string; obligation: string; level: CoverageLevel; near: number; evidence: { place: string; page: number | null; excerpt: string; source: 'pdf' | 'fiche' }; /** Ce qui retient d'en dire plus. */ note?: string }
+export interface RequirementGap { findingId: string; code: string; title: string; obligation: string; /** Preuve contraire : l'offre traite le point en dessous de la demande. */ note?: string }
 /** Ce que l'entreprise sait démontrer pour une exigence, ce que la réponse en dit, et l'état d'une compétence demandée. */
 export const CAPABILITIES = { couverte: 'Couverte', partielle: 'En partie', aucune: 'Aucune preuve' } as const;
 export const RESPONSES = { validee: 'Validée', redigee: 'Rédigée', prevue: 'Prévue', absente: 'Aucune' } as const;

@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { OPEN_STAGES, REQUIREMENT_CATEGORIES } from '@shared/domain.ts';
 import { addBusinessDays, businessDaysBetween, dayOf, today, type Day } from '@shared/dates.ts';
 import { plural, round } from '@shared/format.ts';
-import type { CoveredRequirement } from '@shared/offers.ts';
-import { commitmentsIn, compareCommitments, coverSkills, skillsAsked, type Comparison, type Holder, type SkillCover } from '@engine/capabilities.ts';
+import type { CoveredRequirement, RequirementGap } from '@shared/offers.ts';
+import { compareCommitments, coverSkills, skillsAsked, type Comparison, type Holder, type SkillCover } from '@engine/capabilities.ts';
 import { weightOf } from '@engine/coverage.ts';
 import { basisOf, FACTORS, featuresOf, measure, predict, train, type Deal, type FactorKey, type Forecast, type Model } from '@engine/forecast.ts';
 import { skillFit } from '@engine/matching.ts';
@@ -16,6 +16,7 @@ import { notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
 import { patchOf, route, type Route } from '../kernel/route.ts';
 import { EVALUATORS } from './gates.ts';
+import { commitmentsByOffer } from './offers.ts';
 import { factProviders } from './workflow-engine.ts';
 
 type Affair = AffairRow & Record<string, any>;
@@ -53,27 +54,26 @@ export async function suggestPeople(db: Db, need: { skills: string[]; activityId
 /* ---------- Couverture ---------- */
 export type ResponseState = 'validee' | 'redigee' | 'prevue' | 'absente';
 export const RESPONSE_STATES: Record<ResponseState, string> = { validee: 'Réponse validée', redigee: 'Réponse rédigée', prevue: 'Tâche prévue', absente: 'Aucune tâche' };
-export interface CoverRow { id: string; code: string; title: string; category: string; obligation: string; priority: string; capability: 'couverte' | 'partielle' | 'aucune'; proofs: { offerId: string; versionId: string; matchId: string; offer: string; level: string; retained: boolean; place: string; page: number | null; excerpt: string; source: string }[]; people: string[]; response: ResponseState; deliverables: { id: string; title: string; taskId: string; task: string; status: string }[] }
+export interface CoverRow { id: string; code: string; title: string; category: string; obligation: string; priority: string; capability: 'couverte' | 'partielle' | 'aucune'; proofs: { offerId: string; versionId: string; matchId: string; offer: string; level: string; retained: boolean; place: string; page: number | null; excerpt: string; source: string; note?: string }[]; /** Preuve contraire : nos offres traitent le point, en dessous de la demande. */ against: { offerId: string; offer: string; note: string }[]; people: string[]; response: ResponseState; deliverables: { id: string; title: string; taskId: string; task: string; status: string }[] }
 export interface Cover { capability: number; response: number; rows: CoverRow[]; exposed: CoverRow[] }
 const RANK = { couverte: 1, partielle: 0.5, aucune: 0 } as const, WRITTEN: Record<ResponseState, number> = { validee: 1, redigee: 0.7, prevue: 0, absente: 0 };
 /** Deux questions distinctes pour chaque exigence : savons-nous le faire, et notre réponse le dit-elle ? */
 export async function coverageOf(db: Db, affairId: string, skills?: SkillCover[]): Promise<Cover> {
-  const rows = await db.q<any>(`select id, code, title, category, obligation, priority from findings where affair_id = $1 and status <> 'rejete' and category = any($2::text[]) order by code`, [affairId, REQUIREMENT_CATEGORIES]), matches = await db.q<any>(`select m.id, m.offer_id, m.coverage, m.decision, v.name from offer_matches m join offer_versions v on v.id = m.version_id where m.affair_id = $1 and m.decision <> 'ecartee'`, [affairId]);
-  const work = await db.q<any>(`select x.finding_id, t.id as task_id, t.code, t.status as task_status, d.id, d.title, d.status, d.current_version, (x.linked_at is null or x.linked_at <= coalesce(d.validated_at, t.validated_at)) as answered, (x.linked_at is null or x.linked_at <= (select max(v.created_at) from deliverable_versions v where v.deliverable_id = d.id)) as written from task_findings x join tasks t on t.id = x.task_id and t.status <> 'annulee' left join deliverables d on d.task_id = t.id where t.affair_id = $1`, [affairId]), by = Map.groupBy(work, (w) => w.findingId as string), known = skills ?? (await skillsOf(db, { id: affairId }));
+  const rows = await db.q<any>(`select id, code, title, category, obligation, priority from findings where affair_id = $1 and status <> 'rejete' and category = any($2::text[]) order by code`, [affairId, REQUIREMENT_CATEGORIES]), matches = await db.q<any>(`select m.id, m.offer_id, m.coverage, m.gaps, m.decision, v.name from offer_matches m join offer_versions v on v.id = m.version_id where m.affair_id = $1 and m.decision <> 'ecartee'`, [affairId]);
+  const work = await db.q<any>(`select x.finding_id, t.id as task_id, t.code, t.status as task_status, d.id, d.title, d.status, d.current_version, (x.linked_at is null or x.linked_at <= coalesce(d.validated_at, t.validated_at)) as answered, (x.linked_at is null or x.linked_at <= (select max(v.created_at) from deliverable_versions v where v.deliverable_id = d.id)) as written from task_findings x join tasks t on t.id = x.task_id and t.status <> 'annulee' left join deliverables d on d.task_id = t.id where t.affair_id = $1`, [affairId]), by = Map.groupBy(work, (w) => w.findingId as string), known = skills ?? (await skillsOf(db, { id: affairId })), contrary = (id: string) => matches.flatMap((m) => (m.gaps as RequirementGap[]).filter((g) => g.findingId === id && g.note).map((g) => ({ offerId: m.offerId as string, offer: m.name as string, note: g.note! }))).slice(0, 3);
   const out = rows.map((r): CoverRow => {
-    const proofs = matches.flatMap((m) => (m.coverage as CoveredRequirement[]).filter((c) => c.findingId === r.id).map((c) => ({ offerId: m.offerId, versionId: m.versionId, matchId: m.id, offer: m.name, level: c.level, retained: m.decision === 'retenue', near: c.near, ...c.evidence }))).sort((x, y) => Number(y.level === 'couverte') - Number(x.level === 'couverte') || y.near - x.near), wanted = known.filter((s) => s.codes.includes(r.code)), people = r.category === 'competence' && wanted.length ? wanted : [];
-    const bySkill = people.length ? (people.every((s) => s.state === 'couverte') ? 'couverte' : people.some((s) => s.state !== 'manquante') ? 'partielle' : 'aucune') : 'aucune', byOffer = proofs[0]?.level === 'couverte' ? 'couverte' : proofs.length ? 'partielle' : 'aucune', capability = RANK[bySkill] > RANK[byOffer] ? bySkill : byOffer;
+    const proofs = matches.flatMap((m) => (m.coverage as CoveredRequirement[]).filter((c) => c.findingId === r.id).map((c) => ({ offerId: m.offerId, versionId: m.versionId, matchId: m.id, offer: m.name, level: c.level, retained: m.decision === 'retenue', near: c.near, ...c.evidence, ...(c.note ? { note: c.note } : {}) }))).sort((x, y) => Number(y.level === 'couverte') - Number(x.level === 'couverte') || y.near - x.near), wanted = known.filter((s) => s.codes.includes(r.code)), people = r.category === 'competence' && wanted.length ? wanted : [];
+    const bySkill = people.length ? (people.every((s) => s.state === 'couverte') ? 'couverte' : people.some((s) => s.state !== 'manquante') ? 'partielle' : 'aucune') : 'aucune', sure = proofs[0]?.level === 'couverte', against = sure ? [] : contrary(r.id), byOffer = sure ? 'couverte' : proofs.length && !against.length ? 'partielle' : 'aucune', capability = RANK[bySkill] > RANK[byOffer] ? bySkill : byOffer;
     const w = by.get(r.id) ?? [], done = w.filter((x) => x.id), response: ResponseState = done.some((x) => x.status === 'valide' && x.answered) || (w.length > 0 && !done.length && w.every((x) => x.taskStatus === 'validee' && x.answered)) ? 'validee' : done.some((x) => x.currentVersion > 0 && x.written) ? 'redigee' : w.length ? 'prevue' : 'absente';
-    return { ...r, capability, proofs: proofs.slice(0, 4).map(({ near: _n, ...p }) => p), people: [...new Set(people.flatMap((s) => s.holders.filter((h) => h.fit >= 0.85).map((h) => h.name)))].slice(0, 5), response, deliverables: done.map((x) => ({ id: x.id, title: x.title, taskId: x.taskId, task: x.code, status: x.status })) };
+    return { ...r, capability, proofs: against.length ? [] : proofs.slice(0, 4).map(({ near: _n, ...p }) => p), against, people: [...new Set(people.flatMap((s) => s.holders.filter((h) => h.fit >= 0.85).map((h) => h.name)))].slice(0, 5), response, deliverables: done.map((x) => ({ id: x.id, title: x.title, taskId: x.taskId, task: x.code, status: x.status })) };
   });
   const total = out.reduce((n, r) => n + weightOf(r), 0) || 1, share = (f: (r: CoverRow) => number) => Math.round((out.reduce((n, r) => n + weightOf(r) * f(r), 0) / total) * 100);
   return { capability: share((r) => RANK[r.capability]), response: share((r) => WRITTEN[r.response]), rows: out, exposed: out.filter((r) => (r.category === 'eliminatoire' || (r.obligation === 'obligatoire' && r.priority === 'P1')) && r.capability === 'aucune' && r.response !== 'validee') };
 }
 /** Engagements demandés par le client, face à ce que nos offres publiées écrivent. */
 export async function commitmentsOf(db: Db, affairId: string): Promise<Comparison[]> {
-  const asked = await db.q<any>(`select id, code, title, statement, obligation, value from findings where affair_id = $1 and status <> 'rejete' and value->>'kind' in ('sla', 'plage') order by code`, [affairId]); if (!asked.length) return [];
-  const texts = await db.q<any>(`select o.id, v.name, p.text, p.page, p.section from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' join offer_passages p on p.version_id = v.id where o.status = 'active'`), cards = await db.q<any>(`select o.id, v.name, v.positioning, v.services, v.strengths from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' where o.status = 'active'`);
-  return compareCommitments(asked, [...texts.flatMap((t) => commitmentsIn(t.text, { offerId: t.id, offer: t.name, place: t.section ? `PDF, ${t.section}` : 'PDF de référence', page: t.page })), ...cards.flatMap((c) => commitmentsIn([c.positioning, ...c.services.map((s: any) => `${s.title}. ${s.text}`), ...c.strengths].join('\n'), { offerId: c.id, offer: c.name, place: 'Fiche', page: null }))]);
+  const asked = await db.q<any>(`select id, code, title, statement, obligation, value from findings where affair_id = $1 and status <> 'rejete' and category = any($2::text[]) and (value->>'kind' in ('sla', 'plage') or statement ilike '%garantie%') order by code`, [affairId, REQUIREMENT_CATEGORIES]); if (!asked.length) return [];
+  return compareCommitments(asked, [...(await commitmentsByOffer(db)).values()].flat());
 }
 
 /* ---------- Informations manquantes ---------- */

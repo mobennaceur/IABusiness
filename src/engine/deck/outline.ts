@@ -8,7 +8,7 @@ import type { SlideContent, SlideDraft } from './model.ts';
 
 export interface Contribution { id: string; title: string; section: string | null; content: string; taskCode: string }
 export interface OutlineInput {
-  affairName: string; clientName: string; reference: string | null; serviceType: ServiceType; dueDay: Day | null; firmName: string;
+  affairName: string; clientName: string; reference: string | null; serviceType: ServiceType; dueDay: Day | null; firmName: string; /** Activité du cabinet, sur la page de clôture. */ firmLine?: string;
   findings: PlanFinding[]; contributions: Contribution[];
   estimate: { id: string; label: string; version: number; total: number; lots: { label: string; sell: number; /** Lot fait de charges mensuelles seulement. */ recurring?: boolean }[]; /** Lignes approuvées d'une régie : elles seules portent le TJM annoncé au client. */ rates?: { mission: string; name: string; rate: number | null }[]; transition: number; monthly: number; oneOff: number; months: number; assumptions: string[] } | null;
   staff: { mission: string; name: string; title: string; years: number; strengths: string[]; rate: number | null; confirmed?: boolean }[];
@@ -111,7 +111,7 @@ export function buildOutline(i: OutlineInput): SlideDraft[] {
     // Un forfait garde ses lots, même s'il comprend un service récurrent : celui-ci est un lot parmi d'autres, sur sa durée.
     else if (i.serviceType !== 'regie') add('chiffrage', 'Prix par lot', { kind: 'prix', lines: e.lots.map((l) => ({ label: l.label, ...(l.recurring ? { detail: `${euros(Math.round(l.sell / e.months))} par mois pendant ${e.months} mois` } : {}), amount: l.sell })), total: e.total, totalLabel: e.lots.some((l) => l.recurring) ? `Total HT, service compris sur ${e.months} mois` : 'Total forfaitaire HT', notes }, source);
   }
-  add(null, 'Merci de votre attention', { kind: 'cloture', subtitle: i.firmName });
+  add(null, 'Merci de votre attention', { kind: 'cloture', subtitle: [i.firmName, i.firmLine].filter(Boolean).join(', ') });
   return slides;
 }
 /** Tout le texte d'une diapositive, détails, cellules et notes compris : c'est lui que le client lira. */

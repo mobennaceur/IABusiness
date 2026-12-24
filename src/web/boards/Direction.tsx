@@ -61,7 +61,7 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
 export const DIRECTION_DEFINITIONS: [string, string][] = [
   ['Taux de réussite', 'Offres gagnées divisées par les décisions reçues sur la période, gagnées et perdues. Les consultations abandonnées n’y entrent pas.'],
   ['Opportunités à qualifier', 'Affaires à l’étape de qualification, plus les consultations reçues par un connecteur et pas encore ouvertes.'],
-  ['Remise menacée', 'Au moins une alerte de niveau élevé : retard sur le plan, tâche bloquée, prix non validé ou exigence éliminatoire sans réponse à l’approche de la date.'],
+  ['Remise menacée', 'Au moins une alerte élevée : date limite dépassée ou à deux jours ouvrés au plus, fin du plan prévue après la date limite, tâche bloquée ou en retard que d’autres attendent.'],
   ['Montant en jeu', 'Prix approuvé si l’affaire en a un, sinon chiffrage en cours, sinon budget annoncé par le client. Une affaire sans montant connu reste dans les comptes et hors des sommes.'],
   ['Montant pondéré', 'Montant multiplié par la chance de succès estimée. Il se lit sur l’ensemble du portefeuille, pas affaire par affaire.'],
   ['Chances de succès', 'Estimation calculée sur l’historique des consultations de l’entreprise. Le détail des critères est dans l’onglet Indicateurs de chaque affaire.'],
