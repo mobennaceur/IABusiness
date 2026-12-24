@@ -5,7 +5,7 @@ import { client } from '../../src/api/client.ts';
 import type { Host } from '../../src/api/kernel/core.ts';
 import { hashPassword, newId } from '../../src/api/kernel/crypto.ts';
 import { openVault } from '../../src/api/kernel/vault.ts';
-import { advance, periodFrom, runBilling, vatFor } from '../../src/api/modules/platform/billing.ts';
+import { advance, periodFrom, runBilling, frenchVat, vatFor } from '../../src/api/modules/platform/billing.ts';
 import { hmac } from '../../src/api/modules/platform/payments.ts';
 import { validSiren } from '../../src/api/modules/subscription.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
@@ -40,7 +40,7 @@ it('calcule des périodes au quantième, fins de mois comprises', () => {
   expect(periodFrom('2027-01-31', '2027-03-31')).toEqual({ start: '2027-03-31', end: '2027-04-29' });
   expect(addMonths('2027-12-31', 2)).toBe('2028-02-29');
 });
-it('applique la TVA selon le pays et l’identification du client', () => { expect(vatFor('FR', 'FR', null, 20)).toEqual({ rate: 20, note: null }); expect(vatFor('FR', 'DE', 'DE123456789', 20)).toMatchObject({ rate: 0, note: expect.stringContaining('Autoliquidation') }); expect(vatFor('FR', 'DE', null, 20).rate).toBe(20); expect(vatFor('FR', 'CH', null, 20)).toMatchObject({ rate: 0, note: expect.stringContaining('259-1') }); });
+it('applique la TVA selon le pays et l’identification du client', () => { expect(vatFor('FR', 'FR', null, 20)).toEqual({ rate: 20, note: null }); expect(vatFor('FR', 'FR', null, 0).note).toContain('293 B'); expect(frenchVat('732829320')).toBe('FR44732829320'); expect(vatFor('FR', 'DE', 'DE123456789', 20)).toMatchObject({ rate: 0, note: expect.stringContaining('Autoliquidation') }); expect(vatFor('FR', 'DE', null, 20).rate).toBe(20); expect(vatFor('FR', 'CH', null, 20)).toMatchObject({ rate: 0, note: expect.stringContaining('259-1') }); });
 it('reconnaît un SIREN bien formé', () => { expect(validSiren('732829320')).toBe(true); expect(validSiren('732829321')).toBe(false); expect(validSiren('73282932')).toBe(false); });
 
 it('ouvre une entreprise en essai, avec un administrateur invité', async () => {
@@ -76,6 +76,11 @@ it('produit une facture PDF lisible, avec ses mentions', async () => {
   const [f] = await bills(), { bytes } = await boss.bytes(`/abonnement/factures/${f.id}/pdf`), { readDocument } = await import('../../src/engine/documents/parse.ts').then((m: any) => ({ readDocument: m.parseDocument ?? m.readDocument }));
   expect(new TextDecoder('latin1').decode(bytes.slice(0, 8))).toBe('%PDF-1.7');
   const text = JSON.stringify(await readDocument('facture.pdf', bytes)); for (const x of [f.number, 'Éditeur Témoin SAS', '732829320', '300,00', '360,00', 'indemnité forfaitaire de 40', 'Prestation de services', 'FR76 3000']) expect(text.replace(/[\u00a0\u202f]/g, ' '), x).toContain(x);
+});
+it('joint au PDF les données Factur-X de la facture, relues par une autre bibliothèque', async () => {
+  const [f] = await bills(), { bytes } = await boss.bytes(`/abonnement/factures/${f.id}/pdf`), { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs'), doc = await getDocument({ data: bytes.slice(), verbosity: 0 }).promise, [key, one] = [...(await doc.getAttachments())!][0]!, got = (await doc.getAttachmentContent(key)) as any, xml = new TextDecoder().decode(got.content ?? got); expect(one.filename).toBe('factur-x.xml');
+  for (const x of [`<ram:ID>${f.number}</ram:ID>`, '<ram:TypeCode>380</ram:TypeCode>', 'urn:cen.eu:en16931:2017', '<ram:BilledQuantity unitCode="C62">20</ram:BilledQuantity>', '<ram:LineTotalAmount>300.00</ram:LineTotalAmount>', '<ram:TaxTotalAmount currencyID="EUR">60.00</ram:TaxTotalAmount>', '<ram:GrandTotalAmount>360.00</ram:GrandTotalAmount>', '<ram:SubjectCode>PMD</ram:SubjectCode>']) expect(xml, x).toContain(x);
+  const meta = (await doc.getMetadata()).metadata, raw = new TextDecoder('latin1').decode(bytes); expect(meta!.get('pdfaid:part')).toBe('3'); expect(raw).toContain('/GTS_PDFA1'); expect(raw).toContain('/AFRelationship /Alternative');
 });
 it('facture au prorata une licence ajoutée en cours de mois, et réutilise sans frais une place libérée', async () => {
   // La base date les licences du jour réel : la période est ramenée autour d'aujourd'hui.

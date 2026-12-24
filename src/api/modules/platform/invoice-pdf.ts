@@ -1,6 +1,7 @@
-/** Facture et avoir au format PDF, avec les mentions demandées à un professionnel établi en France. */
+/** Facture et avoir : un PDF avec les mentions demandées à un professionnel établi en France, qui porte aussi ses données au format Factur-X. */
 import { formatDay } from '@shared/dates.ts';
 import { cents, num, pct } from '@shared/format.ts';
+import { facturx, type Party, type StructuredInvoice } from '@engine/facturx.ts';
 import { A4, loadFonts, Pdf } from '@engine/pdf.ts';
 import type { Core } from '../../kernel/core.ts';
 import { notFound } from '../../kernel/errors.ts';
@@ -40,5 +41,16 @@ export async function invoicePdf(core: Core, id: string, tenant?: string): Promi
   const legal = credit ? `Cet avoir annule ${-Number(i.netCents) < 1e9 ? 'tout ou partie de ' : ''}la facture ${i.correctsNumber}. Motif : ${i.reason ?? 'correction'}.` : `Paiement à ${s.paymentDays} jours, sans escompte pour paiement anticipé. En cas de retard, des pénalités sont dues au taux de ${s.lateRate ? pct(s.lateRate / 100, 2) : 'la Banque centrale européenne majoré de dix points'}, ainsi qu’une indemnité forfaitaire de 40 € pour frais de recouvrement.`;
   for (const r of d.wrap(legal, RIGHT - LEFT, 8.5)) { d.text(LEFT, y, r, { size: 8.5, color: SOFT }); y += 12; }
   for (let p = 0; p < d.count; p++) { d.turnTo(p); if (core.showcase || i.tenantKind === 'demonstration') d.text(LEFT, 92, 'Document de démonstration, sans valeur comptable', { size: 9.5, weight: 'medium', color: BRAND_COLOR }); d.text(LEFT, 808, `${s.legalName}, SIREN ${s.registration}`, { size: 8, color: SOFT }); d.text(RIGHT, 808, `Page ${p + 1} sur ${d.count}`, { size: 8, color: SOFT, align: 'right' }); }
-  return { name: `${title}.pdf`, bytes: await d.save() };
+  return { name: `${title}.pdf`, bytes: await d.save({ invoice: facturx(structured(i, lines)) }) };
+}
+/** Les mêmes chiffres que le PDF, sous la forme lue par un logiciel de comptabilité ou une plateforme agréée. */
+export function structured(i: any, lines: any[]): StructuredInvoice {
+  const s = i.seller, b = i.buyer, credit = i.kind === 'avoir', side = (p: any): Party => ({ name: p.legalName ?? p.name, siren: p.registration, vat: p.vatNumber, line1: p.addressLine1, line2: p.addressLine2, postcode: p.postalCode, city: p.city, country: p.country ?? 'FR', email: p.email });
+  return {
+    number: i.number, credit, issued: i.issuedOn, due: credit ? null : i.dueOn, period: i.periodStart ? { start: i.periodStart, end: i.periodEnd } : null, seller: { ...side(s), legal: [s.legalForm, s.capital && `capital de ${s.capital}`, s.registry].filter(Boolean).join(', ') || null }, buyer: side(b), order: b.purchaseOrder, iban: s.iban, bic: s.bic,
+    lines: lines.map((l) => ({ label: l.label, detail: l.detail, quantity: Number(l.quantity), unitCents: Number(l.unitCents), netCents: Number(l.netCents) })), vatRate: Number(i.vatRate), vatCents: Number(i.vatCents), netCents: Number(i.netCents), totalCents: Number(i.totalCents), vatNote: i.vatNote, corrects: credit && i.correctsNumber ? { number: i.correctsNumber, issued: i.correctsOn } : null,
+    terms: credit ? null : `Paiement à ${s.paymentDays} jours`,
+    // Les trois mentions françaises sont attendues sur toute facture, avoir compris.
+    notes: [...(credit ? [['AAI', `Avoir sur la facture ${i.correctsNumber}. Motif : ${i.reason ?? 'correction'}.`] as [string, string]] : []), ['PMT', 'Indemnité forfaitaire de 40 € pour frais de recouvrement en cas de retard.'], ['PMD', `Pénalités de retard au taux de ${s.lateRate ? pct(s.lateRate / 100, 2) : 'la Banque centrale européenne majoré de dix points'}.`], ['AAB', 'Aucun escompte pour paiement anticipé.']],
+  };
 }

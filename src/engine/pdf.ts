@@ -5,6 +5,8 @@ export type Fonts = Record<Weight, Uint8Array>;
 export const FONT_FILES: Record<Weight, string> = { regular: 'polices/Roboto-Regular.ttf', medium: 'polices/Roboto-Medium.ttf', bold: 'polices/Roboto-Bold.ttf' };
 export const loadFonts = async (asset: (name: string) => Promise<Uint8Array>): Promise<Fonts> => { const [regular, medium, bold] = await Promise.all((['regular', 'medium', 'bold'] as const).map((w) => asset(FONT_FILES[w]))); return { regular: regular!, medium: medium!, bold: bold! }; };
 
+import { facturxXmp, SRGB } from './facturx.ts';
+
 /** Lecture d'une police TrueType : correspondance caractère → dessin, chasses, dimensions. */
 class Face {
   readonly glyphs = new Map<number, number>();
@@ -139,7 +141,8 @@ export class Pdf {
   /** Signet du volet de navigation. */
   mark(title: string, top: number, level = 0): void { this.marks.push({ title, page: this.page, y: this.y(top), level }); }
 
-  async save(): Promise<Uint8Array> {
+  /** « invoice » joint une facture structurée et fait du fichier un PDF/A-3, lisible par une personne et par une machine. */
+  async save(o: { invoice?: string } = {}): Promise<Uint8Array> {
     const chunks: Uint8Array[] = [], offsets: number[] = []; let length = 0;
     const push = (b: Uint8Array | string) => { const x = typeof b === 'string' ? latin(b) : b; chunks.push(x); length += x.length; };
     let next = 1; const alloc = () => next++;
@@ -179,11 +182,20 @@ export class Pdf {
       const write = (list: number[], parent: number) => list.forEach((x, k) => { const t = tops[x]!; put(t.id, `<< /Title ${utf16(t.m.title)} /Parent ${parent} 0 R /Dest [${pageIds[t.m.page]} 0 R /XYZ 0 ${F(t.m.y)} null]${k ? ` /Prev ${tops[list[k - 1]!]!.id} 0 R` : ''}${k < list.length - 1 ? ` /Next ${tops[list[k + 1]!]!.id} 0 R` : ''}${t.kids.length ? ` /First ${tops[t.kids[0]!]!.id} 0 R /Last ${tops[t.kids.at(-1)!]!.id} 0 R /Count -${t.kids.length}` : ''} >>`); write(t.kids, t.id); });
       write(roots, outline); put(outline, `<< /Type /Outlines /First ${tops[roots[0]!]!.id} 0 R /Last ${tops[roots.at(-1)!]!.id} 0 R /Count ${roots.length} >>`);
     }
-    const now = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const at = `${new Date().toISOString().slice(0, 19)}Z`, now = at.replace(/[-:TZ]/g, '');
+    let extra = '';
+    if (o.invoice) {
+      const xml = new TextEncoder().encode(o.invoice), file = alloc(), spec = alloc(), icc = alloc(), xmp = alloc();
+      await stream(file, `/Type /EmbeddedFile /Subtype /text#2Fxml /Params << /ModDate (D:${now}Z) /Size ${xml.length} >>`, xml);
+      put(spec, `<< /Type /Filespec /F (factur-x.xml) /UF ${utf16('factur-x.xml')} /AFRelationship /Alternative /Desc ${utf16('Facture structurée Factur-X')} /EF << /F ${file} 0 R /UF ${file} 0 R >> >>`);
+      await stream(icc, '/N 3', Uint8Array.from(atob(SRGB), (c) => c.charCodeAt(0)));
+      await stream(xmp, '/Type /Metadata /Subtype /XML', new TextEncoder().encode(facturxXmp({ title: this.meta.title, author: this.meta.author, subject: this.meta.subject, at, creator: 'Adjugo' })), true);
+      extra = ` /AF [${spec} 0 R] /Names << /EmbeddedFiles << /Names [(factur-x.xml) ${spec} 0 R] >> >> /Metadata ${xmp} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB) /Info (sRGB IEC61966-2.1) /DestOutputProfile ${icc} 0 R >>]`;
+    }
     put(info, `<< /Title ${utf16(this.meta.title)} /Author ${utf16(this.meta.author)} ${this.meta.subject ? `/Subject ${utf16(this.meta.subject)} ` : ''}/Creator ${utf16('Adjugo')} /Producer ${utf16('Adjugo')} /CreationDate (D:${now}Z) >>`);
-    put(catalog, `<< /Type /Catalog /Pages ${tree} 0 R /Lang (${this.meta.lang ?? 'fr-FR'}) /ViewerPreferences << /DisplayDocTitle true >>${outline ? ` /Outlines ${outline} 0 R` : ''} >>`);
-    const start = length;
-    push(`xref\n0 ${next}\n0000000000 65535 f \n${Array.from({ length: next - 1 }, (_, i) => `${String(offsets[i + 1]).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${next} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${start}\n%%EOF\n`);
+    put(catalog, `<< /Type /Catalog /Pages ${tree} 0 R /Lang (${this.meta.lang ?? 'fr-FR'}) /ViewerPreferences << /DisplayDocTitle true >>${outline ? ` /Outlines ${outline} 0 R` : ''}${extra} >>`);
+    const start = length, mark = [...new Uint8Array(await crypto.subtle.digest('SHA-256', latin(`${this.meta.title}${now}${length}`)))].slice(0, 16).map((x) => x.toString(16).padStart(2, '0')).join('');
+    push(`xref\n0 ${next}\n0000000000 65535 f \n${Array.from({ length: next - 1 }, (_, i) => `${String(offsets[i + 1]).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${next} /Root ${catalog} 0 R /Info ${info} 0 R /ID [<${mark}> <${mark}>] >>\nstartxref\n${start}\n%%EOF\n`);
     const out = new Uint8Array(length); chunks.reduce((o, c) => { out.set(c, o); return o + c.length; }, 0);
     return out;
   }

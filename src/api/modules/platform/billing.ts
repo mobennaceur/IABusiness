@@ -15,10 +15,12 @@ import { chargeInvoice } from './payments.ts';
 
 export const setting = async <T>(db: Db, key: string): Promise<T> => (await db.one<{ value: T }>(`select value from platform_settings where key = $1`, [key]))!.value;
 export const UNPAID = 'Facture impayée';
+/** Numéro de TVA intracommunautaire d'une entreprise française, déduit de son SIREN. */
+export const frenchVat = (siren: string): string => { const n = siren.replace(/\D/g, '').slice(0, 9); return n.length === 9 ? `FR${String((12 + 3 * (Number(n) % 97)) % 97).padStart(2, '0')}${n}` : ''; };
 /** Union européenne : au sein de l'Union, un client professionnel identifié à la TVA la règle lui-même dans son pays. */
 const EU = new Set('AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' '));
 export function vatFor(seller: string, buyer: string, vatNumber: string | null, rate: number): { rate: number; note: string | null } {
-  if (buyer === seller) return { rate, note: null };
+  if (buyer === seller) return { rate, note: rate ? null : 'TVA non applicable, article 293 B du Code général des impôts.' };
   if (!EU.has(buyer)) return { rate: 0, note: 'TVA non applicable, article 259-1 du Code général des impôts.' };
   return vatNumber ? { rate: 0, note: 'Autoliquidation de la TVA par le preneur, article 283-2 du Code général des impôts.' } : { rate, note: null };
 }
@@ -60,7 +62,7 @@ export async function issueInvoice(db: Db, id: string, day: Day = today()): Prom
   await db.q(`select pg_advisory_xact_lock(712028)`);
   const series = `${inv.kind === 'avoir' ? 'A' : rules.numberPrefix || 'F'}${day.slice(0, 4)}-`, last = (await db.one<{ n: number | null }>(`select max(substring(number from '[0-9]+$')::int) as n from invoices where number like $1`, [`${series}%`]))!.n ?? 0, number = `${series}${String(last + 1).padStart(5, '0')}`;
   const { tenantId: _t, provider: _p, providerCustomer: _c, providerMethod: _m, updatedAt: _u, ...who } = buyer;
-  await db.update('invoices', id, { number, status: inv.kind === 'avoir' || Number(inv.totalCents) === 0 ? 'payee' : 'emise', issuedOn: day, dueOn: inv.kind === 'avoir' ? day : addDays(day, rules.paymentDays), seller: { ...issuer, lateRate: rules.lateRate, paymentDays: rules.paymentDays }, buyer: who });
+  await db.update('invoices', id, { number, status: inv.kind === 'avoir' || Number(inv.totalCents) === 0 ? 'payee' : 'emise', issuedOn: day, dueOn: inv.kind === 'avoir' ? day : addDays(day, rules.paymentDays), seller: { ...issuer, vatNumber: issuer.vatNumber?.trim() || (Number(inv.vatRate) > 0 && issuer.country === 'FR' ? frenchVat(issuer.registration) : ''), lateRate: rules.lateRate, paymentDays: rules.paymentDays }, buyer: who });
   return { number };
 }
 export const balance = (i: any): number => Number(i.totalCents) - Number(i.paidCents) - Number(i.creditedCents);
