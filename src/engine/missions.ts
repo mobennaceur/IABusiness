@@ -59,7 +59,7 @@ function yearsIn(lines: string[]): number | null {
 }
 /** Plafond de TJM : la borne haute quand le client donne une fourchette. */
 function ceilingIn(lines: string[]): number | null {
-  const said = lines.map((l) => dailyIn(l)).find((x) => x)?.value; if (said) return said;
+  const said = lines.flatMap((l) => l.split(/(?<=[.;])\s+/)).map((l) => dailyIn(l)).find((x) => x)?.value; if (said) return said;
   for (const l of lines) {
     const daily = /\btjm\b|taux journalier|tarif journalier|prix (?:plafond|maximum|journalier)|plafond (?:journalier|tarifaire)/.test(l);
     if (!daily && !/plafond|budget|tarif|prix/.test(l)) continue;
