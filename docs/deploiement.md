@@ -11,7 +11,7 @@ Deux façons d'exposer Adjugo, avec le même code.
 
 ## Installation en une machine
 
-Il faut une machine Linux avec Docker, 2 cœurs et 4 Go de mémoire, et un nom de domaine.
+Il faut une machine Linux avec Docker, 2 cœurs et 4 Go de mémoire, et un nom de domaine. Avec de gros dossiers, compter 1,5 Go par lecture menée de front, ou réduire `ADJUGO_LECTEURS` à 1.
 
 ```bash
 git clone https://github.com/mobennaceur/IABusiness.git adjugo && cd adjugo
@@ -91,6 +91,7 @@ ADJUGO_SECRET_KEY=… ADJUGO_URL=https://… ADJUGO_ADMIN_EMAIL=… npm start
 | `ANTHROPIC_API_KEY` | Modèle commun à toutes les entreprises. Chacune peut aussi régler le sien | aucune |
 | `ADJUGO_HOTES_INTERNES` | Hôtes internes que connecteurs et modèles ont le droit d'appeler | aucun |
 | `ADJUGO_WORKERS`, `ADJUGO_DB_POOL` | Travaux menés de front, connexions vers la base | `2`, `10` |
+| `ADJUGO_LECTEURS`, `ADJUGO_LECTURE_MO` | Fichiers lus de front, et mémoire du moteur pour chacun, en Mo. Le processus entier peut en prendre 700 de plus | `2`, `768` |
 | `ADJUGO_DEMO` | `1` : jeu de démonstration et connexion sans mot de passe. Jamais en production | désactivé |
 | `PORT`, `HOST` | Écoute | `8080`, `0.0.0.0` |
 
@@ -113,7 +114,11 @@ Conserver `ADJUGO_SECRET_KEY` à part : sans elle, une sauvegarde restaurée per
 
 **Essai de restauration**, chaque trimestre : restaurer sur une machine à part, contrôler `/sante`, ouvrir *Administration > Journal > Vérifier l'intégrité*, télécharger un document récent.
 
-Chaque entreprise télécharge aussi sa propre sauvegarde depuis *Administration > Données et RGPD*. Elle ne contient aucun secret et se restaure dans le même espace.
+### Sauvegarde d'une seule entreprise
+
+Chaque entreprise prépare aussi sa propre sauvegarde depuis *Administration > Données et RGPD*. L'archive est un ZIP ordinaire : une table par fichier de lignes JSON, les pièces telles quelles, aucun secret. Elle se construit en tâche de fond, reste disponible 24 heures, et se restaure dans le même espace ou sur une autre installation. L'envoi se fait par morceaux de 4 Mo : sa taille ne dépend pas de la limite du mandataire. Un essai a porté sur une archive de 216 Mo.
+
+Les mêmes opérations existent dans l'API : `POST /admin/sauvegardes`, `GET /admin/sauvegardes/{id}/fichier`, `POST /admin/restaurations`, puis les morceaux, le contrôle et le lancement.
 
 ## Mise à jour
 
@@ -122,7 +127,7 @@ scripts/sauvegarde.sh
 git pull && docker compose up -d --build --wait
 ```
 
-Les migrations s'appliquent avant l'ouverture du service. Un travail interrompu par l'arrêt reprend au démarrage.
+Les migrations s'appliquent avant l'ouverture du service. Un travail interrompu par l'arrêt reprend au démarrage. Si le serveur est tué sans arrêt propre, un travail muet depuis quatre-vingt-dix secondes est repris ; celui qui a fait tomber le service deux fois est mis en échec.
 
 ## Venir de la version 1.0
 

@@ -121,7 +121,8 @@ export const affairRoutes: Route[] = [
       if (c.query.etat === 'terminees') w.push(`a.stage = 'cloture'`);
       if (c.query.client) w.push(`a.client_id = ${$(c.query.client)}`);
       if (c.query.q) { const q = $(`%${c.query.q}%`); w.push(`(a.name ilike ${q} or a.reference ilike ${q} or a.consultation_ref ilike ${q} or c.name ilike ${q})`); }
-      return listAffairs(c, w.join(' and '), p, `(a.stage in ('resultat', 'rex', 'cloture'))::int, a.due_at nulls last, a.created_at desc`);
+      // En cours : la remise la plus proche d'abord. Terminées : la décision la plus récente d'abord.
+      return listAffairs(c, w.join(' and '), p, c.query.etat === 'terminees' ? `coalesce(a.outcome_on, a.closed_at::date) desc nulls last, a.created_at desc` : `(a.stage in ('resultat', 'rex', 'cloture'))::int, a.due_at nulls last, a.created_at desc`);
     },
   }),
   route({

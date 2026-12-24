@@ -2,7 +2,7 @@
 
 > Page produite par `npm run docs:api` à partir du code. Ne pas la modifier à la main.
 
-101 tables. Les schémas de relations et les règles de gestion sont dans [modele-de-donnees.md](../modele-de-donnees.md).
+104 tables. Les schémas de relations et les règles de gestion sont dans [modele-de-donnees.md](../modele-de-donnees.md).
 
 ## settings
 
@@ -73,6 +73,7 @@ Unicité : (tenant_id, id) ; (tenant_id, key).
 | `away_until` | date |  |  |
 | `totp_secret` | text |  |  |
 | `totp_confirmed_at` | timestamptz |  |  |
+| `totp_step` | bigint | oui |  |
 | `recovery_codes` | jsonb | oui |  |
 | `sso_subject` | text |  |  |
 | `preferences` | jsonb | oui |  |
@@ -340,6 +341,7 @@ Unicité : (tenant_id, id).
 | `created_at` | timestamptz | oui |  |
 | `finished_at` | timestamptz |  |  |
 | `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `agent_run_id` | text |  |  |
 
 Unicité : (tenant_id, id).
 
@@ -471,6 +473,7 @@ Unicité : (affair_id, code) ; (tenant_id, id).
 | `task_id` | text | oui | clé primaire |
 | `finding_id` | text | oui | clé primaire |
 | `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `linked_at` | timestamptz |  |  |
 
 ## task_contributors
 
@@ -1084,6 +1087,7 @@ Unicité : (tenant_id, id).
 | `started_at` | timestamptz |  |  |
 | `finished_at` | timestamptz |  |  |
 | `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `beat_at` | timestamptz |  |  |
 
 Unicité : (tenant_id, id).
 
@@ -1125,12 +1129,24 @@ Unicité : (tenant_id, id).
 | `quotas` | jsonb | oui |  |
 | `features` | jsonb | oui |  |
 | `notes` | text |  |  |
+| `maintenance` | text |  |  |
 | `purge_on` | date |  |  |
 | `purged_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
 | `created_by` | text |  |  |
 
 Unicité : (slug).
+
+## signups
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `email` | text | oui |  |
+| `request` | jsonb | oui |  |
+| `created_at` | timestamptz | oui |  |
+| `expires_at` | timestamptz | oui |  |
+| `used_at` | timestamptz |  |  |
 
 ## platform_users
 
@@ -1145,6 +1161,8 @@ Unicité : (slug).
 | `must_change_password` | boolean | oui |  |
 | `totp_secret` | text |  |  |
 | `totp_confirmed_at` | timestamptz |  |  |
+| `totp_step` | bigint | oui |  |
+| `recovery_codes` | jsonb | oui |  |
 | `active` | boolean | oui |  |
 | `failed_logins` | integer | oui |  |
 | `locked_until` | timestamptz |  |  |
@@ -1260,6 +1278,8 @@ Unicité : (key).
 | `started_on` | date | oui |  |
 | `period_start` | date | oui |  |
 | `period_end` | date | oui |  |
+| `period_amount_cents` | integer |  |  |
+| `billed_until` | date |  |  |
 | `paid_seats` | integer | oui |  |
 | `seat_limit` | integer |  |  |
 | `activated_at` | timestamptz |  |  |
@@ -1267,6 +1287,7 @@ Unicité : (key).
 | `cancel_requested_at` | timestamptz |  |  |
 | `cancel_reason` | text |  |  |
 | `ended_on` | date |  |  |
+| `notice_level` | integer | oui |  |
 | `updated_at` | timestamptz | oui |  |
 
 Unicité : (tenant_id).
@@ -1319,6 +1340,10 @@ Unicité : (tenant_id).
 | `provider_ref` | text |  |  |
 | `reminder_level` | integer | oui |  |
 | `last_reminder_on` | date |  |  |
+| `manual` | boolean | oui |  |
+| `drafted_on` | date | oui |  |
+| `charge_attempts` | integer | oui |  |
+| `next_charge_on` | date |  |  |
 | `created_at` | timestamptz | oui |  |
 | `paid_at` | timestamptz |  |  |
 
@@ -1347,13 +1372,25 @@ Unicité : (number).
 | `invoice_id` | text |  | → invoices |
 | `received_on` | date | oui |  |
 | `amount_cents` | bigint | oui |  |
-| `method` | text | oui | `virement`, `carte`, `prelevement`, `cheque`, `autre` |
+| `refunded_cents` | bigint | oui |  |
+| `method` | text | oui | `virement`, `carte`, `prelevement`, `cheque`, `autre`, `report` |
 | `reference` | text |  |  |
 | `provider` | text |  |  |
 | `provider_ref` | text |  |  |
 | `status` | text | oui | `recu`, `en_cours`, `refuse`, `rembourse` |
 | `note` | text |  |  |
 | `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+
+## invoice_files
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `invoice_id` | text | oui | clé primaire ; → invoices |
+| `tenant_id` | text | oui | → tenants |
+| `name` | text | oui |  |
+| `sha256` | text | oui |  |
+| `bytes` | bytea | oui |  |
 | `created_at` | timestamptz | oui |  |
 
 ## provider_events
@@ -1650,6 +1687,8 @@ Unicité : (tenant_id, id).
 | `engine` | text | oui |  |
 | `model` | text |  |  |
 | `summary` | text |  |  |
+| `opinion` | text |  |  |
+| `checks` | jsonb | oui |  |
 | `stats` | jsonb | oui |  |
 | `error` | text |  |  |
 | `input_tokens` | integer | oui |  |
@@ -1745,6 +1784,7 @@ Unicité : (tenant_id, id).
 | `content` | text | oui |  |
 | `sources` | jsonb | oui |  |
 | `steps` | jsonb | oui |  |
+| `checks` | jsonb | oui |  |
 | `engine` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `tenant_id` | text | oui | → tenants, supprimé avec elle |
@@ -1982,7 +2022,7 @@ Unicité : (tenant_id, id).
 | `kind` | text | oui |  |
 | `affair_id` | text |  |  |
 | `file_name` | text | oui |  |
-| `blob_key` | text | oui |  |
+| `blob_key` | text |  |  |
 | `sheet` | text |  |  |
 | `headers` | jsonb | oui |  |
 | `mapping` | jsonb | oui |  |
@@ -1996,6 +2036,29 @@ Unicité : (tenant_id, id).
 | `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `applied_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## transfers
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `kind` | text | oui | `sauvegarde`, `restauration` |
+| `status` | text | oui | `reception`, `en_attente`, `en_cours`, `pret`, `termine`, `echec` |
+| `name` | text | oui |  |
+| `size` | bigint | oui |  |
+| `expected` | bigint |  |  |
+| `parts` | jsonb | oui |  |
+| `progress` | integer | oui |  |
+| `step` | text |  |  |
+| `error` | text |  |  |
+| `stats` | jsonb | oui |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `finished_at` | timestamptz |  |  |
+| `expires_at` | timestamptz | oui |  |
 | `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 Unicité : (tenant_id, id).

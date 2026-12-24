@@ -20,16 +20,16 @@ Le cœur métier fonctionnait : lecture d'un dossier avec ses sources, plan de t
 - Recherche dans les connaissances par mots et thésaurus, sans recherche par le sens.
 - Connexion unique, courriel, CRM : affichés « non configurés », et rien derrière. Un identifiant n'aurait rien changé.
 - Tableaux de bord communs à tous, avec une vue par droit plutôt qu'une vue par métier.
-- Observation de l'IA réduite à la dépense mensuelle.
-- Conteneur et sauvegarde décrits, jamais exécutés.
+- Suivi de l'IA : chaque appel était tracé en base, l'écran n'en montrait qu'un total par mois.
+- Conteneur décrit, jamais construit.
 
 ### Problèmes d'architecture
 
 - Données d'une entreprise lisibles par simple absence de filtre : aucune protection dans la base.
 - Un seul fournisseur de modèle, appelé directement par les modules.
 - Règles de passage entre phases dispersées dans le code, donc impossibles à régler.
-- Relances et alertes calculées à l'ouverture d'un écran pour une partie d'entre elles.
-- Interface à deux niveaux de navigation horizontale, dense, sans parenté avec la référence graphique fournie.
+- Fichiers déposés lus dans le processus du service : un document piégé pouvait l'arrêter.
+- Interface dense, sans parenté avec la référence graphique fournie.
 
 ## Plan de correction
 
@@ -44,7 +44,7 @@ L'ordre suit une règle : ce dont le reste dépend passe d'abord, l'apparence en
 7. Refaire l'interface selon la référence, puis l'espace de démonstration.
 8. Rejouer tous les essais, documenter, publier.
 
-Les huit chantiers sont faits. Le code est passé de 135 à 270 fichiers, la base de 55 à 102 tables, l'API de 179 à plus de 360 routes. Aucune fonction de la version 1.0 n'a été retirée, et une base 1.0 se met à niveau en conservant ses données.
+Les huit chantiers sont faits. Le code est passé de 135 à 286 fichiers, la base de 55 à 104 tables, l'API de 179 à 378 routes. Aucune fonction de la version 1.0 n'a été retirée, et une base 1.0 se met à niveau en conservant ses données.
 
 ## État exigence par exigence
 

@@ -71,7 +71,9 @@ stateDiagram-v2
   echec --> en_attente: relance depuis l'administration
 ```
 
-La file est commune. L'entreprise servie le moins récemment passe d'abord, pour qu'un gros import ne retarde pas les autres. Le choix du travail se fait côté exploitation, qui n'en lit pas le contenu ; l'exécution se fait dans la portée de l'entreprise. Un travail interrompu par un arrêt repart au démarrage suivant.
+La file est commune. L'entreprise servie le moins récemment passe d'abord, pour qu'un gros import ne retarde pas les autres. Le choix du travail se fait côté exploitation, qui n'en lit pas le contenu ; l'exécution se fait dans la portée de l'entreprise. Un travail interrompu par un arrêt repart au démarrage suivant. Un exécuteur signale sa présence toutes les vingt secondes : passé quatre-vingt-dix secondes de silence, un autre reprend le travail. Chaque écriture d'avancement porte le numéro de la tentative, pour qu'un essai dépassé n'écrase pas celui qui l'a remplacé.
+
+Les fichiers sont lus ailleurs : `hosts/node/reading.ts` confie chaque lecture à un processus séparé, borné en mémoire et en temps, qui ne reçoit aucun secret. L'hôte du navigateur lit dans son propre fil.
 
 Une table suffit au volume visé. Au-delà de quelques travaux par seconde, seul `kernel/jobs.ts` serait à remplacer par un courtier de messages.
 

@@ -2,7 +2,7 @@
 
 > Page produite par `npm run docs:api` à partir du code. Ne pas la modifier à la main.
 
-362 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
+378 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
 
 ## Session
 
@@ -29,7 +29,9 @@
 | GET | `/notifications` | Lire ses notifications | Toute personne connectée. |
 | POST | `/notifications/lecture` | Marquer des notifications comme lues | Toute personne connectée. |
 | GET | `/referentiels` | Personnes, divisions et activités pour les listes de choix | Toute personne connectée. |
-| POST | `/inscription` | Ouvrir un essai en ligne | Accès libre. |
+| POST | `/inscription` | Demander un essai en ligne | Accès libre. |
+| GET | `/inscription/:jeton` | Lire une demande d’essai confirmée | Accès libre. |
+| POST | `/inscription/:jeton` | Choisir son mot de passe et ouvrir son espace | Accès libre. |
 
 ## Intelligence artificielle
 
@@ -161,6 +163,7 @@
 |---|---|---|---|
 | GET | `/affaires/:affairId/livrables/:deliverableId` | Lire un livrable et ses versions | Toute personne qui voit l’affaire. Réponse 404 sinon. |
 | POST | `/affaires/:affairId/livrables/:deliverableId/versions` | Enregistrer une version de livrable | Permission dans l’affaire : « Produire sur les tâches qui lui sont confiées » ou « Affecter des tâches » ou « Répartir les tâches de son activité ». Réponse 404 si l’affaire n’est pas visible. |
+| GET | `/affaires/:affairId/livrables/:deliverableId/appuis` | Extraits du dossier et passages déjà écrits, pour rédiger | Permission dans l’affaire : « Produire sur les tâches qui lui sont confiées » ou « Affecter des tâches » ou « Répartir les tâches de son activité » ou « Valider les contributions ». Réponse 404 si l’affaire n’est pas visible. |
 | POST | `/affaires/:affairId/livrables/:deliverableId/decision` | Valider ou renvoyer un livrable | Permission dans l’affaire : « Valider les contributions » ou « Affecter des tâches ». Réponse 404 si l’affaire n’est pas visible. |
 | POST | `/affaires/:affairId/livrables/:deliverableId/redaction` | Obtenir un premier jet rédigé par Claude | Permission dans l’affaire : « Produire sur les tâches qui lui sont confiées » ou « Affecter des tâches » ou « Répartir les tâches de son activité ». Réponse 404 si l’affaire n’est pas visible. |
 | POST | `/affaires/:affairId/reformulation` | Reformuler un passage selon une remarque | Permission dans l’affaire : « Produire sur les tâches qui lui sont confiées » ou « Affecter des tâches » ou « Décider des recommandations d’audit » ou « Composer la proposition ». Réponse 404 si l’affaire n’est pas visible. |
@@ -309,6 +312,7 @@
 | Méthode | Chemin | Rôle | Accès |
 |---|---|---|---|
 | GET | `/workflows` | Lister les workflows de l’entreprise | Toute personne connectée. |
+| GET | `/workflows/cibles` | Connexions qu’une étape peut appeler | Permission : « Configurer les workflows et les circuits de validation ». |
 | GET | `/workflows/:id` | Workflow, versions et contrôle | Toute personne connectée. |
 | POST | `/workflows` | Créer un workflow, vide, copié ou importé | Permission : « Configurer les workflows et les circuits de validation ». |
 | PATCH | `/workflows/:id` | Renommer, choisir les consultations concernées, archiver | Permission : « Configurer les workflows et les circuits de validation ». |
@@ -451,6 +455,7 @@
 | GET | `/plateforme/moi` | Compte connecté | Exploitation de la plateforme : tout compte connecté. |
 | POST | `/plateforme/moi/mot-de-passe` | Changer son mot de passe | Exploitation de la plateforme : tout compte connecté. |
 | POST | `/plateforme/moi/double-authentification` | Préparer la double authentification | Exploitation de la plateforme : tout compte connecté. |
+| DELETE | `/plateforme/moi/double-authentification` | Retirer la double authentification | Exploitation de la plateforme : tout compte connecté. |
 | POST | `/plateforme/moi/double-authentification/confirmation` | Confirmer la double authentification | Exploitation de la plateforme : tout compte connecté. |
 | GET | `/plateforme/synthese` | État général du service | Exploitation de la plateforme : « Consulter les entreprises clientes ». |
 
@@ -474,11 +479,13 @@
 | GET | `/plateforme/factures` | Lister factures et avoirs | Exploitation de la plateforme : « Consulter abonnements et factures ». |
 | GET | `/plateforme/factures/:id` | Détail d’une facture | Exploitation de la plateforme : « Consulter abonnements et factures ». |
 | GET | `/plateforme/factures/:id/pdf` | Télécharger une facture | Exploitation de la plateforme : « Consulter abonnements et factures ». |
-| POST | `/plateforme/factures/:id/emission` | Émettre une facture en attente | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
+| POST | `/plateforme/factures/:id/emission` | Émettre une facture en attente et l’envoyer au client | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
 | POST | `/plateforme/factures/:id/avoir` | Émettre un avoir | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
 | POST | `/plateforme/factures/:id/reglements` | Enregistrer un règlement | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
-| POST | `/plateforme/factures/:id/remboursement` | Rembourser un règlement encaissé en ligne | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
+| POST | `/plateforme/factures/:id/remboursement` | Rembourser, en tout ou partie, un règlement encaissé en ligne | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
 | POST | `/plateforme/organisations/:id/factures` | Préparer une facture libre | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
+| PUT | `/plateforme/factures/:id` | Modifier une facture libre avant son émission | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
+| DELETE | `/plateforme/factures/:id` | Supprimer une facture libre avant son émission | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
 | POST | `/plateforme/facturation/cycle` | Lancer le cycle de facturation | Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ». |
 | POST | `/paiement/stripe` | Réception des événements Stripe | Accès libre. |
 
@@ -487,6 +494,7 @@
 | Méthode | Chemin | Rôle | Accès |
 |---|---|---|---|
 | GET | `/plateforme/usage` | Usage par entreprise et par jour | Exploitation de la plateforme : « Suivre l’usage, les intégrations, les travaux et les erreurs ». |
+| GET | `/plateforme/integrations` | État des connecteurs de chaque entreprise, sans leur contenu | Exploitation de la plateforme : « Suivre l’usage, les intégrations, les travaux et les erreurs ». |
 | GET | `/plateforme/travaux` | File des travaux, toutes entreprises | Exploitation de la plateforme : « Suivre l’usage, les intégrations, les travaux et les erreurs ». |
 | POST | `/plateforme/travaux/:id/relance` | Relancer un travail en échec | Exploitation de la plateforme : « Relancer un travail, clore une erreur ». |
 | GET | `/plateforme/erreurs` | Erreurs relevées | Exploitation de la plateforme : « Suivre l’usage, les intégrations, les travaux et les erreurs ». |
@@ -509,6 +517,7 @@
 |---|---|---|---|
 | GET | `/plateforme/equipe` | Administrateurs de la plateforme | Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ». |
 | POST | `/plateforme/equipe` | Ajouter un administrateur de la plateforme | Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ». |
+| POST | `/plateforme/equipe/:id/mot-de-passe` | Rendre l’accès à un administrateur : mot de passe provisoire, second facteur retiré | Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ». |
 | PATCH | `/plateforme/equipe/:id` | Modifier un administrateur de la plateforme | Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ». |
 
 ## Données personnelles
@@ -524,6 +533,20 @@
 | GET | `/consultants/:id/donnees` | Exporter les données d’un consultant du vivier | Permission : « Sauvegarder, restaurer et réinitialiser les données » ou « Confirmer une disponibilité ». |
 | POST | `/consultants/effacement` | Effacer des profils du vivier | Permission : « Sauvegarder, restaurer et réinitialiser les données » ou « Confirmer une disponibilité ». |
 
+## Données
+
+| Méthode | Chemin | Rôle | Accès |
+|---|---|---|---|
+| GET | `/admin/sauvegardes` | Sauvegardes et restaurations récentes | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| POST | `/admin/sauvegardes` | Préparer une sauvegarde complète de l’entreprise | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/admin/sauvegardes/:id` | Avancement d’une sauvegarde ou d’une restauration | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/admin/sauvegardes/:id/fichier` | Télécharger une sauvegarde prête | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| DELETE | `/admin/sauvegardes/:id` | Effacer une sauvegarde ou un envoi | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| POST | `/admin/restaurations` | Annoncer l’envoi d’une sauvegarde à restaurer | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| PUT | `/admin/restaurations/:id/morceaux/:rang` | Envoyer un morceau de l’archive, dans l’ordre | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/admin/restaurations/:id/controle` | Lire ce que contient l’archive reçue, avant de remplacer quoi que ce soit | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+| POST | `/admin/restaurations/:id/lancement` | Remplacer les données de l’entreprise par celles de l’archive | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
+
 ## Administration
 
 | Méthode | Chemin | Rôle | Accès |
@@ -532,7 +555,7 @@
 | POST | `/admin/utilisateurs` | Créer un compte | Permission : « Gérer les utilisateurs ». |
 | POST | `/admin/utilisateurs/:id/invitation` | Envoyer un lien pour choisir son mot de passe | Permission : « Gérer les utilisateurs ». |
 | PATCH | `/admin/utilisateurs/:id` | Modifier un compte ou ses rôles | Permission : « Gérer les utilisateurs ». |
-| POST | `/admin/utilisateurs/:id/mot-de-passe` | Attribuer un mot de passe provisoire | Permission : « Gérer les utilisateurs ». |
+| POST | `/admin/utilisateurs/:id/mot-de-passe` | Attribuer un mot de passe provisoire et retirer le second facteur | Permission : « Gérer les utilisateurs ». |
 | GET | `/admin/roles` | Lister les rôles | Permission : « Gérer les rôles et permissions » ou « Gérer les utilisateurs ». |
 | POST | `/admin/roles` | Créer un rôle | Permission : « Gérer les rôles et permissions ». |
 | PATCH | `/admin/roles/:id` | Modifier les permissions d’un rôle | Permission : « Gérer les rôles et permissions ». |
@@ -568,8 +591,8 @@
 
 | Méthode | Chemin | Rôle | Accès |
 |---|---|---|---|
-| GET | `/admin/reglages` | Lire les réglages | Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ». |
-| PUT | `/admin/reglages/:cle` | Modifier un réglage | Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ». |
+| GET | `/admin/reglages` | Lire les réglages | Permission : « Régler l’authentification et la connexion unique » ou « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ». |
+| PUT | `/admin/reglages/:cle` | Modifier un réglage | Permission : « Régler l’authentification et la connexion unique » ou « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ». |
 
 ## Journaux
 
@@ -578,10 +601,3 @@
 | GET | `/admin/journal` | Consulter le journal | Permission : « Consulter les journaux ». |
 | GET | `/admin/journal/integrite` | Vérifier la chaîne du journal | Permission : « Consulter les journaux ». |
 | GET | `/admin/journal/export` | Exporter le journal (CSV) | Permission : « Consulter les journaux ». |
-
-## Données
-
-| Méthode | Chemin | Rôle | Accès |
-|---|---|---|---|
-| GET | `/admin/sauvegarde` | Télécharger toutes les données de l’entreprise | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |
-| POST | `/admin/restauration` | Remplacer les données de l’entreprise par une sauvegarde | Permission : « Sauvegarder, restaurer et réinitialiser les données ». |

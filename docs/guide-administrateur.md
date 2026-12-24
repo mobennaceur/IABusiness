@@ -58,10 +58,10 @@ Un compte peut s'ouvrir à la première connexion, avec un rôle par défaut. Ce
 |---|---|
 | Conditions de sortie | Trente contrôles tirés des données de l'affaire, avec seuil pour certains, et des points à cocher rédigés par vous. Une condition *exigée* n'admet pas de dérogation |
 | Responsable | Une fonction, un rôle ou une personne |
-| Validations | Une ou plusieurs personnes dont l'accord ouvre la suite |
+| Validations | Une ou plusieurs personnes dont l'accord ouvre la suite. La demande part d'elle-même dès que les autres conditions sont remplies, une seule fois, au nom de la personne qui porte l'affaire. Après un retrait ou un refus, c'est à elle de la renvoyer |
 | Délai | Jours ouvrés depuis l'entrée, ou à rebours de la date de remise |
 | Passage automatique | L'étape se franchit seule quand tout est rempli |
-| Actions | À l'entrée, à la sortie ou en cas de retard : créer une tâche, faire intervenir un agent, prévenir, appeler un système externe |
+| Actions | À l'entrée, à la sortie ou en cas de retard : créer une tâche, faire intervenir un agent, prévenir, appeler un système externe. L'appel vise une connexion choisie, webhook signé, Teams ou Slack, ou tous les webhooks sortants. Les tâches créées sont inscrites au journal |
 
 Un **passage** relie deux étapes. Sa condition porte sur le type d'offre, la consultation, le montant, le risque, la couverture, les chances de succès, la division ou l'activité. Chaque étape garde un passage par défaut.
 
@@ -92,7 +92,7 @@ Les étapes désignent une fonction. Seule une personne active qui a le droit d'
 
 *Administration > Intelligence artificielle* : ajouter un fournisseur, l'*essayer* par un appel réel, attribuer un modèle à chaque usage, fixer un budget mensuel. Sans modèle, le moteur de règles assure la plupart des fonctions ; [ia.md](ia.md) dit lesquelles et quelles données partent.
 
-Les agents se désactivent un par un et reçoivent une consigne propre à l'entreprise, par exemple un vocabulaire à employer. La carte *Recherche par le sens* choisit le modèle de vecteurs et reconstruit l'index.
+Les agents se désactivent un par un et reçoivent une consigne propre à l'entreprise, par exemple un vocabulaire à employer. La carte *Recherche par le sens* choisit le modèle de vecteurs et reconstruit l'index. Couper l'IA ou atteindre le budget arrête aussi un modèle de vecteurs externe : aucun texte ne part plus, et l'indexation reprend quand les appels sont de nouveau permis.
 
 ## Connecteurs et clés d'API
 
@@ -100,9 +100,10 @@ Les agents se désactivent un par un et reçoivent une consigne propre à l'entr
 
 ## Données et RGPD
 
-- **Sauvegarde** : un fichier complet de votre espace, sans aucun secret. La restauration remplace tout et demande de recopier le nom de l'entreprise.
+- **Sauvegarde** : une archive ZIP de votre espace, une table par fichier et les pièces telles quelles, sans aucun secret. Elle se prépare en tâche de fond et reste téléchargeable 24 heures.
+- **Restauration** : l'archive s'envoie par morceaux et reprend après une coupure. L'écran montre ce qu'elle contient avant tout remplacement, puis demande de recopier le nom de l'entreprise. Dans la même entreprise, les accès, les secrets et le journal en vigueur restent ; venue d'une autre installation, elle liste ce qu'il faut reconfigurer. Une archive qui dépasse votre plafond de licences est refusée et rien ne change.
 - **Durées de conservation**, et liste de ce qui les dépasse : une personne décide de chaque suppression d'affaire ou de profil.
-- **Demande d'une personne** : export de ses données, anonymisation d'un ancien compte, effacement d'un profil du vivier.
+- **Demande d'une personne** : export de ses données, anonymisation d'un ancien compte, effacement d'un profil du vivier. L'anonymisation retire le nom partout, relevé des licences et photos compris.
 - **Destinataires** : services auxquels des données partent réellement aujourd'hui.
 - **Registre des traitements**, à compléter et à faire valider par votre délégué à la protection des données.
 

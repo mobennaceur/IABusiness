@@ -41,6 +41,7 @@ erDiagram
 
 - `seat_events` naît d'un déclencheur : tout changement qui ouvre ou libère une licence laisse une ligne, dans la même transaction, quel que soit le chemin d'écriture. Le prorata en découle.
 - Une facture émise est figée par la base, vendeur et acheteur compris. Un avoir est une facture d'un autre genre qui désigne celle qu'il corrige.
+- `invoice_files` garde le PDF émis avec son empreinte ; `provider_events` retient les annonces de Stripe déjà traitées ; `signups` porte les demandes d'essai en attente de confirmation.
 - `platform_users`, `platform_sessions`, `platform_settings`, `platform_log` et `error_events` appartiennent à l'exploitation. Le rôle SQL des entreprises n'y a pas accès.
 
 ## Organisation et droits
@@ -219,6 +220,11 @@ Chaque diapositive garde ses douze derniers états dans `history`. Ses `sources`
 | `settings` | Réglages d'une entreprise : seuils, facteurs, IA, agents, prévision, conservation, accès, identité |
 | `account_tokens` | Empreintes des liens d'invitation et de réinitialisation |
 | `error_events` | Erreurs relevées, une ligne par défaut distinct |
+| `transfers` | Sauvegardes et restaurations d'une entreprise, avec leur avancement et leur échéance |
+| `ai_providers` | Fournisseurs de modèles d'une entreprise ; la clé est au coffre |
+| `sso_attempts` | Connexions uniques en cours, effacées une fois abouties |
+| `blobs` | Fichiers, quand aucun dossier `ADJUGO_FILES` n'est donné |
+| `comments` | Commentaires sur une tâche, un livrable ou un chiffrage |
 
 ## Conservation et suppression
 

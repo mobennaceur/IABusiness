@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { AiGateway } from '../../src/api/modules/ai/gateway.ts';
 import type { Client } from '../../src/api/client.ts';
 import { readWorkbook, writeWorkbook, type SheetData } from '../../src/engine/xlsx.ts';
+import { lineAmount } from '../../src/shared/format.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 import { fakeClaude } from '../faux-claude.ts';
 import { analyse, approve, biz, form, openText, price, RULES, textFile, to } from '../parcours.ts';
@@ -20,6 +21,14 @@ on('lit une durée de contrat écrite en années, et refuse de soumettre un serv
   const mute = await openText(b, 'Ferrand', { name: 'Infogérance sans durée', client: 'Coopérative du Val', service: 'mco', division: 'INF', text: RUN({ duration: 'Les offres sont à remettre sur la plateforme.' }) }); await analyse(b, mute.c, mute.id);
   const w = await price(b, mute.c, mute.id); await b.db.update('affairs', mute.id, { stage: 'chiffrage' });
   expect((await refusal(mute.c.post(`/affaires/${mute.id}/chiffrages/${w.id}/soumission`, {}))).message).toMatch(/durée du contrat/i);
+});
+on('affiche des lignes dont la somme fait le total, au mois comme sur la durée', async (b) => {
+  const c = await b.as('Vasseur'), versions = await b.db.q<any>(`select v.id, v.affair_id from estimate_versions v where exists (select 1 from estimate_lines l where l.version_id = v.id)`), add = (l: any[], f: (x: any) => number) => l.reduce((n, x) => n + f(x), 0); let monthly = 0; expect(versions.length).toBeGreaterThanOrEqual(2);
+  for (const { id, affairId } of versions) {
+    const v = await c.get<any>(`/affaires/${affairId}/chiffrages/${id}`), amount = (l: any) => lineAmount(l, v.horizonMonths), runs = v.lines.filter((l: any) => l.nature === 'recurrent');
+    expect(add(v.lines, amount) + v.totals.adjustment, id).toBe(v.totals.sell); expect(add(v.totals.byLot, (x) => x.sell) + v.totals.adjustment, id).toBe(v.totals.sell); expect(v.totals.monthly, id).toBe(add(runs, (l) => lineAmount(l, 1))); expect(v.totals.recurring, id).toBe(v.totals.monthly * v.horizonMonths); monthly += v.totals.monthly;
+  }
+  expect(monthly, 'une redevance au moins').toBeGreaterThan(0);
 });
 on('ne chiffre ni ne planifie ce que le client exclut', async (b) => {
   const T = (more: string) => `# Portail des usagers\n\n## 1. Exigences fonctionnelles\nLe portail doit permettre à l'usager de consulter ses demandes.\nLa solution comprend 3 environnements : recette, préproduction et production.\n${more}\n\n## 2. Modalités\nLes offres sont à remettre au plus tard le ${'vendredi 12 mars 2027'} à 12h00.\n`;

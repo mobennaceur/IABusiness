@@ -134,6 +134,9 @@
    "name": "Données personnelles"
   },
   {
+   "name": "Données"
+  },
+  {
    "name": "Administration"
   },
   {
@@ -147,9 +150,6 @@
   },
   {
    "name": "Journaux"
-  },
-  {
-   "name": "Données"
   }
  ],
  "paths": {
@@ -443,6 +443,11 @@
          "password": {
           "type": "string",
           "maxLength": 400
+         },
+         "code": {
+          "description": "Code de vérification, si le compte a un second facteur",
+          "type": "string",
+          "maxLength": 40
          }
         },
         "required": [
@@ -3488,7 +3493,7 @@
            "type": "string",
            "contentEncoding": "binary"
           },
-          "description": "Un ou plusieurs documents de consultation."
+          "description": "Un ou plusieurs documents de consultation, ou une archive ZIP."
          }
         }
        }
@@ -3676,7 +3681,7 @@
            "type": "string",
            "contentEncoding": "binary"
           },
-          "description": "Un ou plusieurs documents, 40 Mo au plus chacun."
+          "description": "Un ou plusieurs documents, 40 Mo au plus chacun. Une archive ZIP est versée pièce par pièce."
          },
          "nature": {
           "type": "string",
@@ -4267,6 +4272,19 @@
             "type": "null"
            }
           ]
+         },
+         "excerpt": {
+          "description": "Phrase du dossier, recopiée : elle est recherchée dans les pièces lues",
+          "anyOf": [
+           {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 1500
+           },
+           {
+            "type": "null"
+           }
+          ]
          }
         },
         "required": [
@@ -4419,6 +4437,19 @@
            {
             "type": "string",
             "maxLength": 1000
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "excerpt": {
+          "description": "Phrase du dossier, recopiée : elle est recherchée dans les pièces lues",
+          "anyOf": [
+           {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 1500
            },
            {
             "type": "null"
@@ -5982,6 +6013,24 @@
            "claude",
            "regles"
           ]
+         },
+         "base": {
+          "description": "Version que le texte reprend : l’envoi est refusé si une autre personne en a enregistré une plus récente",
+          "anyOf": [
+           {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "auto": {
+          "default": false,
+          "description": "Enregistrement au fil de la saisie",
+          "type": "boolean"
          }
         },
         "required": [
@@ -5991,6 +6040,56 @@
       }
      }
     },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/affaires/{affairId}/livrables/{deliverableId}/appuis": {
+   "get": {
+    "tags": [
+     "Livrables"
+    ],
+    "summary": "Extraits du dossier et passages déjà écrits, pour rédiger",
+    "description": "Permission dans l’affaire : « Produire sur les tâches qui lui sont confiées » ou « Affecter des tâches » ou « Répartir les tâches de son activité » ou « Valider les contributions ». Réponse 404 si l’affaire n’est pas visible.",
+    "parameters": [
+     {
+      "name": "affairId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "deliverableId",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Succès"
@@ -14547,6 +14646,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -14685,6 +14796,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -14823,6 +14946,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -14983,6 +15118,39 @@
       }
      }
     },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/workflows/cibles": {
+   "get": {
+    "tags": [
+     "Workflows"
+    ],
+    "summary": "Connexions qu’une étape peut appeler",
+    "description": "Permission : « Configurer les workflows et les circuits de validation ».",
+    "parameters": [],
     "responses": {
      "200": {
       "description": "Succès"
@@ -15476,6 +15644,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -15614,6 +15794,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -15752,6 +15944,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -16353,6 +16557,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -16491,6 +16707,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -16629,6 +16857,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -17264,6 +17504,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -17402,6 +17654,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -17540,6 +17804,18 @@
                    "event": {
                     "type": "string",
                     "pattern": "^[a-z0-9_.]{3,60}$"
+                   },
+                   "connectionId": {
+                    "description": "Connexion visée ; absente : tous les webhooks sortants",
+                    "anyOf": [
+                     {
+                      "type": "string",
+                      "maxLength": 60
+                     },
+                     {
+                      "type": "null"
+                     }
+                    ]
                    }
                   },
                   "required": [
@@ -23492,7 +23768,7 @@
     "tags": [
      "Session"
     ],
-    "summary": "Ouvrir un essai en ligne",
+    "summary": "Demander un essai en ligne",
     "description": "Accès libre.",
     "security": [],
     "parameters": [],
@@ -23556,6 +23832,103 @@
          "lastName",
          "email",
          "accept"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/inscription/{jeton}": {
+   "get": {
+    "tags": [
+     "Session"
+    ],
+    "summary": "Lire une demande d’essai confirmée",
+    "description": "Accès libre.",
+    "security": [],
+    "parameters": [
+     {
+      "name": "jeton",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Session"
+    ],
+    "summary": "Choisir son mot de passe et ouvrir son espace",
+    "description": "Accès libre.",
+    "security": [],
+    "parameters": [
+     {
+      "name": "jeton",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "password": {
+          "type": "string",
+          "maxLength": 400
+         }
+        },
+        "required": [
+         "password"
         ]
        }
       }
@@ -23800,6 +24173,80 @@
     "summary": "Préparer la double authentification",
     "description": "Exploitation de la plateforme : tout compte connecté.",
     "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "password": {
+          "type": "string",
+          "maxLength": 200
+         }
+        },
+        "required": [
+         "password"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Exploitation"
+    ],
+    "summary": "Retirer la double authentification",
+    "description": "Exploitation de la plateforme : tout compte connecté.",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "password": {
+          "type": "string",
+          "maxLength": 200
+         },
+         "code": {
+          "type": "string",
+          "maxLength": 40
+         }
+        },
+        "required": [
+         "password",
+         "code"
+        ]
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Succès"
@@ -23994,7 +24441,7 @@
           "maxLength": 2
          },
          "trialDays": {
-          "default": 30,
+          "description": "Durée réglée pour la plateforme si elle est absente ; zéro ouvre l’abonnement aussitôt",
           "type": "integer",
           "minimum": 0,
           "maximum": 180
@@ -24315,7 +24762,8 @@
            "active",
            "suspendue",
            "resiliee"
-          ]
+          ],
+          "description": "« active » enregistre la commande d’une entreprise en essai, ou rouvre un accès fermé"
          },
          "reason": {
           "type": "string",
@@ -24541,7 +24989,9 @@
         "emise",
         "payee",
         "annulee",
-        "retard"
+        "retard",
+        "trop_percu",
+        "refus"
        ]
       }
      },
@@ -24586,6 +25036,142 @@
     ],
     "summary": "Détail d’une facture",
     "description": "Exploitation de la plateforme : « Consulter abonnements et factures ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Facturation"
+    ],
+    "summary": "Modifier une facture libre avant son émission",
+    "description": "Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "lines": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+           "type": "object",
+           "properties": {
+            "label": {
+             "type": "string",
+             "minLength": 3,
+             "maxLength": 160
+            },
+            "detail": {
+             "anyOf": [
+              {
+               "type": "string",
+               "maxLength": 300
+              },
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "quantity": {
+             "type": "number",
+             "exclusiveMinimum": 0,
+             "maximum": 1000000
+            },
+            "unitCents": {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            }
+           },
+           "required": [
+            "label",
+            "quantity",
+            "unitCents"
+           ]
+          }
+         }
+        },
+        "required": [
+         "lines"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Facturation"
+    ],
+    "summary": "Supprimer une facture libre avant son émission",
+    "description": "Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ».",
     "parameters": [
      {
       "name": "id",
@@ -24668,7 +25254,7 @@
     "tags": [
      "Facturation"
     ],
-    "summary": "Émettre une facture en attente",
+    "summary": "Émettre une facture en attente et l’envoyer au client",
     "description": "Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ».",
     "parameters": [
      {
@@ -24876,7 +25462,7 @@
     "tags": [
      "Facturation"
     ],
-    "summary": "Rembourser un règlement encaissé en ligne",
+    "summary": "Rembourser, en tout ou partie, un règlement encaissé en ligne",
     "description": "Exploitation de la plateforme : « Émettre factures et avoirs, enregistrer des règlements ».",
     "parameters": [
      {
@@ -24897,6 +25483,11 @@
         "properties": {
          "paymentId": {
           "type": "string"
+         },
+         "amountCents": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
          }
         },
         "required": [
@@ -24980,7 +25571,8 @@
             },
             "quantity": {
              "type": "number",
-             "exclusiveMinimum": 0
+             "exclusiveMinimum": 0,
+             "maximum": 1000000
             },
             "unitCents": {
              "type": "integer",
@@ -25089,6 +25681,39 @@
       }
      }
     ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/plateforme/integrations": {
+   "get": {
+    "tags": [
+     "Supervision"
+    ],
+    "summary": "État des connecteurs de chaque entreprise, sans leur contenu",
+    "description": "Exploitation de la plateforme : « Suivre l’usage, les intégrations, les travaux et les erreurs ».",
+    "parameters": [],
     "responses": {
      "200": {
       "description": "Succès"
@@ -25458,7 +26083,7 @@
         "properties": {
          "unitAmountCents": {
           "type": "integer",
-          "minimum": 0,
+          "minimum": 1,
           "maximum": 1000000
          },
          "apply": {
@@ -25666,6 +26291,48 @@
       }
      }
     },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/plateforme/equipe/{id}/mot-de-passe": {
+   "post": {
+    "tags": [
+     "Équipe d’exploitation"
+    ],
+    "summary": "Rendre l’accès à un administrateur : mot de passe provisoire, second facteur retiré",
+    "description": "Exploitation de la plateforme : « Gérer les administrateurs de la plateforme ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Succès"
@@ -26147,6 +26814,424 @@
     }
    }
   },
+  "/admin/sauvegardes": {
+   "get": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Sauvegardes et restaurations récentes",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Préparer une sauvegarde complète de l’entreprise",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/sauvegardes/{id}": {
+   "get": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Avancement d’une sauvegarde ou d’une restauration",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Effacer une sauvegarde ou un envoi",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/sauvegardes/{id}/fichier": {
+   "get": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Télécharger une sauvegarde prête",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/restaurations": {
+   "post": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Annoncer l’envoi d’une sauvegarde à restaurer",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+         },
+         "size": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 9007199254740991
+         }
+        },
+        "required": [
+         "name",
+         "size"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/restaurations/{id}/morceaux/{rang}": {
+   "put": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Envoyer un morceau de l’archive, dans l’ordre",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "rang",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "morceau"
+        ],
+        "properties": {
+         "morceau": {
+          "type": "string",
+          "description": "Octets du morceau : 4 Mo, moins pour le dernier."
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/restaurations/{id}/controle": {
+   "get": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Lire ce que contient l’archive reçue, avant de remplacer quoi que ce soit",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
+  "/admin/restaurations/{id}/lancement": {
+   "post": {
+    "tags": [
+     "Données"
+    ],
+    "summary": "Remplacer les données de l’entreprise par celles de l’archive",
+    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "confirmation": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "confirmation"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
   "/admin/utilisateurs": {
    "get": {
     "tags": [
@@ -26439,7 +27524,7 @@
     "tags": [
      "Administration"
     ],
-    "summary": "Attribuer un mot de passe provisoire",
+    "summary": "Attribuer un mot de passe provisoire et retirer le second facteur",
     "description": "Permission : « Gérer les utilisateurs ».",
     "parameters": [
      {
@@ -27840,7 +28925,7 @@
      "Réglages"
     ],
     "summary": "Lire les réglages",
-    "description": "Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ».",
+    "description": "Permission : « Régler l’authentification et la connexion unique » ou « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ».",
     "parameters": [],
     "responses": {
      "200": {
@@ -27873,7 +28958,7 @@
      "Réglages"
     ],
     "summary": "Modifier un réglage",
-    "description": "Permission : « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ».",
+    "description": "Permission : « Régler l’authentification et la connexion unique » ou « Configurer divisions et activités » ou « Configurer les workflows et les circuits de validation » ou « Gérer les référentiels de chiffrage et de service » ou « Administrer les modèles et les agents d’IA » ou « Sauvegarder, restaurer et réinitialiser les données ».",
     "parameters": [
      {
       "name": "cle",
@@ -28184,96 +29269,6 @@
       }
      }
     ],
-    "responses": {
-     "200": {
-      "description": "Succès"
-     },
-     "204": {
-      "description": "Succès, sans contenu"
-     },
-     "400": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "401": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "403": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "404": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "409": {
-      "$ref": "#/components/responses/Erreur"
-     }
-    }
-   }
-  },
-  "/admin/sauvegarde": {
-   "get": {
-    "tags": [
-     "Données"
-    ],
-    "summary": "Télécharger toutes les données de l’entreprise",
-    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
-    "parameters": [],
-    "responses": {
-     "200": {
-      "description": "Succès"
-     },
-     "204": {
-      "description": "Succès, sans contenu"
-     },
-     "400": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "401": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "403": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "404": {
-      "$ref": "#/components/responses/Erreur"
-     },
-     "409": {
-      "$ref": "#/components/responses/Erreur"
-     }
-    }
-   }
-  },
-  "/admin/restauration": {
-   "post": {
-    "tags": [
-     "Données"
-    ],
-    "summary": "Remplacer les données de l’entreprise par une sauvegarde",
-    "description": "Permission : « Sauvegarder, restaurer et réinitialiser les données ».",
-    "parameters": [],
-    "requestBody": {
-     "required": true,
-     "content": {
-      "multipart/form-data": {
-       "schema": {
-        "type": "object",
-        "required": [
-         "fichier"
-        ],
-        "properties": {
-         "fichier": {
-          "type": "string",
-          "contentEncoding": "binary",
-          "description": "Sauvegarde .json produite par Adjugo."
-         },
-         "confirmation": {
-          "type": "string",
-          "description": "Nom de l’entreprise, recopié pour confirmer."
-         }
-        }
-       }
-      }
-     }
-    },
     "responses": {
      "200": {
       "description": "Succès"

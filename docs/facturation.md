@@ -32,7 +32,10 @@ La période est mensuelle et part du premier jour payé : un abonnement ouvert l
 | Licence retirée en cours de période | Rien à rembourser : la place reste disponible jusqu'à l'échéance, puis disparaît de la facture |
 | Personne remplacée le même mois | La place payée sert au remplaçant, sans supplément |
 | Suspension | Aucune période n'est facturée pendant l'interruption ; une nouvelle commence à la réouverture |
-| Fin d'abonnement | Une dernière facture ne reprend que les proratas en attente |
+| Fin d'abonnement | Une dernière facture ne reprend que les proratas en attente. Elle est relancée comme les autres |
+| Commande annulée avant la fin de l'essai | Aucune facture |
+| Entreprise ouverte sans essai | Première facture dès le lendemain, pour les licences du premier jour |
+| Changement de tarif | La période en cours garde son prix, proratas compris |
 
 **Exemple.** Vingt licences du 1er au 31 mars, deux ajoutées le 17 mars. La facture d'avril porte 22 × 15,00 € = 330,00 €, plus 2 × 7,26 € de prorata (15 jours sur 31), soit 344,52 € HT et 413,42 € TTC.
 
@@ -42,7 +45,10 @@ Les montants sont tenus en centimes entiers. La TVA se calcule sur le total hors
 
 - Le numéro n'est attribué qu'à l'émission, dans une suite continue par année (`F2026-00001`). Les avoirs ont la leur (`A2026-00001`).
 - Une facture émise ne se modifie plus. La seule correction possible est un avoir, total ou partiel.
-- Une facture dont une mention obligatoire manque, côté émetteur ou côté client, reste en attente. La console dit ce qu'il faut compléter.
+- Une facture dont une mention obligatoire manque, côté émetteur ou côté client, reste en attente. La console dit ce qu'il faut compléter. Si c'est au client de le faire, il est averti, puis les délais habituels de suspension s'appliquent.
+- La TVA, l'identité du client et les mentions sont relevées au jour de l'émission. Le PDF émis est conservé avec son empreinte : une nouvelle demande rend le même fichier.
+- Plusieurs avoirs partiels soldent une facture au centime près.
+- Une facture libre, préparée par l'exploitant, n'est émise que par lui. Le client en est prévenu par courriel.
 - Trois relances partent par courriel, à 3, 10 et 20 jours de retard.
 
 Le PDF est au format **Factur-X, profil EN 16931** : il porte en pièce jointe les mêmes données au format XML. Les 32 factures de la démonstration et sept cas types (facture simple, prorata, remise, avoir total, avoir partiel, client de l'Union, client hors Union) sont conformes au schéma, aux règles européennes et aux règles françaises de la facturation électronique. La conformité PDF/A-3 n'a pas été certifiée par un outil tiers.
@@ -61,6 +67,15 @@ Le PDF est au format **Factur-X, profil EN 16931** : il porte en pièce jointe l
 
 Le client paie sur la page hébergée par Stripe : aucune carte ne traverse l'application. Le moyen enregistré sert ensuite aux échéances suivantes. Chaque appel de Stripe est vérifié par sa signature et reconnu s'il arrive deux fois.
 
+| Situation | Ce que fait l'application |
+|---|---|
+| Annonce tardive, « en cours » ou « refusé », après un règlement reçu | Le règlement reste acquis |
+| Remboursement partiel | Seul le montant remboursé est retiré |
+| Page de paiement ouverte deux fois | La même page est rouverte |
+| Montant reçu supérieur au dû | Le trop-perçu est signalé et reporté sur la facture suivante |
+| Prélèvement refusé | Nouvel essai à dates fixes, le client prévenu à chaque fois |
+| Prélèvement resté sans réponse | Rejoué avec la même clé : Stripe ne prélève qu'une fois |
+
 L'intégration a été testée sur un double du protocole de Stripe. **Aucun compte Stripe réel n'a été utilisé** : jouer un paiement complet en mode test avant l'ouverture du service.
 
 Un autre prestataire se branche en implémentant l'interface `PaymentProvider` de `src/api/modules/platform/payments.ts`.
@@ -73,7 +88,7 @@ Un autre prestataire se branche en implémentant l'interface `PaymentProvider` d
 | Exploitant | Console, *Entreprises clientes*, *Factures*, *Réglages* | Ouverture, suspension, facture libre, avoir, règlement, relances |
 | Serveur | Toutes les trente minutes, une fois par jour et par entreprise | Renouvellements, émissions, relances, suspensions, suppressions |
 
-Le cycle rattrape seul un arrêt prolongé : les échéances passées sont rejouées une par une, à leur date. Relancé le même jour, il ne facture rien de plus.
+Le cycle rattrape seul un arrêt prolongé : les échéances passées sont rejouées une par une, à leur date. Relancé le même jour, il ne facture rien de plus. Une suppression qui échoue n'empêche pas les suivantes.
 
 ## Vérification
 

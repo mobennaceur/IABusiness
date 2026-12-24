@@ -53,7 +53,11 @@ Chaque passage laisse un compte rendu : lus, créés, mis à jour, écartés, en
 | Planner | `Tasks.ReadWrite.All` et `User.ReadBasic.All` |
 | Annuaire | `User.Read.All`, et `GroupMember.Read.All` pour se limiter à un groupe |
 
-**Ce que fait la synchronisation des dossiers.** Chaque affaire reçoit un sous-dossier. Une pièce déposée dans SharePoint devient un document de l'affaire, versionné et prêt pour l'analyse. L'application y dépose les fichiers qu'une personne choisit. Elle ne supprime jamais un fichier de votre côté.
+**Ce que fait la synchronisation des dossiers.** Chaque affaire reçoit un sous-dossier. Une pièce déposée dans SharePoint devient un document de l'affaire, versionné et prêt pour l'analyse. L'application y dépose les fichiers qu'une personne choisit. Elle ne supprime jamais un fichier de votre côté. Une affaire à diffusion restreinte n'est ni créée ni complétée chez Microsoft.
+
+**Dossier des nouvelles consultations.** Le réglage du même nom désigne un dossier surveillé. Chaque sous-dossier, ou chaque fichier posé seul, devient une consultation reçue. Elle est relue à chaque passage tant qu'une personne ne l'a pas triée : une pièce ajoutée le lendemain la rejoint. Choisir un dossier distinct de celui des affaires, l'application refuse le même.
+
+**Dans l'application**, l'écran *Documents* d'une affaire donne le lien du dossier partagé et permet d'y déposer des pièces choisies. Une tâche suivie dans Planner ou Jira porte le lien vers sa fiche.
 
 ### Microsoft Teams
 
@@ -148,6 +152,8 @@ L'API complète est décrite dans [api/routes.md](api/routes.md) et en [OpenAPI 
 - Les secrets sont chiffrés en AES-256-GCM. La clé vient de l'environnement du serveur et ne se trouve pas dans la base.
 - Le serveur refuse d'appeler une adresse privée, de boucle locale ou de métadonnées d'hébergeur. Le contrôle porte sur l'adresse réellement atteinte, redirections comprises. `ADJUGO_HOTES_INTERNES` ouvre des hôtes précis.
 - Une redirection n'est suivie que pour un téléchargement : ailleurs, elle emporterait un jeton.
+- Une réponse de plus de 100 Mo est coupée, une synchronisation s'arrête au bout de quinze minutes, et une liste qui tourne en boucle est interrompue.
+- L'exploitant voit l'état de chaque connexion dans *Supervision > Intégrations*, sans les réglages ni les données.
 
 ## Ajouter un connecteur
 

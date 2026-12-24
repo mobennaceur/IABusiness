@@ -8,6 +8,7 @@ Ce guide suit une affaire de bout en bout, rôle par rôle. Pour s'exercer sans 
 - [Responsable d'activité](#responsable-dactivité)
 - [Valider](#valider-un-prix-une-shortlist-ou-une-proposition)
 - [Direction](#direction)
+- [Vos données](#vos-données)
 - [Questions fréquentes](#questions-fréquentes)
 
 ## Repères communs
@@ -21,7 +22,11 @@ Ce guide suit une affaire de bout en bout, rôle par rôle. Pour s'exercer sans 
 | Remise menacée | Une tâche en retard ou bloquée retient les suivantes, la fin prévue dépasse la date limite, ou celle-ci est passée sans dépôt enregistré |
 | Remise effectuée | Le dépôt chez le client est enregistré |
 
-**Origine d'un contenu.** Une étiquette indique qui l'a produit : *Règles*, le nom du modèle d'IA, *Saisi*, *Importé*, *REX*. Un contenu produit par une machine est à relire.
+**Montant en jeu.** La même règle partout : le prix de l'affaire si elle est chiffrée, sinon le budget annoncé par le client. Une affaire sans l'un ni l'autre compte dans les nombres et reste hors des sommes.
+
+**Origine d'un contenu.** Une étiquette signale ce qu'a produit un modèle d'IA, un agent, un import ou un retour d'expérience. Un contenu calculé par le moteur de règles porte l'étiquette *Règles* dans sa fiche de détail. Un contenu produit par une machine est à relire.
+
+**Filtrer.** Le bouton *Filtrer* réunit les filtres d'une liste. Chaque filtre posé s'affiche à côté et se retire d'un clic. En haut d'une affaire, le lien de retour ramène à la liste d'où l'on vient, filtres compris.
 
 **Avancer d'une étape.** En haut à droite de l'affaire, un bouton nomme l'étape suivante. Tant qu'une condition manque, il en donne le nombre. L'ouvrir montre la liste, avec un lien vers l'écran où agir.
 
@@ -58,25 +63,35 @@ Puis *Synthèse > Prendre la décision*. Une décision défavorable garde la tra
 *Analyse > Analyser le dossier*. Les constats se classent en cadre du dossier, exigences, forme de la réponse et points de vigilance.
 
 - Ouvrir un constat affiche l'extrait. *Lire dans le document* le montre à sa page.
+- Les catégories se replient. L'en-tête dit si les constats sont obligatoires ; une étiquette ne signale que les exceptions : souhaité, hypothèse, à confirmer, poids d'un critère.
 - *Retenir*, *Corriger* ou *Écarter*. *Retenir les faits vérifiés* traite d'un coup ceux dont l'extrait a été retrouvé.
 - Les conditions éliminatoires restent en dehors de ce raccourci : aucune dérogation n'est possible sur ce point.
 - Une ambiguïté se transforme en question avec *Interroger le client*. *Questions au client* s'exporte vers Word.
+- Les lignes de tableau dont l'analyse n'a rien tiré sont listées sous les constats, avec leur page. Les parcourir avant de clore la relecture.
 
 **Le client envoie un dossier rectifié.** Déposer la nouvelle archive dans *Documents* : les pièces identiques sont reconnues, une pièce modifiée devient une nouvelle version. Relancer l'analyse. Un constat dont la valeur a changé repasse à revoir, avec l'ancienne lecture à côté.
+
+**Partager le dossier.** Si votre entreprise a relié SharePoint ou OneDrive, *Documents* ouvre le dossier de l'affaire et y dépose les fichiers que vous choisissez. Une pièce ajoutée dans ce dossier par un collègue arrive dans les documents de l'affaire. Une affaire à diffusion restreinte n'est jamais partagée ainsi.
 
 ### 4. Confier un travail aux agents
 
 *Agents > Lancer les agents*, tous ensemble ou un seul, avec une consigne si besoin. Chaque mission montre ce que l'agent a lu, les outils employés et sa conclusion. Ses propositions attendent dans *À décider* : accepter, modifier ou refuser, une à une ou par lot. Rien ne s'applique sans vous, et l'accord agit avec vos droits.
 
+Quand un modèle de langage rédige un avis, il s'affiche à part, avec son nom. Les chiffres et les dates que ses lectures ne confirment pas sont listés dessous.
+
 ### 5. Établir et suivre le plan de travail
 
-*Tâches > Générer le plan de travail*. Chaque tâche cite les exigences qu'elle traite et arrive **à relire** : responsable proposé, échéance, compétences, dépendances, livrables. Accepter, modifier, supprimer, compléter. Une seconde génération ne touche pas aux tâches acceptées.
+*Tâches > Générer le plan de travail*. Chaque tâche cite les exigences qu'elle traite et arrive **à relire** : responsable proposé, échéance, compétences, dépendances, livrables. Accepter, modifier, supprimer, compléter, ou *Tout garder*. Une seconde génération ne touche pas aux tâches acceptées.
+
+Tant qu'une tâche générée n'est pas relue, son responsable supposé n'est pas prévenu, l'affaire ne lui est pas ouverte et rien ne part vers l'outil de projet. Une exigence apparue après la validation d'une tâche donne lieu à une tâche de complément : une réponse validée ne change pas de périmètre en silence.
 
 *Workflow* présente l'enchaînement et le chemin critique. *Calendrier* réunit la frise, les alertes et le planning. Le menu *Plan* recale les tâches restantes sur la date de remise.
 
 ### 6. Mobiliser une offre
 
 *Offres* classe les offres publiées selon les exigences qu'elles couvrent. Une preuve s'ouvre à la page du PDF qui répond. Ce que l'offre ne couvre pas est listé aussi. *Retenir* prévient son responsable et ouvre l'offre aux agents pour la rédaction.
+
+Un engagement chiffré se juge sur le chiffre : une offre qui promet un rétablissement en 4 heures ne couvre pas une demande à 2 heures, et l'écran le dit. Une certification, une technologie ou une durée de garantie nommée par le client doit figurer dans l'offre. Quand un responsable publie une offre pendant votre réponse, elle est comparée aussitôt aux affaires en cours et vous êtes prévenu si elle change la couverture.
 
 ### 7. Staffing, pour une régie
 
@@ -157,9 +172,13 @@ Vous ne verrez jamais votre propre demande dans vos décisions à prendre.
 
 ## Direction
 
-Le tableau de bord donne l'activité du portefeuille, les statuts, le taux de réussite, les montants, les prévisions, les affaires critiques et les prochaines remises. *Statistiques* compare sur la durée : délais, charge prévue et passée, motifs de résultat, fiabilité de la prévision. Période, division, activité, commercial, client et type d'offre se combinent. L'export PDF, PowerPoint, Word ou Excel reprend la vue filtrée.
+Le tableau de bord répond à six questions : où en sont les consultations, quelle charge arrive dans les six semaines, qu'est-ce qui se remet bientôt, qu'a-t-on remis, gagné et perdu depuis le début de la période, combien est en jeu, et comment évolue le nombre de réponses en cours. *Statistiques* compare sur la durée, avec la période précédente quand elle a des données : réussite par type d'offre, commercial, division, client ou activité, délais, charge prévue et passée, motifs de résultat, fiabilité de la prévision. Période, division, activité, commercial, client et type d'offre se combinent. L'export PDF, PowerPoint, Word ou Excel reprend la vue filtrée.
 
 Une étape se franchit malgré une condition non remplie par dérogation : ouvrir les conditions de l'étape, cocher ce qui est accepté et motiver. La dérogation est inscrite au journal avec votre nom.
+
+## Vos données
+
+*Mon profil > Télécharger mes données* remet un fichier de tout ce que l'application garde sur vous. Ce droit ne demande aucune permission. Les autres exports sont réservés aux profils qui portent le droit d'exporter ; seule la liste de vos propres tâches reste ouverte à tous.
 
 ## Questions fréquentes
 

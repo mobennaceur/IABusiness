@@ -41,7 +41,8 @@ Une affaire à **diffusion restreinte** disparaît pour toute personne qui n'y e
 - **Budget du client** : absent des constats et de la synthèse montrés à un contributeur.
 - **Agents et assistant** : lancer une mission, voir ses étapes et accepter une proposition demandent des permissions distinctes. L'accord exécute l'opération avec les droits de la personne qui accepte ; sans le droit d'affecter une tâche, elle ne peut pas accepter une affectation. L'assistant lit par les mêmes routes que la personne.
 - **Offres** : un responsable d'activité gère celles de son périmètre. La personne qui soumet une version ne la publie pas, sauf si l'entreprise l'a autorisé.
-- **Exports** : un export passe par les routes de lecture. Il ne contient jamais plus que l'écran.
+- **Exports** : un export passe par les routes de lecture. Il ne contient jamais plus que l'écran, et demande en plus « exporter analyses, plans et tableaux de bord ». Restent ouverts à tous la liste de ses propres tâches et le fichier de ses propres données.
+- **Étapes de workflow** : l'accord demandé à une personne lui ouvre l'objet à valider le temps de sa décision.
 
 ## Ce qu'aucun rôle ne permet
 
@@ -62,7 +63,7 @@ Ce sont deux mondes séparés : des comptes, des sessions, un journal et un rôl
 | Règle | Comptes, rôles, workflows, circuits, référentiels, connecteurs, IA, données de son entreprise | Entreprises, licences, factures, quotas, fonctions, supervision |
 | Ne peut pas | Voir une autre entreprise, modifier une facture | Lire une affaire, un document, un prix, une offre ou un journal d'entreprise |
 
-Les droits d'administration d'une entreprise se répartissent : comptes, rôles, organisation, référentiels, workflows, intégrations, IA, données, journaux et abonnement sont dix permissions différentes.
+Les droits d'administration d'une entreprise se répartissent : comptes, rôles, organisation, référentiels, workflows, intégrations, authentification, IA, données, journaux et abonnement sont onze permissions différentes.
 
 ## Pouvoir des administrateurs
 

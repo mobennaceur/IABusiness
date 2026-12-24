@@ -25,6 +25,8 @@ export const FIELDS: Record<string, string> = {
   positioning: 'positionnement', pitch: 'présentation', structure: 'contenu de l’offre', problems: 'problématiques couvertes', needs: 'besoins', method: 'méthode', services: 'prestations', expertises: 'expertises', cases: 'cas clients', result: 'résultat', year: 'année', citable: 'citation autorisée', strengths: 'points forts', sectors: 'secteurs', offerId: 'offre', incumbent: 'prestataire en place', rivals: 'concurrents', relation: 'relation avec le client', agents: 'agents', target: 'cible', changes: 'modifications', question: 'question', threadId: 'conversation', affairId: 'affaire', message: 'message', skillId: 'compétence', receptionId: 'réception',
   // Modèles d'IA et connecteurs
   apiVersion: 'version de l’API', input: 'prix en entrée', output: 'prix en sortie', embeddings: 'modèle de recherche', model: 'modèle', provider: 'fournisseur', settings: 'réglages', secrets: 'secrets', uses: 'usages', events: 'événements', every: 'rythme', people: 'personnes', documentIds: 'documents', mapping: 'correspondance des colonnes', duplicates: 'traitement des doublons',
+  // Ajouts saisis à la main, versions et sauvegardes
+  excerpt: 'extrait du dossier', base: 'version reprise', connectionId: 'connexion', size: 'taille du fichier',
   // Graphiques de présentation
   form: 'forme', labels: 'libellés', series: 'séries', values: 'valeurs', texts: 'valeurs écrites',
   // Abonnement et plateforme

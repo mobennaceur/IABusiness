@@ -1,6 +1,7 @@
 /** Scénario 9 : les indicateurs viennent des affaires réelles et s'arrêtent aux droits de chacun. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { OPEN_STAGES } from '../../src/shared/domain.ts';
+import { inPlay, sumStakes } from '../../src/shared/stake.ts';
 import { readWorkbook } from '../../src/engine/xlsx.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
@@ -20,6 +21,10 @@ it('donne à la direction les mêmes totaux que la base', async () => {
   for (const axis of ['byType', 'byConsultation', 'byDivision', 'byOwner', 'byClient']) expect([sum(d[axis], 'open'), sum(d[axis], 'won'), sum(d[axis], 'lost')], axis).toEqual([k.open, k.won, k.lost]);
   const total = (rows: any[]) => rows.reduce((n, r) => n + r.days.reduce((x: number, y: number) => x + y, 0), 0);
   expect(Math.abs(total(d.load.rows) - total(d.load.divisions)), 'même charge, par activité ou par division').toBeLessThan(1);
+});
+it('annonce le même montant en jeu au portefeuille, au tableau de bord et aux statistiques', async () => {
+  const c = await b.as('Vasseur'), rows = (await c.get<any[]>('/affaires')).filter(inPlay), s = sumStakes(rows), d = await c.get<any>('/pilotage/direction'), k = (await c.get<any>('/pilotage?vue=global')).kpis;
+  expect(s.value).toBeGreaterThan(0); expect([k.stake, k.stakeKnown]).toEqual([s.value, s.known]); expect([d.forecast.worth, d.forecast.priced]).toEqual([s.value, s.known]);
 });
 it('n’étend jamais la vue au-delà des droits', async () => {
   const c = await b.as('Roussel'), mine = await c.get<any>('/pilotage'), visible = (await c.get<any[]>('/affaires')).map((a) => a.id);

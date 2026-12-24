@@ -78,13 +78,27 @@ La troisième ligne est la limite à connaître : une question très familière 
 
 La prévision est une régression logistique bayésienne à quatorze facteurs : couverture des exigences, conditions sans preuve, résultats passés chez le client et dans le secteur, prix rapporté au budget, délai, qualité du dossier, concurrence, relation. Des ordres de grandeur métier servent de départ, puis l'historique de l'entreprise les corrige.
 
-- Chaque facteur affiche les points qu'il ajoute ou retire, et la donnée qui manque.
+- L'écran part de l'estimation sans critère marquant, puis ajoute la part de chaque facteur. Les parts s'additionnent jusqu'au résultat affiché. La donnée qui manque est nommée.
+- Un taux calculé sur une seule affaire est signalé comme tel. Un client connu compte selon la part gagnée chez lui, pas selon l'ancienneté de la relation.
 - Un intervalle à 80 % accompagne l'estimation. Avec peu d'affaires closes, il reste large.
-- La fiabilité se mesure sur les affaires closes, chacune prévue sans elle-même. Sur l'historique fictif de la démonstration, 37 affaires : 78 % de prévisions justes, erreur inférieure de 30 % à celle du taux moyen. Ce résultat ne dit rien de votre historique ; l'écran *Statistiques* donne le vôtre.
+- La fiabilité se mesure sur les affaires closes, chacune prévue sans elle-même. Sur l'historique fictif de la démonstration, 37 affaires : 78 % de prévisions justes, erreur inférieure de 31 % à celle du taux moyen. Ce résultat ne dit rien de votre historique ; l'écran *Statistiques* donne le vôtre.
+
+## Couverture des exigences
+
+Chaque exigence est comparée aux offres publiées, fiche et PDF. Trois résultats : couverte, en partie, aucune preuve.
+
+- **Un engagement chiffré se juge sur le chiffre**, ramené à la même unité. Une offre qui promet moins que la demande devient une preuve contraire, montrée avec sa page. Une valeur écrite sur une autre base de calcul reste à vérifier.
+- **Une certification doit être détenue.** Une offre qui aide à se certifier ne prouve pas que l'entreprise l'est.
+- **Une technologie nommée** par le client doit figurer dans l'offre.
+- Le besoin décrit dans une fiche n'est pas une preuve : il dit à qui l'offre s'adresse.
+- Une exigence obligatoire sans preuve compte dans les alertes et dans la prévision.
 
 ## Garanties
 
 - **Un fait se prouve.** Un extrait cité est recherché mot pour mot dans le document. S'il n'y est pas, le constat devient un point à confirmer et perd toute obligation.
+- **Un agent suit la même règle.** Une proposition qui présente comme un fait ce que le dossier ne dit pas est refusée, et ce qu'une personne accepte garde l'étiquette *Agent*.
+- **Les nombres se vérifient.** Un poids, un délai ou un volume cité dans un énoncé doit figurer dans l'extrait.
+- **Un avis se distingue d'un résultat.** Le texte libre d'un modèle s'affiche à part, sous son nom, avec la liste des chiffres et des dates que ses lectures ne confirment pas.
 - **Une hypothèse reste une hypothèse.** Seul un fait prouvé peut être « obligatoire ». Un modèle ne peut pas promouvoir une hypothèse en exigence.
 - **Aucun tarif ne vient d'un modèle.** La forme de réponse demandée n'a pas de champ de tarif. Un TJM vient d'une grille.
 - **Un document ne donne pas d'ordre.** Son texte est placé entre balises, ses balises neutralisées, et toute instruction trouvée dedans est à signaler.
@@ -102,7 +116,7 @@ Ajouter un protocole : écrire une fonction qui rend un `LlmProvider` dans `src/
 
 Chaque appel laisse une ligne : fonction, fournisseur, modèle, version des consignes, jetons, coût estimé, durée, issue. L'entreprise lit sa consommation par fonction et par modèle ; l'exploitant la voit par entreprise, sans le contenu.
 
-Un budget mensuel coupe les appels une fois atteint. Le moteur de règles prend alors le relais. L'exploitant fixe en plus un plafond par entreprise.
+Un budget mensuel coupe les appels une fois atteint, vecteurs externes compris. Le moteur de règles prend alors le relais. L'exploitant fixe en plus un plafond par entreprise : le plus bas des deux s'applique. Une dépense faite avec la clé du serveur compte au moins au prix public.
 
 ## Données transmises
 

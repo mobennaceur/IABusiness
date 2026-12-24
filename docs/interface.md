@@ -8,7 +8,8 @@ L'identité suit l'image de référence fournie avec la demande : barre latéral
 
 Trois règles tiennent l'ensemble :
 
-- **La couleur porte une information.** Le framboise reste réservé à la marque, à l'onglet actif, à une nouveauté et à l'assistant. L'action et les liens sont en indigo. Vert, orange et rouge disent un état.
+- **La couleur porte une information.** Le framboise reste réservé à la marque, à l'onglet actif, à une nouveauté, à l'assistant et aux offres remises dans les graphiques. L'action et les liens sont en indigo. Vert, orange et rouge disent un état.
+- **Une notion garde sa couleur** d'un écran à l'autre : remis en framboise, gagné en indigo, perdu en orange, charge de travail en bleu, sous contrôle en vert, en retard en rouge.
 - **Un graphique répond à une question.** Chaque chiffre s'ouvre sur ce qu'il compte. Un graphique sans décision possible n'a pas sa place.
 - **Pas d'emoji.** Une seule bibliothèque d'icônes, Lucide, au même trait partout.
 
@@ -16,9 +17,9 @@ Trois règles tiennent l'ensemble :
 
 | Zone | Contenu |
 |---|---|
-| Barre latérale | Personne connectée et sa présence, recherche, trois groupes de navigation, affaires suivies |
+| Barre latérale | Personne connectée et sa présence, recherche, trois groupes de navigation (appels d'offres, ressources, configuration), affaires suivies |
 | En-tête | Vues transverses en onglets : tableau de bord, calendrier, statistiques, équipe. Aide, notifications, menu personnel |
-| Page | Titre et une phrase, puis des cartes sur fond bleuté |
+| Page | Titre et une phrase, puis des cartes sur fond bleuté. Un lien de retour ramène à la liste d'où l'on vient |
 | Bouton rond | Assistant, disponible partout |
 
 La navigation ne montre que les entrées ouvertes à la personne. Une affaire garde le même bandeau sur tous ses onglets : client, échéance, étape, situation et parcours.
@@ -55,7 +56,8 @@ Open Sans ne sert qu'aux présentations et aux documents Word produits.
 | `Card` | Un sujet, avec titre, compteur, introduction et actions |
 | `Section` | Une partie de page sans cadre |
 | `Button` | *primaire* : une seule action par écran ; *secondaire* : actions courantes ; *discret* : action répétée ; *danger* : effet irréversible |
-| `Segmented`, `Filter`, `SearchBox` | Deux à cinq vues d'un même contenu ; filtre gardé dans l'adresse ; recherche dans une liste |
+| `Segmented`, `SearchBox` | Deux à cinq vues d'un même contenu ; recherche dans une liste |
+| `Filters` | Tous les filtres d'une liste dans un panneau, chaque filtre posé visible à côté du bouton et retiré d'un clic. L'état reste dans l'adresse |
 | `Field` | Tout champ : libellé visible, aide, erreur sous le champ |
 | `Avatar`, `Person`, `PersonSelect` | Une personne : photo, ou initiales si elle n'en a pas, pastille de présence, icône du rôle |
 | `Tag`, `Priority`, `Health` | Statut, priorité, situation d'une affaire |
@@ -75,7 +77,7 @@ Chaque rôle a son icône, visible sur l'avatar : commercial, responsable d'acti
 - Un bouton dit ce qu'il fait et garde ce nom jusqu'au message de confirmation.
 - Un message d'erreur donne la cause et la suite. Il ne s'excuse pas.
 - Une fonction indisponible dit pourquoi et ce qu'il faut pour l'ouvrir. Elle ne se cache pas derrière un bouton inerte.
-- L'origine d'un contenu s'affiche : *Règles*, nom du modèle, *Saisi*, *Importé*, *REX*.
+- L'origine d'un contenu s'affiche quand elle change la façon de le lire : modèle d'IA, agent, import, retour d'expérience. Le détail d'une fiche la donne toujours, moteur de règles compris.
 - Une valeur absente s'écrit « Non renseigné » ou « Sans donnée », jamais zéro.
 - Un code interne (`C016`, `T06`) aide à se repérer dans l'application. Il ne figure jamais dans un document remis au client : le contrôle de la proposition le bloque.
 

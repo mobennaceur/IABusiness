@@ -1,75 +1,104 @@
 # Adjugo
 
-Plateforme de réponse aux RFI, RFP et RFQ pour un cabinet de conseil et d'ingénierie informatique. Elle conduit une affaire du dossier brut à la proposition chiffrée, validée et prête à remettre, puis en tire les enseignements.
+Plateforme de réponse aux appels d'offres pour les sociétés de conseil, d'ingénierie et de services. Elle conduit une consultation depuis le dossier reçu jusqu'à l'offre chiffrée, validée et remise, puis en garde les enseignements. Chaque entreprise cliente y dispose d'un espace séparé, de son catalogue d'offres, de ses workflows et de ses droits.
 
-**Essayer** : https://mobennaceur.github.io/IABusiness/. Aucune installation. Les données de démonstration sont fictives et restent dans votre navigateur ; n'y déposez rien de confidentiel.
+**Essayer** : https://mobennaceur.github.io/IABusiness/. Rien à installer. Les données sont fictives et restent dans votre navigateur ; n'y déposez rien de confidentiel.
 
 ## Ce que fait l'application
 
-- **Lire un dossier** PDF, Word, Excel ou PowerPoint, ou le texte d'un courriel, et en tirer un registre d'exigences. Chaque fait renvoie à sa page et à sa phrase ; déductions, hypothèses et points à confirmer sont marqués comme tels.
-- **Répartir le travail** entre les expertises : tâches propres au dossier, dépendances, chemin critique, alertes. Une vue détaillée et une vue graphique des mêmes tâches.
-- **Constituer une équipe** pour une régie : missions, rapprochement expliqué critère par critère, TJM compris, comparaison, shortlist. Une disponibilité supposée n'est jamais présentée comme confirmée.
-- **Contrôler** avant de chiffrer : trente et une règles sur cinq axes, un score, une décision sur chaque recommandation, motivée en cas de refus.
-- **Chiffrer** à partir d'abaques, d'un catalogue de services et de grilles tarifaires. Un TJM, un volume ou une durée de contrat qui manque bloque la soumission tant qu'une personne ne l'a pas renseigné.
-- **Faire valider** selon le montant, la marge et le risque, avec un nouveau circuit si le prix bouge.
-- **Composer la présentation** PowerPoint sur le modèle de l'entreprise, diapositive par diapositive.
-- **Capitaliser** : un retour d'expérience obligatoire, dont les enseignements sont proposés dans les affaires comparables. Une fois retenus, ils passent dans le plan, l'audit et les hypothèses de prix.
+- **Lire un dossier** PDF, Word, Excel, PowerPoint ou courriel, et en tirer exigences, dates, critères, volumes et engagements. Chaque fait renvoie à sa page et à sa phrase ; déductions, hypothèses et points à confirmer sont marqués.
+- **Préparer le travail.** Tâches, dépendances, compétences, échéances et personnes à mobiliser sont générées dès l'analyse. Rien ne part avant qu'une personne ait relu, corrigé ou retiré chaque tâche.
+- **Mobiliser les offres de l'entreprise.** Chaque responsable d'activité tient son catalogue. Une offre ne se publie qu'avec son PDF de référence et après validation. Les exigences sont comparées aux offres, preuve et page à l'appui.
+- **S'appuyer sur huit agents** spécialisés qui partagent le contexte de l'affaire et les mêmes outils. Ils proposent, une personne décide.
+- **Estimer les chances de succès**, avec la part de chaque critère, et montrer ce qui manque : preuves, compétences, engagements hors de portée.
+- **Constituer une équipe** pour une régie, **contrôler** la cohérence du dossier, **chiffrer** à partir d'abaques et de grilles, **faire valider** selon le montant, la marge et le risque.
+- **Composer la présentation** PowerPoint sur le modèle de l'entreprise, puis **capitaliser** : pas de clôture sans retour d'expérience.
+- **Adapter le parcours.** Un éditeur visuel règle étapes, conditions, validations, délais et actions automatiques.
+- **Échanger** : Microsoft 365, Teams, Slack, Salesforce, HubSpot, Dynamics 365, Jira, webhooks ; imports et exports en PDF, Word, Excel, CSV et PowerPoint.
+- **Exploiter le service** pour plusieurs entreprises : console séparée, licences à 15 € hors taxes par utilisateur actif et par mois, factures Factur-X, paiement en ligne.
 
-Claude enrichit l'analyse, le plan, l'audit et le chiffrage si une clé d'API est fournie. Sans clé, un moteur de règles assure ces fonctions et compose la présentation. Seuls le premier jet d'un livrable et la reformulation d'un texte demandent Claude.
+Un moteur de règles assure l'analyse, le plan, l'audit et les agents sans aucun modèle de langage. Une clé Claude, ou un modèle interne compatible, ajoute la rédaction et le raisonnement sur le texte.
 
-## Démarrer
+## Installation
+
+### Essai sur un poste
 
 ```bash
 npm ci
-npm run dev                        # version autonome, http://localhost:5173
+npm run dev                        # espace de démonstration, http://localhost:5173
 ```
 
-En équipe, avec un serveur et PostgreSQL :
+### Serveur, avec Docker
 
 ```bash
-npm run build
-DATABASE_URL=postgres://… ADJUGO_ADMIN_EMAIL=… ADJUGO_ADMIN_PASSWORD=… npm start
+cp .env.example .env               # renseigner les valeurs marquées obligatoires
+docker compose up -d --wait
+curl http://127.0.0.1:8080/sante
 ```
 
-Node.js 22 ou plus récent. Détails, variables et conteneur : [docs/deploiement.md](docs/deploiement.md).
+La console d'exploitation s'ouvre sur `/#/plateforme` : elle crée les entreprises clientes. Sans Docker, il faut Node.js 22 et PostgreSQL 16 :
+
+```bash
+npm ci && npm run build
+DATABASE_URL=postgres://… ADJUGO_SECRET_KEY=… ADJUGO_URL=https://… ADJUGO_ADMIN_EMAIL=… npm start
+```
+
+Variables, mandataire HTTPS, sauvegarde et mise à jour : [docs/deploiement.md](docs/deploiement.md).
+
+### Comptes de démonstration
+
+L'espace de démonstration s'ouvre sans mot de passe : on y choisit un profil. Un serveur lancé avec `ADJUGO_DEMO=1` propose les mêmes comptes.
+
+| Profil | Compte | À regarder |
+|---|---|---|
+| Commercial | Camille Roussel | Consultation reçue, plan, relances, remise |
+| Responsable d'activité | Romain Lacaze | Catalogue d'offres, charge et validation des contributions |
+| Contributeur | Sarah Leclerc | Tâches, livrables, dépendances |
+| Directeur de division | Sofia Marchetti | Priorités, validation des chiffrages |
+| Direction commerciale | Hélène Vasseur | Portefeuille, prévisions, statistiques |
+| Autorité financière | Philippe Garnier | Validation au-delà des seuils |
+| Administrateur | Isabelle Noël | Workflows, connecteurs, comptes, abonnement |
+| Exploitant de la plateforme | Iris Delmas | Entreprises clientes, factures, supervision |
+
+Six parcours guidés mènent de l'un à l'autre depuis la page d'accueil.
 
 ## Documentation
 
 | Document | Pour qui |
 |---|---|
 | [Guide utilisateur](docs/guide-utilisateur.md) | Commerciaux, contributeurs, responsables, directions |
-| [Guide administrateur](docs/guide-administrateur.md) | Mise en service, comptes, circuits, grilles |
-| [Déploiement](docs/deploiement.md) | Exploitation |
-| [Conception produit](docs/conception.md) | Parcours, règles de gestion, cible |
-| [Architecture](docs/architecture.md) | Choix techniques, sécurité, risques |
+| [Guide administrateur](docs/guide-administrateur.md) | Comptes, workflows, offres, connecteurs, données |
+| [Guide de l'exploitant](docs/guide-exploitant.md), [facturation](docs/facturation.md) | Société qui fait fonctionner le service |
+| [Installation et déploiement](docs/deploiement.md) | Exploitation technique |
+| [Connecteurs](docs/connecteurs.md) | Procédure et droits de chaque service |
+| [Intelligence artificielle](docs/ia.md) | Agents, recherche, prévision, garanties, données transmises |
+| [Sécurité](docs/securite.md), [permissions](docs/permissions.md), [matrice](docs/annexes/matrice-des-permissions.md) | Sécurité et conformité |
+| [Audit de la version 1.0](docs/audit.md), [étude de marché](docs/etude-marche.md) | Décideurs |
+| [Conception](docs/conception.md), [architecture](docs/architecture.md), [interface](docs/interface.md) | Conception et développement |
 | [Modèle de données](docs/modele-de-donnees.md), [dictionnaire des tables](docs/annexes/tables.md) | Développement |
-| [Permissions](docs/permissions.md), [matrice](docs/annexes/matrice-des-permissions.md) | Sécurité |
-| [Intelligence artificielle](docs/ia.md) | Garanties, coûts, données transmises |
-| [Système d'interface](docs/interface.md) | Conception d'écrans |
-| [API](docs/api/routes.md), [OpenAPI](docs/api/openapi.json) | Intégration |
-| [Contrat de la plateforme de compétences](docs/contrats/competences.openapi.yaml) | Équipe qui exploite cette plateforme |
-| [Tests](docs/tests.md) | Ce qui est vérifié, ce qui ne l'est pas |
+| [Routes de l'API](docs/api/routes.md), [OpenAPI](docs/api/openapi.json) | Intégration |
+| [Tests](docs/tests.md), [scénarios de test](docs/scenarios-de-test.md) | Ce qui est vérifié, ce qui ne l'est pas |
 
 ## Commandes
 
 | Commande | Effet |
 |---|---|
-| `npm run dev` | Version autonome en développement |
+| `npm run dev` | Espace de démonstration en développement |
 | `npm run dev:server` et `npm run dev:web` | Serveur de démonstration et interface en développement |
 | `npm run build` puis `npm start` | Serveur de production |
-| `npm run build:pages` | Version autonome à publier |
+| `npm run build:pages` | Espace de démonstration à publier |
 | `npm test` | Moteurs, API et serveur |
 | `npm run test:e2e` | Parcours dans un navigateur, sur `dist-pages/` |
 | `npm run docs:api` | Référence de l'API, matrice des permissions, dictionnaire des tables |
 
 ## État
 
-Version 1.0.0. Limites connues :
+Version 2.0.0. Ce qui n'a pas pu être éprouvé, ou qui manque :
 
-- L'API Claude est couverte par des tests sur un double du protocole ; aucun appel réel n'a encore été fait.
-- Les fichiers de conteneur n'ont pas été exécutés.
-- Connexion unique, courriel et CRM ne sont pas développés. L'application les affiche « non configurés ».
-- Un PDF numérisé sans texte n'est pas lu.
-- L'analyse par règles ne lit que le français.
-- La recherche dans la base de connaissance repose sur le plein texte et un thésaurus du métier, sans vecteurs.
-- La version en ligne garde les données dans le navigateur. Son contrôle d'accès illustre les règles et ne protège rien : pour travailler en équipe, installer le serveur.
+- **Aucun compte réel n'était disponible** chez Anthropic, Microsoft, Salesforce, HubSpot, Atlassian, Slack ou Stripe. Chaque branchement est écrit et testé sur un double du protocole de l'éditeur. Le premier raccordement d'un client doit être suivi de près.
+- **L'espace de démonstration tourne dans le navigateur** : il n'appelle aucun service tiers et ne protège pas de secret. Le travail en équipe demande le serveur.
+- Un PDF numérisé sans texte n'est pas lu. L'analyse par règles ne lit que le français.
+- Aucun essai de charge, aucun test d'intrusion par un tiers.
+- Le nom Adjugo n'a pas fait l'objet d'une recherche d'antériorité.
+
+Le détail, exigence par exigence, est dans [docs/audit.md](docs/audit.md).

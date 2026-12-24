@@ -12,11 +12,15 @@ describe('direction générale', () => {
     const d = await (await b.as('Vasseur')).get<any>('/pilotage/direction'), ids = new Set(d.affairs.map((a: any) => a.id));
     for (const s of d.status) { expect(s.count, s.key).toBe(s.ids.length); for (const id of s.ids) expect(ids.has(id), s.key).toBe(true); }
     expect(d.status.find((s: any) => s.key === 'gagnee').count).toBe(Number((await b.db.one<any>(`select count(*)::int as n from affairs where outcome = 'gagnee' and outcome_on between $1 and $2`, [d.from, d.to]))!.n));
-    expect(d.days.reduce((n: number, x: any) => n + x.received, 0)).toBe(d.trend.now.received); expect(d.days[0].day).toBe(d.from); expect(d.days.at(-1).day).toBe(d.to);
+  });
+  it('compte chaque jour les réponses en cours et les offres en attente, comme un calcul direct sur la base', async () => {
+    const d = await (await b.as('Vasseur')).get<any>('/pilotage/direction'); expect(d.stock[0].day).toBe(d.from); expect(d.stock.at(-1).day).toBe(d.to);
+    const at = async (day: string) => (await b.db.one<any>(`select count(*) filter (where sent is null or sent > $1)::int as open, count(*) filter (where sent <= $1)::int as waiting from (select (submitted_at at time zone 'Europe/Paris')::date as sent from affairs where (state = 'active' or outcome_on is not null) and received_on <= $1 and not (outcome_on is not null and outcome_on <= $1)) x`, [day]))!;
+    for (const i of [0, Math.floor(d.stock.length / 2), d.stock.length - 1]) { const s = d.stock[i], n = await at(s.day); expect({ open: s.open, waiting: s.waiting }, s.day).toEqual({ open: Number(n.open), waiting: Number(n.waiting) }); }
   });
   it('pondère les montants par les chances estimées, et dit ce qui n’est pas chiffré', async () => {
-    const { forecast: f } = await (await b.as('Vasseur')).get<any>('/pilotage/direction'), priced = f.rows.filter((r: any) => r.weighted !== null); expect(f.priced).toBe(priced.length); expect(f.weighted).toBe(priced.reduce((n: number, r: any) => n + Math.round(r.worth * r.probability), 0)); expect(f.worth).toBeGreaterThan(f.weighted);
-    for (const r of f.rows) if (r.worth !== null) expect(r.basis).toMatch(/prix approuvé|chiffrage en cours|budget du client/);
+    const { forecast: f } = await (await b.as('Vasseur')).get<any>('/pilotage/direction'), known = f.rows.filter((r: any) => r.worth !== null), priced = known.filter((r: any) => r.weighted !== null); expect(f.priced).toBe(known.length); expect(f.weightedOn).toBe(priced.length); expect(f.worth).toBe(known.reduce((n: number, r: any) => n + r.worth, 0)); expect(f.weighted).toBe(priced.reduce((n: number, r: any) => n + Math.round(r.worth * r.probability), 0)); expect(f.worth).toBeGreaterThan(f.weighted);
+    for (const r of f.rows) if (r.worth !== null) expect(r.basis).toMatch(/^(prix approuvé|prix en validation|chiffrage en cours|chiffrage à revoir|budget du client)$/);
   });
   it('filtre par activité, commercial et période', async () => {
     const boss = await b.as('Vasseur'), all = await boss.get<any>('/pilotage/direction'), who = all.affairs[0].ownerId, mine = await boss.get<any>(`/pilotage/direction?commercial=${who}`); expect(mine.affairs.length).toBeGreaterThan(0); expect(mine.affairs.length).toBeLessThan(all.affairs.length); expect(mine.affairs.every((a: any) => a.ownerId === who)).toBe(true);
