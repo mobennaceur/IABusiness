@@ -4,10 +4,12 @@ import { BRAND } from '@shared/brand.ts';
 import { addDays, formatDay, today } from '@shared/dates.ts';
 import { cents, plural } from '@shared/format.ts';
 import type { BillingRules } from '@shared/saas.ts';
-import { newId } from '../kernel/crypto.ts';
+import type { Core } from '../kernel/core.ts';
+import { hashPassword, newId, newToken, sha256 } from '../kernel/crypto.ts';
 import { PLATEFORME, type Db } from '../kernel/db.ts';
-import { conflict, invalid, notFound } from '../kernel/errors.ts';
+import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
 import { journal, platformJournal, SYSTEM } from '../kernel/journal.ts';
+import { letterHtml } from '../kernel/mail.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { usedThisMonth } from '../kernel/tenancy.ts';
 import { advance, forecast, missingBuyer, setting } from './platform/billing.ts';
@@ -15,7 +17,7 @@ import { invoicePdf } from './platform/invoice-pdf.ts';
 import { openProvider, payOnline } from './platform/payments.ts';
 import { provisionTenant } from './platform/provision.ts';
 import { freeSlug, invoicesOf } from './platform/routes.ts';
-import { inviteLink } from './session.ts';
+import { signIn, weakness } from './session.ts';
 
 type C = Ctx<any, any>;
 const access = { profil: 'admin.abonnement' } as const, tag = 'Abonnement';
@@ -77,17 +79,36 @@ export const subscriptionRoutes: Route[] = [
   route({ method: 'GET', path: '/abonnement/factures/:id/pdf', tag, summary: 'Télécharger une facture', access, async handler(c) { const f = await invoicePdf(c.core, c.params.id!, c.host.tenant.id); return file(f.bytes, f.name, 'application/pdf', true); } }),
   route({ method: 'POST', path: '/abonnement/factures/:id/paiement', tag, summary: 'Payer une facture en ligne', access, always: true, external: true, handler: (c) => payOnline(c.core, c.host.tenant.id, c.params.id!) }),
   route({
-    method: 'POST', path: '/inscription', tag: 'Session', summary: 'Ouvrir un essai en ligne', access: 'public', external: true, body: z.object({ company: z.string().trim().min(2).max(120), sector: z.string().trim().max(120).nullish(), sizeLabel: z.string().trim().max(60).nullish(), firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().min(1).max(60), email: z.email().trim().toLowerCase(), accept: z.literal(true, { error: 'acceptez les conditions' }) }),
+    method: 'POST', path: '/inscription', tag: 'Session', summary: 'Demander un essai en ligne', access: 'public', external: true, body: z.object({ company: z.string().trim().min(2).max(120), sector: z.string().trim().max(120).nullish(), sizeLabel: z.string().trim().max(60).nullish(), firstName: z.string().trim().min(1).max(60), lastName: z.string().trim().min(1).max(60), email: z.email().trim().toLowerCase(), accept: z.literal(true, { error: 'acceptez les conditions' }) }),
     async handler(c) {
-      if (!(await setting<{ open: boolean }>(c.core.platform, 'inscription')).open || !c.core.mail.ready) throw notFound('Inscription en ligne');
-      const b = c.body;
-      // Une adresse n'ouvre qu'un essai par jour : le formulaire est public.
-      if (await c.core.platform.one(`select 1 from users u join tenants t on t.id = u.tenant_id where lower(u.email) = $1 and t.created_at > now() - interval '1 day'`, [b.email])) return { ok: true };
-      const { host, base } = await provisionTenant(c.core, { name: b.company, slug: await freeSlug(c.core.platform, b.company), sector: b.sector, sizeLabel: b.sizeLabel }), id = newId('usr');
-      await host.db.tx(async (t) => { await t.insert('users', { id, email: b.email, firstName: b.firstName, lastName: b.lastName, jobTitle: 'Administrateur' }); await t.insert('user_roles', { userId: id, roleId: base.roles.administrateur }); await inviteLink(host, t, { id, email: b.email, firstName: b.firstName, lastName: b.lastName }, null); });
-      await platformJournal(c.core.platform, SYSTEM, { action: 'inscrire', objectType: 'entreprise', objectId: host.tenant.id, tenant: host.tenant.id, summary: `Essai ouvert en ligne par ${b.company}, jusqu’au ${formatDay(host.tenant.trialEndsOn ?? today())}` });
+      const db = c.core.platform, { accept: _accept, ...b } = c.body, token = newToken();
+      if (!(await setting<{ open: boolean }>(db, 'inscription')).open || !c.core.mail.ready) throw notFound('Inscription en ligne');
+      await db.q(`delete from signups where expires_at < now() - interval '7 days'`);
+      // Le formulaire est public : une adresse reçoit au plus un message toutes les dix minutes, et la réponse ne dit rien d'elle.
+      if (await db.one(`select 1 from signups where email = $1 and created_at > now() - interval '10 minutes'`, [b.email])) return { ok: true };
+      await db.insert('signups', { id: await sha256(token), email: b.email, request: b, expiresAt: new Date(Date.now() + 24 * 3_600_000).toISOString() });
+      // Rien de ce qui a été saisi n'entre dans le message : il part vers une adresse que personne n'a encore prouvée.
+      const subject = `Confirmez votre essai ${BRAND.name}`, body = `Bonjour,\n\nUn essai de ${BRAND.name} a été demandé avec cette adresse. Le lien ci-dessous la confirme et ouvre votre espace. Il est valable vingt-quatre heures.\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : rien n’est ouvert.`, link = `${c.core.origin}/#/inscription/${token}`;
+      await c.core.mail.send({ to: b.email, subject, text: `${body}\n\n${link}`, html: letterHtml(subject, body, link, BRAND.name) }).catch((e) => { console.error('[inscription]', e); throw new AppError(502, 'courriel', 'Le message de confirmation n’est pas parti. Réessayez dans un moment.'); });
       return { ok: true };
     },
   }),
+  route({ method: 'GET', path: '/inscription/:jeton', tag: 'Session', summary: 'Lire une demande d’essai confirmée', access: 'public', external: true, async handler(c) { const s = await signupOf(c.core, c.params.jeton!); return { company: s.request.company, firstName: s.request.firstName, email: s.email }; } }),
+  route({ method: 'POST', path: '/inscription/:jeton', tag: 'Session', summary: 'Choisir son mot de passe et ouvrir son espace', access: 'public', external: true, body: z.object({ password: z.string().max(400) }), async handler(c) {
+    const s = await signupOf(c.core, c.params.jeton!), b = s.request, weak = weakness(c.body.password, s.email), db = c.core.platform;
+    if (weak) throw invalid(weak);
+    if (!(await db.one(`update signups set used_at = now() where id = $1 and used_at is null returning id`, [s.id]))) throw new AppError(410, 'lien', 'Ce lien a déjà servi.');
+    try {
+      const { host, base } = await provisionTenant(c.core, { name: b.company, slug: await freeSlug(db, b.company), sector: b.sector, sizeLabel: b.sizeLabel }), user = { id: newId('usr'), email: s.email, firstName: b.firstName, lastName: b.lastName };
+      await platformJournal(db, SYSTEM, { action: 'inscrire', objectType: 'entreprise', objectId: host.tenant.id, tenant: host.tenant.id, summary: `Essai ouvert en ligne par ${b.company}, jusqu’au ${formatDay(host.tenant.trialEndsOn ?? today())}` });
+      const passwordHash = await hashPassword(c.body.password);
+      return await host.db.tx(async (t) => { await t.insert('users', { ...user, jobTitle: 'Administrateur', passwordHash }); await t.insert('user_roles', { userId: user.id, roleId: base.roles.administrateur }); return signIn(host, t, c.request, user, 'Première connexion, espace d’essai ouvert', 'invitation'); });
+    } catch (e) { await db.q(`update signups set used_at = null where id = $1`, [s.id]); throw e; }
+  } }),
 ];
-export const SIGNUP_NOTE = `Essai ${BRAND.name}`;
+/** Demande encore valable. Le jeton reçu par courriel prouve l'adresse. */
+async function signupOf(core: Core, token: string): Promise<{ id: string; email: string; request: any }> {
+  const s = await core.platform.one<any>(`select id, email, request from signups where id = $1 and used_at is null and expires_at > now()`, [await sha256(token)]);
+  if (!s) throw new AppError(410, 'lien', 'Ce lien a expiré ou a déjà servi. Refaites une demande d’essai.');
+  return s;
+}

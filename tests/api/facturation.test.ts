@@ -8,6 +8,7 @@ import { openVault } from '../../src/api/kernel/vault.ts';
 import { advance, periodFrom, runBilling, frenchVat, vatFor } from '../../src/api/modules/platform/billing.ts';
 import { hmac } from '../../src/api/modules/platform/payments.ts';
 import { validSiren } from '../../src/api/modules/subscription.ts';
+import { totpAt } from '../../src/api/kernel/totp.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
 let b: Bench, host: Host, id: string, boss: ReturnType<typeof client>, desk: ReturnType<typeof client>;
@@ -150,4 +151,15 @@ it('borne chaque profil de l’exploitation à ses droits', async () => {
   expect((await refusal(sam.get('/plateforme/organisations'))).code).toBe('mot_de_passe_a_changer'); await sam.post('/plateforme/moi/mot-de-passe', { current: made.password, next: 'Barque-verte-du-canal-9' });
   expect((await sam.get<any[]>('/plateforme/organisations')).length).toBeGreaterThan(1); for (const p of ['/plateforme/factures', '/plateforme/equipe', '/plateforme/journal']) expect((await refusal(sam.get(p))).status, p).toBe(403); expect((await refusal(sam.post('/plateforme/organisations', { name: 'Non', admin: { email: 'a@b.fr', firstName: 'A', lastName: 'B' } }))).status).toBe(403);
   expect((await refusal(desk.patch('/plateforme/equipe/ope_1', { role: 'support' }))).message).toContain('propriétaire'); const crossed = await b.as('Noël'); expect((await refusal(crossed.get('/plateforme/organisations'))).status).toBe(401);
+});
+it('arme le second facteur d’un exploitant avec son mot de passe, et ne le désarme pas depuis une session ouverte', async () => {
+  const made = await desk.post<any>('/plateforme/equipe', { email: 'ines.robin@editeur.exemple', firstName: 'Inès', lastName: 'Robin', role: 'exploitation' }), PASS = 'Passerelle-du-moulin-12', enter = async (password: string, code?: string) => { const r = await b.anonymous.raw('POST', '/plateforme/session', { email: 'ines.robin@editeur.exemple', password, ...(code ? { code } : {}) }); return { status: r.status, body: (await r.json()) as any, c: client(b.api, r.headers.get('set-cookie')?.match(/adjugo_plateforme=([^;]+)/)?.[1] ?? '') }; }, step = () => Math.floor(Date.now() / 30_000);
+  const { c } = await enter(made.password), at = '/plateforme/moi/double-authentification'; await c.post('/plateforme/moi/mot-de-passe', { current: made.password, next: PASS }); expect((await refusal(c.post(at, { password: 'faux' }))).message).toContain('incorrect');
+  const { secret } = await c.post<any>(at, { password: PASS }), { codes } = await c.post<any>(`${at}/confirmation`, { code: await totpAt(secret, step()) }); expect(codes).toHaveLength(10); expect((await enter(PASS)).body).toEqual({ secondFactor: true }); expect((await enter(PASS, codes[0])).status).toBe(200); expect((await enter(PASS, codes[0])).status).toBe(401);
+  // Une session détournée ne suffit ni à remplacer la clé, ni à la retirer.
+  expect((await refusal(c.post(at, { password: PASS }))).status).toBe(409); expect((await refusal(c.del(at, { password: PASS, code: '000000' }))).message).toContain('Code refusé'); expect((await enter(PASS)).body).toEqual({ secondFactor: true });
+  await c.del(at, { password: PASS, code: codes[1] }); expect((await enter(PASS)).status).toBe(200);
+  // Un compte verrouillé répond comme une adresse inconnue ; le propriétaire peut rendre l'accès, et tout se lit au journal.
+  for (let i = 0; i < 5; i++) await enter('faux'); const shut = await enter(PASS), none = await (await b.anonymous.raw('POST', '/plateforme/session', { email: 'personne@editeur.exemple', password: 'x' })).json(); expect(shut.status).toBe(401); expect(shut.body.message).toBe((none as any).message);
+  const again = await desk.post<any>(`/plateforme/equipe/${made.id}/mot-de-passe`); expect((await enter(again.password)).status).toBe(200); expect((await desk.get<any[]>('/plateforme/journal')).map((l) => l.summary)).toEqual(expect.arrayContaining(['Double authentification activée', 'Double authentification retirée', expect.stringContaining('Accès de ines.robin@editeur.exemple réinitialisé')]));
 });

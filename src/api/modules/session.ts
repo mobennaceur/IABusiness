@@ -13,7 +13,7 @@ import { journal, SYSTEM } from '../kernel/journal.ts';
 import { canMail, postMail } from '../kernel/mail.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { file, patchOf, route, type Route } from '../kernel/route.ts';
-import { matchTotp, newRecoveryCodes, newTotpSecret, totpUri } from '../kernel/totp.ts';
+import { checkFactor, matchTotp, newRecoveryCodes, newTotpSecret, totpUri } from '../kernel/totp.ts';
 import { keep, reveal } from '../kernel/vault.ts';
 import { PERSON } from './common.ts';
 import * as sso from './sso.ts';
@@ -57,15 +57,7 @@ async function miss({ host, user }: Found): Promise<void> {
   await host.db.q(`update users set failed_logins = failed_logins + 1, locked_until = case when failed_logins + 1 >= $2 then now() + make_interval(mins => $3) else locked_until end where id = $1`, [user.id, MAX_FAILURES, LOCK_MINUTES]);
   if (user.failedLogins + 1 === MAX_FAILURES) await host.db.tx((t) => journal(t, SYSTEM, { action: 'verrouiller', objectType: 'utilisateur', objectId: user.id, summary: `Compte ${ofName(`${user.firstName} ${user.lastName}`)} verrouillé après ${MAX_FAILURES} échecs` }));
 }
-/** Second facteur : code de l'application, ou l'un des codes de secours, qui ne sert alors qu'une fois. */
-async function secondFactor({ host, user }: Found, code: string): Promise<boolean> {
-  const key = await reveal(host, user.totpSecret), step = key && (await matchTotp(key, code, Number(user.totpStep)));
-  if (step) return !!(await host.db.one(`update users set totp_step = $2 where id = $1 and totp_step < $2 returning id`, [user.id, step]));
-  const hash = await sha256(code.trim().toLowerCase()), left = (user.recoveryCodes as string[]).filter((h) => h !== hash);
-  if (left.length === user.recoveryCodes.length) return false;
-  await host.db.update('users', user.id, { recoveryCodes: left });
-  return true;
-}
+const secondFactor = ({ host, user }: Found, code: string): Promise<boolean> => checkFactor(host, host.db, 'users', user, code);
 
 export type LinkKind = 'invitation' | 'reinitialisation';
 const LIFE: Record<LinkKind, number> = { invitation: 7 * 24, reinitialisation: 1 };
@@ -107,7 +99,9 @@ export const sessionRoutes: Route[] = [
       // Une seule réponse, que le compte existe ou non, qu'il soit verrouillé ou non : elle n'apprend rien à qui essaie des adresses.
       const refuse = () => new AppError(401, 'identifiants', `Adresse ou mot de passe incorrect. Après ${MAX_FAILURES} échecs, un compte se verrouille ${LOCK_MINUTES} minutes.`), found = await accountsOf(c.core, c.body.email, c.body.tenant), good: Found[] = [];
       if (!found.length) await verifyPassword(c.body.password, null);
-      for (const f of found) if (await verifyPassword(c.body.password, f.user.passwordHash)) good.push(f); else if (!f.user.locked && found.length === 1) await miss(f);
+      for (const f of found) if (await verifyPassword(c.body.password, f.user.passwordHash)) good.push(f);
+      // Une adresse peut ouvrir plusieurs entreprises, chacune avec son mot de passe : l'essai ne compte comme un échec que s'il n'en ouvre aucune.
+      if (!good.length) for (const f of found) if (!f.user.locked) await miss(f);
       const open = good.filter((f) => f.user.active && !f.user.locked);
       if (!open.length) throw refuse();
       if (open.length > 1) return { choose: open.map((f) => ({ id: f.host.tenant.id, name: f.host.tenant.name })) };

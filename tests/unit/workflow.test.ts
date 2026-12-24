@@ -1,7 +1,7 @@
 /** Graphe de workflow : contrôle, passages conditionnels, parcours prévu et réel. */
 import { describe, expect, it, test } from 'vitest';
 import { stageFlow, type ConsultationType, type ServiceType } from '../../src/shared/domain.ts';
-import { checkGraph, flowOf, holds, linksFrom, nextLink, pathFrom, readCondition, standardGraph, type WorkflowGraph, type WorkflowStep } from '../../src/shared/workflow.ts';
+import { checkGraph, flowOf, holds, linksFrom, nextLink, pathFrom, readCondition, standardGraph, weakened, type WorkflowGraph, type WorkflowStep } from '../../src/shared/workflow.ts';
 import { arrange, route, STEP } from '../../src/web/workflow/place.ts';
 
 const step = (over: Partial<WorkflowStep> & Pick<WorkflowStep, 'key'>): WorkflowStep => ({ phase: 'analyse', label: over.key, owner: 'commercial', delay: null, gates: [], approvals: [], auto: false, onEnter: [], onLeave: [], onLate: [], x: 0, y: 0, ...over });
@@ -48,4 +48,22 @@ describe('placement du schéma', () => {
   test('le workflow livré se lit sans recouvrement, et aucun passage ne traverse une étape', () => { const g = standardGraph(); clear(g.steps.map((s) => ({ key: s.key, x: s.x, y: s.y })), g); });
   test('ranger un schéma en désordre donne le même résultat', () => { const g = standardGraph(); for (const s of g.steps) { s.x = 0; s.y = 0; } const p = arrange(g); expect(p.size).toBe(g.steps.length); clear(boxes(p), g); expect(p.get('qualification')!.y).toBe(0); expect(p.get('cloture')!.y).toBe(Math.max(...[...p.values()].map((x) => x.y))); });
   test('une étape sans passage trouve aussi sa place', () => { const g = standardGraph(); g.steps.push({ ...structuredClone(g.steps[0]!), key: 'isolee' }); clear(boxes(arrange(g)), g); });
+});
+describe('contrôles perdus d’un workflow à l’autre', () => {
+  const g = standardGraph(), f = { type_offre: 'forfait', type_consultation: 'RFP', montant: 300_000 }, from = 'validation', at = (x: WorkflowGraph, k: string) => x.steps.find((s) => s.key === k)!, lost = (change: (x: WorkflowGraph) => void) => { const x = structuredClone(g); change(x); return weakened(g, from, x, from, f); };
+  test('un graphe inchangé, ou plus exigeant, ne perd rien', () => { expect(lost(() => {})).toEqual([]); expect(lost((x) => { at(x, 'proposition').gates.push({ key: 'manuel', required: true, id: 'relecture', label: 'Relecture' }); })).toEqual([]); });
+  test('un contrôle retiré, rendu facultatif ou reculé se voit', () => {
+    expect(lost((x) => { at(x, 'validation').gates = []; })).toEqual(['Chiffrage approuvé']); expect(lost((x) => { at(x, 'validation').gates[0]!.required = false; })).toEqual(['Chiffrage approuvé']);
+    expect(lost((x) => { at(x, 'resultat').gates.push(...at(x, 'validation').gates); at(x, 'validation').gates = []; })).toEqual(['Chiffrage approuvé']);
+  });
+  test('un contrôle placé là où l’affaire ne passera pas est perdu', () => expect(lost((x) => { x.steps.push({ ...at(x, 'validation'), key: 'annexe' }); at(x, 'validation').gates = []; x.links.push({ id: 'l1', from: 'validation', to: 'annexe', when: { mode: 'toutes', tests: [{ fact: 'montant', op: 'min', value: 1e12 }] } }, { id: 'l2', from: 'annexe', to: 'proposition', when: null }); })).toEqual(['Chiffrage approuvé']));
+  test('un seuil abaissé et un accord supprimé comptent aussi', () => {
+    const strict = structuredClone(g); at(strict, 'proposition').gates.push({ key: 'score_couverture', required: true, param: 80 }); at(strict, 'proposition').approvals.push({ label: 'Accord du directeur', by: 'directeur_division' });
+    const soft = structuredClone(strict); at(soft, 'proposition').gates.at(-1)!.param = 20; at(soft, 'proposition').approvals = []; expect(weakened(strict, from, soft, from, f)).toEqual(['Couverture des exigences', 'Accord du directeur']); expect(weakened(soft, from, strict, from, f)).toEqual([]);
+  });
+  test('une étape que seul un gros montant impose est comptée quand l’affaire y passe aujourd’hui', () => {
+    const big = structuredClone(g); big.steps.push(step({ key: 'comite', phase: 'validation', gates: [{ key: 'manuel', required: true, id: 'comite', label: 'Comité' }] })); big.links.push({ id: 'c1', from: 'validation', to: 'comite', when: { mode: 'toutes', tests: [{ fact: 'montant', op: 'min', value: 200_000 }] } }, { id: 'c2', from: 'comite', to: 'proposition', when: null });
+    expect(weakened(big, from, g, from, f)).toEqual(['Comité']); expect(weakened(big, from, g, from, { ...f, montant: 50_000 })).toEqual([]);
+  });
+  test('requalifier une consultation engagée en RFI fait perdre l’accord sur le prix', () => expect(weakened(g, 'audit', g, 'audit', f, { ...f, type_consultation: 'RFI' })).toContain('Chiffrage approuvé'));
 });

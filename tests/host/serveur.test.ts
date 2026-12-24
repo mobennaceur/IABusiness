@@ -40,9 +40,15 @@ it.runIf(existsSync('dist/web/index.html'))('sert l’interface compilée', asyn
   const page = await fetch(URL_), html = await page.text(); expect(page.headers.get('content-type')).toContain('text/html'); const asset = html.match(/src="\.\/(assets\/[^"]+\.js)"/)![1];
   const js = await fetch(`${URL_}/${asset}`); expect(js.status).toBe(200); expect(js.headers.get('cache-control')).toContain('immutable');
 });
-it('limite les essais de connexion par adresse, sans croire un en-tête forgé', async () => {
-  const codes: number[] = []; for (let i = 0; i < 16; i++) codes.push((await login('faux', { 'x-forwarded-for': `10.0.0.${i}` })).status);
-  expect(codes.at(-1)).toBe(429); expect(codes.filter((x) => x === 401).length).toBeLessThan(13);
+it('limite les essais de connexion par adresse, sans croire un en-tête forgé ni un chemin codé', async () => {
+  const cookie = (await login()).headers.get('set-cookie')!.split(';')[0]!, before: number[] = [];
+  for (let i = 0; i < 20; i++) before.push((await login()).status); expect(before.every((x) => x === 200), 'un accès réussi ne compte pas').toBe(true);
+  // Les demandes qui font partir un courriel sont plus serrées encore.
+  const asked: number[] = []; for (let i = 0; i < 7; i++) asked.push((await fetch(`${URL_}/api/session/oubli`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: `personne${i}@ailleurs.exemple` }) })).status); expect(asked.slice(0, 5).every((x) => x === 200)).toBe(true); expect(asked.at(-1)).toBe(429);
+  const codes: number[] = []; for (let i = 0; i < 18; i++) codes.push((await login('faux', { 'x-forwarded-for': `10.0.0.${i}` })).status);
+  expect(codes.filter((x) => x === 401)).toHaveLength(15); expect(codes.at(-1)).toBe(429); expect((await fetch(`${URL_}/api/moi`, { headers: { cookie } })).status).toBe(200);
+  // « %73ession » se lit « session » pour le routeur : la limite doit le lire de même.
+  const coded = await fetch(`${URL_}/api/%73ession`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: ADMIN.email, password: 'faux' }) }); expect(coded.status).toBe(429); expect((await raw('/api/%zz')).split(' ')[1]).toBe('400');
 });
 it('s’arrête proprement et retrouve ses données au redémarrage', async () => {
   expect(await stop()).toBe(0); expect(await start()).toBe(true); expect(out).not.toContain('Compte d’administration créé');

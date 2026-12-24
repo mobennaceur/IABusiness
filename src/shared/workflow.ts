@@ -153,6 +153,41 @@ export function flowOf(g: WorkflowGraph, current: string, visited: string[], f: 
   return [...before, ...pathFrom(g, current, f).filter((k) => !before.includes(k))];
 }
 
+/* ---------- Contrôles perdus d'un workflow à l'autre ---------- */
+/** Faits arrêtés à l'ouverture de l'affaire. Les autres bougent : un passage qui en dépend peut toujours être pris. */
+const SETTLED = new Set<FactKey>(['type_offre', 'type_consultation', 'division', 'nouveau_client']);
+const verdict = (c: Condition, f: Facts, known: (k: FactKey) => boolean): boolean | null => { const r = c.tests.map((t) => (known(t.fact) ? holds(t, f) : null)); return c.mode === 'une' ? (r.includes(true) ? true : r.includes(null) ? null : false) : r.includes(false) ? false : r.includes(null) ? null : true; };
+interface Control { id: string; label: string; param?: number }
+/** Condition obligatoire, ou accord demandé à quelqu'un : ce qui arrête une affaire à cette étape. */
+const controlsOf = (s: WorkflowStep): Control[] => [...s.gates.filter((g) => g.required).map((g) => ({ id: gateId(g), label: g.label || gateSpec(g.key).label, param: g.param })), ...s.approvals.map((a) => ({ id: `accord:${a.by}`, label: a.label }))];
+/** Phases que l'affaire peut atteindre depuis une étape sans avoir passé ce contrôle. */
+function exposed(g: WorkflowGraph, from: string, c: Control, f: Facts, known: (k: FactKey) => boolean): Set<Stage> {
+  const seen = new Set<string>(), out = new Set<Stage>(), todo = [from];
+  while (todo.length) {
+    const k = todo.pop()!, s = stepOf(g, k);
+    if (!s || seen.has(k)) continue;
+    seen.add(k); out.add(s.phase);
+    // Le seuil d'une condition est un minimum : plus bas, ce n'est plus le même contrôle.
+    if (controlsOf(s).some((x) => x.id === c.id && (c.param === undefined || (x.param ?? 0) >= c.param))) continue;
+    for (const l of linksFrom(g, k)) { const v = l.when?.tests.length ? verdict(l.when, f, known) : true; if (v !== false) todo.push(l.to); if (v === true) break; }
+  }
+  return out;
+}
+/**
+ * Contrôles que l'affaire perdrait en passant d'un graphe à l'autre : retirés, rendus facultatifs, abaissés, reculés, ou placés là où elle ne passera pas.
+ * On compare ce que chaque graphe garantit avant chaque phase, avec les faits d'aujourd'hui puis avec les seuls faits qui ne changeront plus.
+ * `later` : les faits d'après, quand c'est l'affaire qui change et non son workflow.
+ */
+export function weakened(before: WorkflowGraph, from: string, after: WorkflowGraph, to: string, f: Facts, later: Facts = f): string[] {
+  const out = new Map<string, string>(), reach = (g: WorkflowGraph, k: string, seen = new Set<string>()): Set<string> => { if (stepOf(g, k) && !seen.has(k)) { seen.add(k); for (const l of linksFrom(g, k)) reach(g, l.to, seen); } return seen; };
+  const phases = Object.keys(STAGES) as Stage[];
+  for (const k of reach(before, from)) for (const c of controlsOf(stepOf(before, k)!)) for (const known of [() => true, (x: FactKey) => SETTLED.has(x)]) {
+    const old = exposed(before, from, c, f, known), now = exposed(after, to, c, later, known);
+    if (phases.some((p) => !old.has(p) && now.has(p))) out.set(c.id, c.label);
+  }
+  return [...out.values()];
+}
+
 /* ---------- Contrôle ---------- */
 export interface Issue { level: 'bloquant' | 'avertissement'; message: string; step?: string; link?: string }
 export function checkGraph(g: WorkflowGraph): Issue[] {

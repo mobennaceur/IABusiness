@@ -5,7 +5,7 @@ import { Wordmark } from '../shell/Mark.tsx';
 import { cx, OnCard } from '../ui/index.tsx';
 import { DemoEntry } from './Demo.tsx';
 import { Choose, Forgot, SignIn } from './SignIn.tsx';
-import { Signup } from './Signup.tsx';
+import { ConfirmSignup, Signup } from './Signup.tsx';
 
 export interface PublicState { mode: 'navigateur' | 'serveur'; version: string; showcase: boolean; signup: boolean; initialised: boolean; licenceCents: number | null; mail: boolean; accounts: any[] }
 export function Entry({ state, onDone }: { state: PublicState; onDone(): void }) {
@@ -16,6 +16,7 @@ export function Entry({ state, onDone }: { state: PublicState; onDone(): void })
     <Route path="invitation/:jeton" element={<Choose onDone={onDone} />} />
     <Route path="mot-de-passe/:jeton" element={<Choose onDone={onDone} />} />
     <Route path="inscription" element={state.signup ? <Signup state={state} /> : <Navigate to="/connexion" replace />} />
+    <Route path="inscription/:jeton" element={<ConfirmSignup onDone={onDone} />} />
     {state.showcase && <Route path="decouvrir" element={<DemoEntry state={state} onDone={onDone} />} />}
     <Route path="*" element={local && state.showcase ? <DemoEntry state={state} onDone={onDone} /> : <SignIn state={state} onDone={onDone} />} />
   </Routes>;

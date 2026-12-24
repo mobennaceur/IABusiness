@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AFFAIR_STATES, OUTCOMES } from '@shared/domain.ts';
-import { flowOf, PHASE_ORDER, stepOf } from '@shared/workflow.ts';
+import { flowOf, PHASE_ORDER, stepOf, weakened } from '@shared/workflow.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
@@ -138,7 +138,10 @@ export const affairRoutes: Route[] = [
       const b = patchOf(c);
       if (b.ownerId && b.ownerId !== c.affair.ownerId && !c.user.permissions.has('affaire.modifier.toutes')) throw forbidden('Seule une direction peut changer le commercial responsable.');
       checkDates({ ...c.affair, ...b }); await checkRefs(c.db, b);
-      if ((b.serviceType && b.serviceType !== c.affair.serviceType) || (b.consultationType && b.consultationType !== c.affair.consultationType)) { const graph = await graphOf(c.db, c.affair.workflowVersionId as string), next = { ...c.affair, ...b } as any, key = stepKey(next); if (!flowOf(graph, graph.start, [], await factsOf(c.db, next)).includes(key)) throw conflict(`Le parcours demandé ne comporte pas l’étape en cours (${stepOf(graph, key)?.label ?? key}). Revenez d’abord à l’analyse.`); }
+      if ((b.serviceType && b.serviceType !== c.affair.serviceType) || (b.consultationType && b.consultationType !== c.affair.consultationType)) { const graph = await graphOf(c.db, c.affair.workflowVersionId as string), next = { ...c.affair, ...b } as any, key = stepKey(next); if (!flowOf(graph, graph.start, [], await factsOf(c.db, next)).includes(key)) throw conflict(`Le parcours demandé ne comporte pas l’étape en cours (${stepOf(graph, key)?.label ?? key}). Revenez d’abord à l’analyse.`);
+        // Une fois la réponse engagée, requalifier la consultation ne doit pas servir à sauter l'accord sur le prix.
+        if (!['qualification', 'analyse'].includes(c.affair.stage)) { const lost = weakened(graph, key, graph, key, await factsOf(c.db, c.affair), await factsOf(c.db, next)); if (lost.length) c.need('affaire.deroger', `Ce changement de type ferait sortir l’affaire de contrôles prévus, ce qui relève d’une direction : ${lost.join(', ').toLowerCase()}.`); }
+      }
       await c.db.update('affairs', c.affair.id, { ...b, updatedAt: new Date().toISOString() });
       const changed = Object.keys(b).filter((k) => JSON.stringify(b[k]) !== JSON.stringify(c.affair[k]));
       if (changed.length) await journal(c.db, c.user, { action: 'modifier', objectType: 'affaire', objectId: c.affair.id, affairId: c.affair.id, summary: `Affaire modifiée : ${fieldNames(changed)}`, details: { avant: Object.fromEntries(changed.map((k) => [k, c.affair[k] ?? null])), apres: Object.fromEntries(changed.map((k) => [k, b[k]])) } }, c.requestId);

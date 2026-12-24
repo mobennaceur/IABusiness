@@ -6,9 +6,11 @@ import { useAct } from '../lib/hooks.tsx';
 import { Button, Field, Input, Notice } from '../ui/index.tsx';
 import { EntryCard, PublicFrame } from './Entry.tsx';
 
-export function SecondFactorSteps({ onDone, onCancel, cancel }: { onDone(): void; onCancel(): void; cancel: string }) {
+interface Calls { prepare(password: string): Promise<any>; confirm(code: string): Promise<any> }
+const FIRM: Calls = { prepare: (password) => api.post('/moi/second-facteur', { password }), confirm: (code) => api.post('/moi/second-facteur/confirmation', { code }) };
+export function SecondFactorSteps({ onDone, onCancel, cancel, calls = FIRM }: { onDone(): void; onCancel(): void; cancel: string; /** Appels d'un compte d'exploitation, à la place de ceux d'une entreprise. */ calls?: Calls }) {
   const [password, setPassword] = useState(''), [code, setCode] = useState(''), [s, setS] = useState<{ secret: string; uri: string } | null>(null), [codes, setCodes] = useState<string[] | null>(null);
-  const start = useAct(() => api.post<any>('/moi/second-facteur', { password }), { silent: true, onDone: setS }), confirm = useAct(() => api.post<any>('/moi/second-facteur/confirmation', { code }), { silent: true, onDone: (r) => setCodes(r.codes) });
+  const start = useAct(() => calls.prepare(password), { silent: true, onDone: setS }), confirm = useAct(() => calls.confirm(code), { silent: true, onDone: (r) => setCodes(r.codes) });
   if (codes) return <div><Notice tone="attention" title="Codes de secours, affichés une seule fois">Chacun remplace une fois le code de votre application, par exemple si vous perdez votre téléphone.</Notice><ul className="chiffres mt-4 grid grid-cols-2 gap-2 font-medium">{codes.map((c) => <li key={c} className="rounded-sm bg-fond px-3 py-1.5 text-center text-base">{c}</li>)}</ul><div className="mt-6 flex justify-end"><Button kind="primaire" onClick={onDone}>J’ai noté mes codes</Button></div></div>;
   return <form onSubmit={(e) => { e.preventDefault(); if (s) confirm.mutate(); else start.mutate(); }}>
     {s ? <div className="grid items-center gap-5 sm:grid-cols-[11rem_1fr]"><div role="img" aria-label="Code QR à lire avec l’application" className="mx-auto w-44" dangerouslySetInnerHTML={{ __html: renderSVG(s.uri, { border: 1 }) }} /><div className="space-y-4"><p className="text-sm">Lisez ce code avec votre application, ou saisissez la clé : <code className="mt-1 block rounded-sm bg-fond px-2.5 py-1.5 text-sm break-all">{s.secret.match(/.{1,4}/g)!.join(' ')}</code></p><Field label="Code à six chiffres" error={confirm.error?.message}>{(id) => <Input id={id} inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} />}</Field></div></div>

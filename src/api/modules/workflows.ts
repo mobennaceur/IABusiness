@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { PRIORITIES, STAGES, type Priority, type Stage } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
-import { checkGraph, FACTS, flowOf, GATES, gateId, linksFrom, nextLink, readCondition, standardGraph, stepOf, type FactKey, type GateKey, type WorkflowGraph } from '@shared/workflow.ts';
+import { checkGraph, FACTS, flowOf, GATES, linksFrom, nextLink, readCondition, standardGraph, stepOf, targets, weakened, type FactKey, type GateKey, type WorkflowGraph } from '@shared/workflow.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, invalid, notFound } from '../kernel/errors.ts';
@@ -37,6 +37,7 @@ const LIST = `select w.id, w.name, w.description, w.applies, w.is_default, w.sta
   (select jsonb_build_object('id', v.id, 'number', v.number, 'publishedAt', v.published_at, 'steps', jsonb_array_length(v.graph->'steps')) from workflow_versions v where v.workflow_id = w.id and v.status = 'publiee') as live,
   (select jsonb_build_object('id', v.id, 'number', v.number, 'updatedAt', v.updated_at) from workflow_versions v where v.workflow_id = w.id and v.status = 'brouillon') as draft,
   (select count(*)::int from affairs a join workflow_versions v on v.id = a.workflow_version_id where v.workflow_id = w.id and a.closed_at is null) as running from workflows w left join users u on u.id = w.created_by`;
+const lossOf = (labels: string[]): string => `Ce changement retire, abaisse ou contourne ${labels.length > 1 ? `${labels.length} contrôles` : 'un contrôle'} de l’affaire, ce qui relève d’une direction : ${labels.join(', ').toLowerCase()}.`;
 const load = async (c: C): Promise<any> => { const w = await c.db.one<any>(`${LIST} where w.id = $1`, [c.params.id]); if (!w) throw notFound('Workflow'); return w; };
 const log = (c: C, act: string, id: string, summary: string, details?: unknown, affairId?: string) => journal(c.db, c.user, { action: act, objectType: 'workflow', objectId: id, affairId, summary, details }, c.requestId);
 /** Les personnes, rôles, activités et divisions cités doivent exister dans l'entreprise. */
@@ -102,18 +103,20 @@ export const workflowRoutes: Route[] = [
     return { graph, current: step.key, next: next?.key ?? null, planned: flow.map((s) => s.key), visited, stepDueOn: a.stepDueOn, stepLateAt: a.stepLateAt, facts, gates: a.state === 'active' ? await gatesFor(c.db, a, step) : [], events: c.reach === 'contribution' ? [] : await c.db.q(`select id, step, kind, label, ok, at from workflow_events where affair_id = $1 order by at desc limit 80`, [a.id]), exits: linksFrom(graph, step.key).map((l) => ({ to: l.to, label: stepOf(graph, l.to)?.label, why: readCondition(l.when) })) };
   } }),
   route({ method: 'PUT', path: '/affaires/:affairId/workflow', tag, summary: 'Changer le workflow d’une affaire', access: { affaire: 'affaire.modifier' }, feature, body: z.object({ workflowId: z.string(), step: z.string().optional(), reason: z.string().trim().min(5, 'motif attendu').max(600) }), async handler(c) {
-    const a = c.affair, v = await c.db.one<any>(`select v.id, v.number, w.name from workflow_versions v join workflows w on w.id = v.workflow_id where w.id = $1 and v.status = 'publiee' and w.archived_at is null and (w.affair_id is null or w.affair_id = $2)`, [c.body.workflowId, a.id]);
+    const a = c.affair, v = await c.db.one<any>(`select v.id, v.number, w.name, w.applies from workflow_versions v join workflows w on w.id = v.workflow_id where w.id = $1 and v.status = 'publiee' and w.archived_at is null and (w.affair_id is null or w.affair_id = $2)`, [c.body.workflowId, a.id]);
     if (!v) throw conflict('Ce workflow n’est pas publié.'); if (a.closedAt || a.stage === 'cloture') throw conflict('Cette affaire est clôturée.'); if (v.id === a.workflowVersionId) throw conflict('L’affaire suit déjà ce workflow.');
     const g = await graphOf(c.db, v.id), key = stepKey(a), to = stepOf(g, c.body.step ?? key) ?? phaseStep(g, a.stage as Stage); if (!to) throw invalid('Aucune étape de ce workflow ne correspond à l’étape en cours. Choisissez celle où reprendre.', { steps: g.steps.map((s) => ({ key: s.key, label: s.label })) });
     if (to.phase !== a.stage) throw invalid(`Reprenez à une étape de la même phase, « ${STAGES[a.stage as Stage].label} » : changer de workflow ne fait ni avancer ni reculer l’affaire.`);
+    // Un workflow que l'entreprise destine à ce type d'affaire se choisit librement. Un autre, s'il contrôle moins, demande une direction.
+    const { graph: old, facts } = await routeOf(c.db, a), dropped = weakened(old, key, g, to.key, facts); if (dropped.length && !targets(v.applies ?? {}, a as never)) c.need('affaire.deroger', lossOf(dropped));
     await c.db.update('affairs', a.id, { workflowVersionId: v.id }); if (to.key !== key) await enterStep({ host: c.host, db: c.db, actor: c.user, affair: { ...a, workflowVersionId: v.id }, to, reason: c.body.reason, silent: true }); else await c.db.update('affairs', a.id, { autoStep: to.auto });
-    await log(c, 'changer', c.body.workflowId, `Workflow de l’affaire : « ${v.name} », version ${v.number}`, { motif: c.body.reason }, a.id);
+    await log(c, 'changer', c.body.workflowId, `Workflow de l’affaire : « ${v.name} », version ${v.number}`, { motif: c.body.reason, conditionsRetirees: dropped }, a.id);
   } }),
   route({ method: 'POST', path: '/affaires/:affairId/workflow/personnalisation', tag, summary: 'Adapter le workflow à cette seule affaire', access: { affaire: 'affaire.modifier' }, feature, body: z.object({ graph: graphSchema, reason: z.string().trim().min(5, 'motif attendu').max(600) }), async handler(c) {
     const a = c.affair, bad = checkGraph(c.body.graph).filter((i) => i.level === 'bloquant'), here = stepOf(c.body.graph, stepKey(a));
     if (bad.length) throw conflict(`Ce workflow ne peut pas être appliqué : ${bad[0]!.message}`, bad); if (!here || here.phase !== a.stage) throw invalid('L’étape en cours doit rester dans le workflow adapté.');
-    // Une affaire en cours ne se débarrasse pas d'un contrôle sans que cela se voie : la liste des conditions retirées entre au journal.
-    const old = await graphOf(c.db, a.workflowVersionId as string), dropped = old.steps.flatMap((s) => s.gates.filter((x) => x.required && !c.body.graph.steps.some((t: any) => t.gates.some((y: any) => gateId(y) === gateId(x)))).map((x) => GATES[x.key].label)); if (dropped.length) c.need('affaire.deroger', `Retirer ${dropped.length > 1 ? 'des conditions obligatoires' : 'une condition obligatoire'} relève d’une direction : ${dropped.join(', ').toLowerCase()}.`);
+    // Une affaire en cours ne se débarrasse pas d'un contrôle sans que cela se voie : retiré, abaissé ou contourné, il relève d'une direction et entre au journal.
+    const { graph: old, facts } = await routeOf(c.db, a), dropped = weakened(old, stepKey(a), c.body.graph, here.key, facts); if (dropped.length) c.need('affaire.deroger', lossOf(dropped));
     const made = await create(c, { name: `Parcours de ${a.reference}`, graph: c.body.graph, affairId: a.id }, true); await c.db.update('affairs', a.id, { workflowVersionId: made.versionId, autoStep: here.auto }); await log(c, 'personnaliser', made.id, 'Workflow adapté à cette affaire', { motif: c.body.reason, conditionsRetirees: dropped }, a.id); return { id: made.id };
   } }),
 ];

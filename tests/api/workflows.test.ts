@@ -72,3 +72,10 @@ it('adapte le workflow à une seule affaire, sans laisser retirer un contrôle o
   const more = structuredClone(graph); more.steps.find((s: any) => s.key === 'proposition').gates.push({ key: 'manuel', required: true, id: 'relecture', label: 'Relecture à voix haute' }); await seller.post(`/affaires/${id}/workflow/personnalisation`, { graph: more, reason: 'Client exigeant sur la forme' });
   expect((await state()).workflow).toMatchObject({ own: true, name: expect.stringContaining('Parcours de AFF-') }); expect((await admin.get<any[]>('/workflows')).some((w) => w.name.startsWith('Parcours de'))).toBe(false);
 });
+it('refuse à un commercial de contourner l’accord sur le prix par une étape où l’affaire ne passera pas', async () => {
+  const a = await b.affair('010'), roussel = await b.as('Roussel'), { graph } = await roussel.get<any>(`/affaires/${a.id}/workflow`), at = (k: string) => graph.steps.find((s: any) => s.key === k), moved = [...at('validation').gates, ...at('proposition').gates]; expect(a.stage).toBe('validation');
+  at('validation').gates = []; at('proposition').gates = []; graph.steps.push({ ...at('resultat'), key: 'controle_annexe', label: 'Contrôle annexe', gates: [...moved, { key: 'resultat', required: true }], approvals: [], onEnter: [], onLeave: [], onLate: [] });
+  graph.links.push({ id: 'jamais', from: 'remise', to: 'controle_annexe', when: { mode: 'toutes', tests: [{ fact: 'montant', op: 'min', value: 1e15 }] } }, { id: 'suite', from: 'controle_annexe', to: 'rex', when: null });
+  const r = await refusal(roussel.post(`/affaires/${a.id}/workflow/personnalisation`, { graph, reason: 'Client exigeant sur la forme' })); expect(r.status).toBe(403); expect(r.message).toContain('chiffrage approuvé');
+  const boss = await b.as('Delattre'); expect((await boss.get<any>('/moi')).permissions).toContain('affaire.deroger'); expect((await refusal(roussel.patch(`/affaires/${a.id}`, { consultationType: 'RFI' }))).status).toBeGreaterThanOrEqual(403);
+});

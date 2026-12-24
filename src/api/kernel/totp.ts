@@ -1,5 +1,8 @@
 /** Codes à usage unique de la double authentification (RFC 6238, pas de 30 secondes, SHA-1, six chiffres), compatibles avec les applications courantes. */
+import type { Core } from './core.ts';
 import { newToken, sha256 } from './crypto.ts';
+import type { Db } from './db.ts';
+import { reveal } from './vault.ts';
 
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 export const newTotpSecret = (): string => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => B32[b & 31]).join('');
@@ -26,6 +29,13 @@ export async function matchTotp(secret: string, code: string, after = 0, now = D
   return found;
 }
 export const totpUri = (issuer: string, account: string, secret: string): string => `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+/** Second facteur d'un compte, d'entreprise ou d'exploitation : code de l'application, ou l'un des codes de secours, qui ne sert alors qu'une fois. */
+export async function checkFactor(core: Core, db: Db, table: 'users' | 'platform_users', u: { id: string; totpSecret: string; totpStep: number | string; recoveryCodes: string[] }, code: string): Promise<boolean> {
+  const key = await reveal(core, u.totpSecret), step = key && (await matchTotp(key, code, Number(u.totpStep)));
+  if (step) return !!(await db.one(`update ${table} set totp_step = $2 where id = $1 and totp_step < $2 returning id`, [u.id, step]));
+  const hash = await sha256(code.trim().toLowerCase());
+  return !!(await db.one(`update ${table} set recovery_codes = recovery_codes - $2::text where id = $1 and recovery_codes ? $2 returning id`, [u.id, hash]));
+}
 /** Dix codes de secours, montrés une fois ; seules leurs empreintes sont gardées. */
 export async function newRecoveryCodes(): Promise<{ codes: string[]; hashes: string[] }> {
   const codes = Array.from({ length: 10 }, () => { const t = newToken().slice(0, 10); return `${t.slice(0, 5)}-${t.slice(5)}`; });

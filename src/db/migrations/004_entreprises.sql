@@ -37,6 +37,16 @@ create table tenants (
 );
 
 -- Exploitation de la plateforme ------------------------------------------------------------------
+-- Demandes d'essai en attente : aucune entreprise ne s'ouvre avant que l'adresse soit vérifiée. L'identifiant est l'empreinte du jeton envoyé.
+create table signups (
+  id text primary key,
+  email text not null,
+  request jsonb not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  used_at timestamptz
+);
+create index signups_email on signups(email, created_at);
 create table platform_users (
   id text primary key,
   email text not null,
@@ -48,6 +58,7 @@ create table platform_users (
   totp_secret text,
   totp_confirmed_at timestamptz,
   totp_step bigint not null default 0, -- dernier code accepté : il ne sert qu'une fois
+  recovery_codes jsonb not null default '[]',
   active boolean not null default true,
   failed_logins int not null default 0,
   locked_until timestamptz,
@@ -327,7 +338,7 @@ select set_config('app.tenant', 'org_initiale', true) where exists (select 1 fro
 do $$
 declare t text;
 begin
-  for t in select tablename from pg_tables where schemaname = 'public' and tablename not in ('schema_migrations', 'tenants', 'platform_users', 'platform_sessions', 'platform_settings', 'platform_log', 'error_events', 'plans', 'billing_profiles', 'subscriptions', 'seat_events', 'invoices', 'invoice_lines', 'payments', 'provider_events', 'usage_counters') order by tablename loop
+  for t in select tablename from pg_tables where schemaname = 'public' and tablename not in ('schema_migrations', 'tenants', 'platform_users', 'platform_sessions', 'platform_settings', 'platform_log', 'error_events', 'plans', 'billing_profiles', 'subscriptions', 'seat_events', 'invoices', 'invoice_lines', 'payments', 'provider_events', 'usage_counters', 'signups') order by tablename loop
     perform app_cloisonner(t::regclass);
   end loop;
 end $$;
@@ -387,7 +398,7 @@ alter table users
 alter table sessions add column method text not null default 'mot_de_passe';
 
 -- Droits de l'exploitant : les compteurs et l'état des comptes, jamais le contenu -------------------
-grant select, insert, update, delete on tenants, platform_users, platform_sessions, platform_settings, error_events, plans, billing_profiles, subscriptions, seat_events, invoices, invoice_lines, payments, provider_events, usage_counters to app_plateforme;
+grant select, insert, update, delete on tenants, platform_users, platform_sessions, platform_settings, error_events, plans, billing_profiles, subscriptions, seat_events, invoices, invoice_lines, payments, provider_events, usage_counters, signups to app_plateforme;
 grant select, insert on platform_log to app_plateforme;
 create policy exploitation on users for select to app_plateforme using (true);
 grant select (id, tenant_id, email, first_name, last_name, job_title, active, licensed, last_login_at, created_at, sso_subject) on users to app_plateforme;

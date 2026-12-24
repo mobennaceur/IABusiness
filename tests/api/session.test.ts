@@ -6,6 +6,7 @@ import { hashPassword } from '../../src/api/kernel/crypto.ts';
 import { verifyJournal } from '../../src/api/kernel/journal.ts';
 import { newTotpSecret, totpAt } from '../../src/api/kernel/totp.ts';
 import { keep, openVault, renewSecrets } from '../../src/api/kernel/vault.ts';
+import { provisionTenant } from '../../src/api/modules/platform/provision.ts';
 import { accountLink } from '../../src/api/modules/session.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
@@ -34,6 +35,12 @@ it('verrouille le compte après cinq échecs, même avec le bon mot de passe ens
   expect((await b.db.one<any>(`select count(*)::int as n from audit_log where action = 'verrouiller'`))!.n).toBe(1);
   await b.db.q(`update users set locked_until = now() - interval '1 second' where last_name = 'Leclerc'`);
   expect((await login(mail('Leclerc'), GOOD)).status).toBe(200);
+});
+it('compte les échecs de chaque compte quand une adresse existe dans deux entreprises', async () => {
+  const other = await provisionTenant(b.core, { id: 'org_homonyme', name: 'Autre entreprise', slug: 'autre', status: 'active' }), address = mail('Roy'), here = () => b.db.one<any>(`select failed_logins, locked_until > now() as locked from users where lower(email) = $1`, [address]);
+  await b.db.q(`update users set password_hash = $1 where last_name = 'Roy'`, [await hashPassword(GOOD)]); await other.host.db.insert('users', { id: 'usr_homonyme', email: address, firstName: 'Homonyme', lastName: 'Roy', passwordHash: await hashPassword('Autre-secret-valable-9') });
+  await login(address, 'faux'); expect((await here())!.failedLogins).toBe(1); expect((await login(address, 'Autre-secret-valable-9')).status).toBe(200); expect((await here())!.failedLogins).toBe(1); // un mot de passe juste ailleurs n'est pas un échec
+  for (let i = 0; i < 4; i++) await login(address, 'faux'); expect((await here())!.locked).toBe(true); expect((await login(address, GOOD)).status).toBe(401);
 });
 it('ferme une session inactive depuis deux heures ou âgée de douze', async () => {
   const c = await b.as('Mercier'); expect(await c.get('/moi')).toBeTruthy();
@@ -115,4 +122,14 @@ it('tient un journal chaîné : ni modification ni retrait, et toute altération
   await expect(b.db.q(`delete from audit_log where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
   await b.db.tx(async (t) => { await t.q(`select set_config('app.reprise', 'oui', true)`); await t.q(`update audit_log set summary = 'effacé' where seq = 5`); });
   expect(await verifyJournal(b.db)).toMatchObject({ valid: false, brokenAt: 5 });
+});
+it('n’ouvre un essai qu’une fois l’adresse confirmée', async () => {
+  const sent: any[] = [], mail_ = b.core.mail; b.core.mail = { ready: true, send: async (m: any) => { sent.push(m); } } as any; const count = async () => (await b.root.one<any>(`select count(*)::int as n from tenants`))!.n, post = (p: string, body: any) => b.anonymous.raw('POST', p, body);
+  const ask = { company: 'Atelier <b>Vermeil</b>', firstName: 'Lou', lastName: 'Marchand', email: 'Lou.Marchand@vermeil.exemple', accept: true }; expect((await post('/inscription', ask)).status).toBe(404); await b.root.q(`insert into platform_settings (key, value) values ('inscription', '{"open": true}') on conflict (key) do update set value = excluded.value`);
+  const before = await count(); expect((await post('/inscription', ask)).status).toBe(200); expect(await count(), 'aucune entreprise avant la confirmation').toBe(before);
+  // Le message ne reprend rien de ce qui a été saisi : le formulaire ne doit pas servir à écrire à n'importe qui.
+  expect(sent).toHaveLength(1); expect(sent[0].to).toBe('lou.marchand@vermeil.exemple'); expect(sent[0].text + sent[0].html).not.toMatch(/Vermeil<|Lou |Marchand,/); await post('/inscription', ask); expect(sent, 'une seule demande par adresse en dix minutes').toHaveLength(1);
+  const token = sent[0].text.match(/inscription\/(\S+)/)![1]; expect(await (await b.anonymous.raw('GET', `/inscription/${token}`)).json()).toMatchObject({ company: ask.company, email: 'lou.marchand@vermeil.exemple' }); expect((await b.anonymous.raw('GET', '/inscription/inconnu')).status).toBe(410);
+  expect((await post(`/inscription/${token}`, { password: 'court' })).status).toBe(400); const r = await post(`/inscription/${token}`, { password: 'Vitrine-claire-du-soir-7' }); expect(r.status).toBe(200); expect(r.headers.get('set-cookie')).toContain('adjugo_session='); expect(await count()).toBe(before + 1);
+  expect((await post(`/inscription/${token}`, { password: 'Vitrine-claire-du-soir-7' })).status).toBe(410); expect((await login('lou.marchand@vermeil.exemple', 'Vitrine-claire-du-soir-7')).status).toBe(200); b.core.mail = mail_;
 });

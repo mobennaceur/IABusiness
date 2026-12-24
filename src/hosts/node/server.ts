@@ -88,6 +88,10 @@ if (env.ADJUGO_SECRET_KEY && env.ADJUGO_SECRET_KEY_PREVIOUS) {
 /* ---------- Limites de débit, par adresse ---------- */
 const hits = new Map<string, { n: number; until: number }>();
 function limited(key: string, max: number, seconds: number): boolean { const now = Date.now(), h = hits.get(key); if (!h || h.until < now) { hits.set(key, { n: 1, until: now + seconds * 1000 }); return false; } return ++h.n > max; }
+const spent = (key: string, max: number): boolean => { const h = hits.get(key); return !!h && h.until >= Date.now() && h.n >= max; };
+/** Chemin tel que le routeur le lira : « %73ession » désigne la même route que « session ». */
+const decoded = (url: string): string | null => { try { return decodeURIComponent(new URL(url).pathname); } catch { return null; } };
+const ENTRY = /^\/api\/(?:(?:plateforme\/)?session|inscription\/)/, MAILING = /^\/api\/(?:session\/oubli|inscription)\/?$/;
 setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (h.until < now) hits.delete(k); }, 60_000).unref();
 
 const SECURITY = { 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'", 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin', 'permissions-policy': 'camera=(), microphone=(), geolocation=()', 'cross-origin-opener-policy': 'same-origin' };
@@ -102,8 +106,11 @@ app.use('*', async (c, next) => {
 app.get('/sante', async (c) => { try { await core.platform.one('select 1 as ok'); const late = await core.platform.one<any>(`select count(*)::int as n from jobs where status = 'en_attente' and run_after < now() - interval '10 minutes'`); return c.json({ statut: 'ok', version: core.version, travauxEnRetard: late!.n }); } catch { return c.json({ statut: 'base indisponible' }, 503); } });
 app.all('/api/*', async (c) => {
   // L'adresse vient de la connexion ; l'en-tête d'un mandataire n'est cru que si ADJUGO_PROXY le déclare.
-  const ip = (env.ADJUGO_PROXY === '1' && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()) || c.env.incoming.socket.remoteAddress || 'inconnue', path = new URL(c.req.url).pathname;
-  if (limited(`t|${ip}`, 900, 60) || (/^\/api\/(?:plateforme\/)?session/.test(path) && c.req.method === 'POST' && limited(`s|${ip}`, 12, 60))) return c.json({ code: 'debit', message: 'Trop de requêtes. Patientez une minute.' }, 429);
+  const ip = (env.ADJUGO_PROXY === '1' && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()) || c.env.incoming.socket.remoteAddress || 'inconnue', path = decoded(c.req.url), posting = c.req.method === 'POST';
+  if (path === null) return c.json({ code: 'adresse', message: 'Adresse illisible.' }, 400);
+  // Un accès refusé compte contre l'adresse, un accès réussi non : tout un bureau peut se connecter à neuf heures. Ce qui fait partir un courriel à un inconnu est plus serré.
+  const opening = posting && ENTRY.test(path), busy = limited(`t|${ip}`, 900, 60) || (opening && spent(`s|${ip}`, 15)) || (posting && MAILING.test(path) && limited(`m|${ip}`, 5, 600));
+  if (busy) return c.json({ code: 'debit', message: posting && MAILING.test(path) ? 'Trop de demandes depuis votre réseau. Réessayez dans dix minutes.' : 'Trop de requêtes. Patientez une minute.' }, 429);
   const headers = new Headers(c.req.raw.headers), claimed = headers.has('authorization') || [COOKIE, PLATFORM_COOKIE].some((n) => (headers.get('cookie') ?? '').includes(`${n}=`)), length = headers.get('content-length'), heavy = length === null ? !!c.req.raw.body : +length > SMALL_BODY,
     // Un jeton présenté n'ouvre un envoi lourd qu'une fois retrouvé : un cookie inventé ne suffit pas.
     known = claimed && (!heavy || (await (path.startsWith('/api/plateforme/') ? identifyOperator : identify)(core, new Request(c.req.url, { headers })).then(() => true, () => false))), max = !known ? SMALL_BODY : /^multipart\//.test(headers.get('content-type') ?? '') ? MAX_BODY : JSON_BODY;
@@ -113,7 +120,9 @@ app.all('/api/*', async (c) => {
   // Derrière un mandataire HTTPS, le cookie de session est marqué « Secure » ; sans mandataire déclaré, l'en-tête reçu n'est pas cru.
   if (env.ADJUGO_HTTPS === '1') headers.set('x-forwarded-proto', 'https'); else if (env.ADJUGO_PROXY !== '1') headers.delete('x-forwarded-proto');
   headers.delete('content-length'); headers.delete('transfer-encoding');
-  return api.fetch(new Request(c.req.url, { method: c.req.method, headers, body: body.length ? body : undefined }));
+  const answer = await api.fetch(new Request(c.req.url, { method: c.req.method, headers, body: body.length ? body : undefined }));
+  if (opening && [401, 403, 410].includes(answer.status)) limited(`s|${ip}`, 0, 60);
+  return answer;
 });
 app.get('*', async (c) => {
   const wanted = decodeURIComponent(new URL(c.req.url).pathname), path = normalize(join(WEB, wanted === '/' ? 'index.html' : wanted));

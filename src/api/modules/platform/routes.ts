@@ -10,7 +10,7 @@ import { AppError, conflict, invalid, notFound } from '../../kernel/errors.ts';
 import { journal, platformJournal } from '../../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../../kernel/route.ts';
 import { openFeatures } from '../../kernel/tenancy.ts';
-import { matchTotp, newTotpSecret, totpUri } from '../../kernel/totp.ts';
+import { checkFactor, matchTotp, newRecoveryCodes, newTotpSecret, totpUri } from '../../kernel/totp.ts';
 import { keep, reveal } from '../../kernel/vault.ts';
 import { cookie, inviteLink, LOCK_MINUTES, MAX_FAILURES, weakness } from '../session.ts';
 import { balance, creditInvoice, draftInvoice, forecast, issueInvoice, missingBuyer, missingIssuer, recordPayment, reopen, runBilling, setting, UNPAID } from './billing.ts';
@@ -27,6 +27,8 @@ const SEATS = `(select count(*)::int from users u where u.tenant_id = t.id and u
 const INVOICE = `select i.id, i.tenant_id, i.number, i.kind, i.status, i.reason, i.corrects_id, i.issued_on, i.due_on, i.period_start, i.period_end, i.net_cents::float8, i.vat_cents::float8, i.total_cents::float8, i.paid_cents::float8, i.credited_cents::float8, ${DUE}::float8 as due_cents, i.reminder_level, i.created_at, i.payment_link, t.name as tenant_name, i.status = 'emise' and i.due_on < current_date as late from invoices i join tenants t on t.id = i.tenant_id`;
 export const invoicesOf = (db: Db, tenant: string) => db.q<any>(`${INVOICE} where i.tenant_id = $1 order by i.issued_on desc nulls first, i.number desc nulls first`, [tenant]);
 
+/** Mot de passe provisoire d'un exploitant, à changer dès l'entrée. */
+const handed = async (): Promise<string> => (await sha256(newId('x') + newId('y'))).slice(0, 16).replace(/(.{4})(?=.)/g, '$1-');
 /* ---------- Session d'exploitation ---------- */
 const me = (c: C) => ({ id: c.operator.id, email: c.operator.email, firstName: c.operator.firstName, lastName: c.operator.lastName, role: c.operator.role, roleName: PLATFORM_ROLES[c.operator.role].name, permissions: [...c.operator.permissions], mustChangePassword: c.operator.mustChangePassword });
 const sessionRoutes: Route[] = [
@@ -35,10 +37,10 @@ const sessionRoutes: Route[] = [
     async handler(c) {
       const u = await c.db.one<any>(`select *, locked_until > now() as locked from platform_users where lower(email) = lower($1) and active`, [c.body.email]), ok = await verifyPassword(c.body.password, u?.passwordHash ?? null);
       const miss = () => c.db.q(`update platform_users set failed_logins = failed_logins + 1, locked_until = case when failed_logins + 1 >= $2 then now() + make_interval(mins => $3) else locked_until end where id = $1`, [u.id, MAX_FAILURES, LOCK_MINUTES]);
-      if (u?.locked) throw new AppError(429, 'verrouille', `Trop d’essais. Réessayez dans ${LOCK_MINUTES} minutes.`);
-      if (!u || !ok) { if (u) await miss(); throw new AppError(401, 'identifiants', 'Adresse ou mot de passe incorrect.'); }
+      // Une seule réponse, que le compte existe ou non, qu'il soit verrouillé ou non : elle n'apprend rien à qui essaie des adresses.
+      if (!u || !ok || u.locked) { if (u && !u.locked) await miss(); throw new AppError(401, 'identifiants', `Adresse ou mot de passe incorrect. Après ${MAX_FAILURES} échecs, un compte se verrouille ${LOCK_MINUTES} minutes.`); }
       if (u.totpConfirmedAt && !c.body.code) return Response.json({ secondFactor: true });
-      if (u.totpConfirmedAt) { const step = await matchTotp((await reveal(c.core, u.totpSecret)) ?? '', c.body.code ?? '', Number(u.totpStep)); if (!step || !(await c.db.one(`update platform_users set totp_step = $2 where id = $1 and totp_step < $2 returning id`, [u.id, step]))) { await miss(); throw new AppError(401, 'second_facteur', 'Code refusé.'); } }
+      if (u.totpConfirmedAt && !(await checkFactor(c.core, c.db, 'platform_users', u, c.body.code!))) { await miss(); throw new AppError(401, 'second_facteur', 'Code refusé.'); }
       const { token, expiresAt } = await c.db.tx(async (t) => { const s = await openPlatformSession(t, u.id, c.request, c.request.headers.get('x-client-ip') ?? undefined); await platformJournal(t, { id: u.id, firstName: u.firstName, lastName: u.lastName }, { action: 'connexion', objectType: 'session', summary: 'Session d’exploitation ouverte' }); return s; });
       return Response.json(c.core.mode === 'navigateur' ? { token, expiresAt } : { expiresAt }, { headers: { 'cache-control': 'no-store', ...(c.core.mode === 'serveur' ? { 'set-cookie': cookie(c.request, PLATFORM_COOKIE, token, SESSION_HOURS * 3600) } : {}) } });
     },
@@ -60,8 +62,32 @@ const sessionRoutes: Route[] = [
     await c.db.q(`update platform_sessions set revoked_at = now() where user_id = $1 and id <> $2 and revoked_at is null`, [c.operator.id, c.sessionId]);
     await log(c, 'modifier', 'compte', c.operator.id, 'Mot de passe changé');
   } }),
-  route({ method: 'POST', path: '/plateforme/moi/double-authentification', tag: 'Exploitation', summary: 'Préparer la double authentification', access: { plateforme: 'connecte' }, async handler(c) { const secret = newTotpSecret(); await c.db.update('platform_users', c.operator.id, { totpSecret: await keep(c.core, secret), totpConfirmedAt: null }); return { secret, uri: totpUri(`${BRAND.name} exploitation`, c.operator.email, secret) }; } }),
-  route({ method: 'POST', path: '/plateforme/moi/double-authentification/confirmation', tag: 'Exploitation', summary: 'Confirmer la double authentification', access: { plateforme: 'connecte' }, body: z.object({ code: z.string() }), async handler(c) { const u = (await c.db.one<any>(`select totp_secret from platform_users where id = $1`, [c.operator.id]))!; const key = await reveal(c.core, u.totpSecret); const step = key && (await matchTotp(key, c.body.code)); if (!step) throw invalid('Code refusé. Vérifiez l’heure de votre téléphone.'); await c.db.update('platform_users', c.operator.id, { totpConfirmedAt: new Date().toISOString(), totpStep: step }); await log(c, 'modifier', 'compte', c.operator.id, 'Double authentification activée'); } }),
+  route({ method: 'POST', path: '/plateforme/moi/double-authentification', tag: 'Exploitation', summary: 'Préparer la double authentification', access: { plateforme: 'connecte' }, body: z.object({ password: z.string().max(200) }), async handler(c) {
+    const u = (await c.db.one<any>(`select password_hash, totp_confirmed_at from platform_users where id = $1`, [c.operator.id]))!, secret = newTotpSecret();
+    if (u.totpConfirmedAt) throw conflict('La double authentification est déjà active. Retirez-la d’abord pour changer de téléphone.');
+    if (!(await verifyPassword(c.body.password, u.passwordHash))) throw invalid('Le mot de passe est incorrect.');
+    await c.db.update('platform_users', c.operator.id, { totpSecret: await keep(c.core, secret) });
+    return { secret, uri: totpUri(`${BRAND.name} exploitation`, c.operator.email, secret) };
+  } }),
+  route({ method: 'DELETE', path: '/plateforme/moi/double-authentification', tag: 'Exploitation', summary: 'Retirer la double authentification', access: { plateforme: 'connecte' }, body: z.object({ password: z.string().max(200), code: z.string().trim().max(40) }), async handler(c) {
+    // Une session laissée ouverte ne suffit pas à désarmer le compte : il faut le mot de passe et le téléphone, ou un code de secours.
+    const u = (await c.db.one<any>(`select id, password_hash, totp_secret, totp_confirmed_at, totp_step, recovery_codes from platform_users where id = $1`, [c.operator.id]))!;
+    if (!u.totpConfirmedAt) throw conflict('La double authentification n’est pas active.');
+    if (!(await verifyPassword(c.body.password, u.passwordHash))) throw invalid('Le mot de passe est incorrect.');
+    if (!(await checkFactor(c.core, c.db, 'platform_users', u, c.body.code))) throw invalid('Code refusé.');
+    await c.db.update('platform_users', u.id, { totpSecret: null, totpConfirmedAt: null, recoveryCodes: [] });
+    await log(c, 'modifier', 'compte', u.id, 'Double authentification retirée');
+  } }),
+  route({ method: 'POST', path: '/plateforme/moi/double-authentification/confirmation', tag: 'Exploitation', summary: 'Confirmer la double authentification', access: { plateforme: 'connecte' }, body: z.object({ code: z.string() }), async handler(c) {
+    const u = (await c.db.one<any>(`select totp_secret, totp_confirmed_at from platform_users where id = $1`, [c.operator.id]))!;
+    if (!u.totpSecret || u.totpConfirmedAt) throw conflict('Aucune activation en cours.');
+    const key = await reveal(c.core, u.totpSecret), step = key && (await matchTotp(key, c.body.code));
+    if (!step) throw invalid('Code refusé. Vérifiez l’heure de votre téléphone.');
+    const { codes, hashes } = await newRecoveryCodes();
+    await c.db.update('platform_users', c.operator.id, { totpConfirmedAt: new Date().toISOString(), totpStep: step, recoveryCodes: hashes });
+    await log(c, 'modifier', 'compte', c.operator.id, 'Double authentification activée');
+    return { codes };
+  } }),
 ];
 
 /* ---------- Entreprises ---------- */
@@ -216,8 +242,17 @@ const settingRoutes: Route[] = [
   route({ method: 'GET', path: '/plateforme/equipe', tag: 'Équipe d’exploitation', summary: 'Administrateurs de la plateforme', access: { plateforme: 'equipe.gerer' }, handler: (c) => c.db.q(`select id, email, first_name, last_name, role, active, last_login_at, totp_confirmed_at is not null as second_factor, must_change_password, created_at from platform_users order by active desc, last_name`) }),
   route({ method: 'POST', path: '/plateforme/equipe', tag: 'Équipe d’exploitation', summary: 'Ajouter un administrateur de la plateforme', access: { plateforme: 'equipe.gerer' }, body: z.object({ email: z.email().trim().toLowerCase(), firstName: z.string().trim().min(1), lastName: z.string().trim().min(1), role: z.enum(Object.keys(PLATFORM_ROLES) as [PlatformRole]) }), async handler(c) {
     if (await c.db.one(`select 1 from platform_users where lower(email) = $1`, [c.body.email])) throw conflict('Un compte d’exploitation utilise déjà cette adresse.');
-    const id = newId('ope'), password = (await sha256(newId('x') + newId('y'))).slice(0, 16).replace(/(.{4})(?=.)/g, '$1-');
+    const id = newId('ope'), password = await handed();
     await c.db.insert('platform_users', { id, ...c.body, passwordHash: await hashPassword(password), mustChangePassword: true }); await log(c, 'creer', 'compte', id, `Compte d’exploitation ${c.body.email}, ${PLATFORM_ROLES[c.body.role as PlatformRole].name.toLowerCase()}`); return { id, password };
+  } }),
+  route({ method: 'POST', path: '/plateforme/equipe/:id/mot-de-passe', tag: 'Équipe d’exploitation', summary: 'Rendre l’accès à un administrateur : mot de passe provisoire, second facteur retiré', access: { plateforme: 'equipe.gerer' }, async handler(c) {
+    const u = await c.db.one<any>(`select id, email from platform_users where id = $1 and active`, [c.params.id]), password = await handed();
+    if (!u) throw notFound('Compte');
+    if (u.id === c.operator.id) throw conflict('Votre propre accès se règle dans « Sécurité du compte ».');
+    await c.db.update('platform_users', u.id, { passwordHash: await hashPassword(password), mustChangePassword: true, failedLogins: 0, lockedUntil: null, totpSecret: null, totpConfirmedAt: null, recoveryCodes: [] });
+    await c.db.q(`update platform_sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, [u.id]);
+    await log(c, 'reinitialiser', 'compte', u.id, `Accès de ${u.email} réinitialisé, second facteur retiré`);
+    return { password };
   } }),
   route({ method: 'PATCH', path: '/plateforme/equipe/:id', tag: 'Équipe d’exploitation', summary: 'Modifier un administrateur de la plateforme', access: { plateforme: 'equipe.gerer' }, body: z.object({ role: z.enum(Object.keys(PLATFORM_ROLES) as [PlatformRole]).optional(), active: z.boolean().optional() }), async handler(c) {
     const u = await c.db.one<any>(`select * from platform_users where id = $1`, [c.params.id]);
