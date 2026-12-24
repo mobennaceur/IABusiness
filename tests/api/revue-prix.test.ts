@@ -4,6 +4,7 @@ import { AiGateway } from '../../src/api/modules/ai/gateway.ts';
 import type { Client } from '../../src/api/client.ts';
 import { readWorkbook, writeWorkbook, type SheetData } from '../../src/engine/xlsx.ts';
 import { lineAmount } from '../../src/shared/format.ts';
+import { openZip } from '../../src/engine/documents/ooxml.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 import { fakeClaude } from '../faux-claude.ts';
 import { analyse, approve, biz, form, openText, price, RULES, textFile, to } from '../parcours.ts';
@@ -120,3 +121,8 @@ on('ne présente jamais une hypothèse comme une exigence, ni dans le prix ni da
   { categorie: 'fonctionnel', nature: 'fait', obligation: 'obligatoire', titre: 'Consulter ses demandes', enonce: 'L’usager consulte ses demandes.', priorite: 'P2', poids: null, passage: 'p2', extrait: "Le portail doit permettre à l'usager de consulter ses demandes.", confiance: 'haute', question: null },
   { categorie: 'fonctionnel', nature: 'hypothese', obligation: 'obligatoire', titre: 'Application mobile hors connexion', enonce: 'Les agents auront probablement besoin d’une application mobile fonctionnant hors connexion.', priorite: 'P2', poids: null, passage: null, extrait: null, confiance: 'moyenne', question: null },
 ] } } : { json: { avis: [] } })).options) });
+on('exporte un chiffrage repris sans son détail avec ses montants, sans formule qui les remettrait à zéro', async (b) => {
+  const [bare] = await b.db.q<any>('select v.id, v.affair_id, v.totals from estimate_versions v where not exists (select 1 from estimate_lines l where l.version_id = v.id) order by v.id limit 1'), c = await b.as('Garnier'), { bytes } = await c.bytes(`/affaires/${bare.affairId}/chiffrages/${bare.id}/export`);
+  const zip = await openZip(bytes), xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string'); expect(xml).toContain('<f>SUM(B5:B8)</f>'); expect(xml).not.toMatch(/<f>[^<]*Détail/);
+  const total = (await readWorkbook(bytes))[0]!.rows.find((r) => r[0] === 'Total hors taxes')![1]; expect(total).toBe(bare.totals.sell); expect(total).toBeGreaterThan(0);
+});

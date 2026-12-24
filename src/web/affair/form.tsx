@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { dayOf, parisToIso } from '@shared/dates.ts';
+import { dayOf, parisToIso, today } from '@shared/dates.ts';
 import { CONFIDENTIALITIES, CONSULTATION_TYPES, PRIORITIES, SERVICE_TYPES } from '@shared/domain.ts';
 import { api } from '../lib/api.ts';
 import { useAct, useApi, useSession } from '../lib/hooks.tsx';
@@ -24,7 +24,7 @@ export function AffairFields({ f, set, sources = {}, editOwner, suggest, extra }
       <Field label="Résumé" optional className="sm:col-span-2">{(id) => <Textarea id={id} rows={3} value={f.summary} onChange={(e) => up({ summary: e.target.value })} />}</Field>
     </fieldset></Card>
     <Card as="div"><fieldset className="grid gap-4 sm:grid-cols-3"><legend className="mb-3 text-md font-bold sm:col-span-3">Calendrier</legend>
-      <Field label="Publication" optional>{(id) => <Input id={id} type="date" value={f.publishedOn} onChange={(e) => up({ publishedOn: e.target.value })} />}</Field><Field label="Réception" optional>{(id) => <Input id={id} type="date" value={f.receivedOn} onChange={(e) => up({ receivedOn: e.target.value })} />}</Field><Field label="Limite des questions" optional hint={<Src s={sources.questions} />}>{(id) => <Input id={id} type="date" value={f.questionsDueOn} onChange={(e) => up({ questionsDueOn: e.target.value })} />}</Field>
+      <Field label="Publication" optional>{(id) => <Input id={id} type="date" value={f.publishedOn} onChange={(e) => up({ publishedOn: e.target.value })} />}</Field><Field label="Réception" optional>{(id) => <Input id={id} type="date" max={today()} value={f.receivedOn} onChange={(e) => up({ receivedOn: e.target.value })} />}</Field><Field label="Limite des questions" optional hint={<Src s={sources.questions} />}>{(id) => <Input id={id} type="date" value={f.questionsDueOn} onChange={(e) => up({ questionsDueOn: e.target.value })} />}</Field>
       <Field label="Remise de l’offre" hint={sources.remise ? <Src s={sources.remise} /> : 'Heure de Paris.'}>{(id) => <div className="flex gap-1.5"><Input id={id} type="date" value={f.dueDay} onChange={(e) => up({ dueDay: e.target.value })} /><Input aria-label="Heure de remise" type="time" className="w-28" value={f.dueTime} onChange={(e) => up({ dueTime: e.target.value })} /></div>}</Field>
       <Field label="Soutenance" optional hint={<Src s={sources.soutenance} />}>{(id) => <Input id={id} type="date" value={f.defenseOn} onChange={(e) => up({ defenseOn: e.target.value })} />}</Field>
       <Field label="Budget annoncé ou estimé" optional hint={<Src s={sources.budget} />}>{(id) => <div className="relative"><NumberInput id={id} value={f.estimatedBudget} onValue={(v) => up({ estimatedBudget: v })} className="pr-7" /><span className="absolute top-1/2 right-2.5 -translate-y-1/2 text-gris">€</span></div>}</Field>
