@@ -17,11 +17,14 @@ export function ToastProvider({ children, render }: { children: ReactNode; rende
   return <ToastContext.Provider value={push.current}>{children}{render(list, close)}</ToastContext.Provider>;
 }
 /** Action : exécute, rafraîchit les données concernées, dit ce qui s'est passé. */
+/** Émis dès qu'une écriture aboutit : une fenêtre sait alors que sa saisie est enregistrée. */
+export const SAVED = 'adjugo:enregistre';
 export function useAct<A = void, R = any>(run: (a: A) => Promise<R>, o: { done?: string | ((r: R, a: A) => string | null); refresh?: (string | RegExp)[]; onDone?(r: R, a: A): void; silent?: boolean } = {}) {
   const q = useQueryClient(), toast = useToast();
   return useMutation<R, ApiError, A>({
     mutationFn: run,
     async onSuccess(r, a) {
+      window.dispatchEvent(new Event(SAVED));
       await q.invalidateQueries({ predicate: (x) => { const k = String(x.queryKey[0] ?? ''); return !o.refresh || o.refresh.some((f) => (typeof f === 'string' ? k.startsWith(f) : f.test(k))) || k === '/moi'; } });
       const text = typeof o.done === 'function' ? o.done(r, a) : o.done;
       if (text) toast({ tone: 'succes', text });

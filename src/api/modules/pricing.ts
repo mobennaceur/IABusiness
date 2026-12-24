@@ -189,7 +189,7 @@ async function openEstimate(db: Db, a: { serviceType: string }, affairId: string
 }
 /** Copie une version figée dans un nouveau brouillon. L'original n'est jamais modifié. */
 export async function forkVersion(db: Db, versionId: string, userId: string | null, note: string | null): Promise<{ id: string; version: number; lines: Map<string, string> }> {
-  const v = (await db.one<any>(`select * from estimate_versions where id = $1`, [versionId]))!, e = (await db.one<any>(`select * from estimates where id = $1 for update`, [v.estimateId]))!, id = newId('chv'), version = e.currentVersion + 1, lines = new Map<string, string>();
+  const v = (await db.one<any>(`select * from estimate_versions where id = $1 for update`, [versionId]))!, e = (await db.one<any>(`select * from estimates where id = $1 for update`, [v.estimateId]))!, id = newId('chv'), version = e.currentVersion + 1, lines = new Map<string, string>();
   await db.insert('estimate_versions', { id, estimateId: v.estimateId, affairId: v.affairId, version, baseVersionId: v.id, origin: 'humain', note, rateCardId: v.rateCardId, horizonMonths: v.horizonMonths, assumptions: v.assumptions, factors: v.factors, risks: v.risks, params: v.params, dropped: v.dropped, adjustment: v.adjustment, totals: v.totals, createdBy: userId });
   await db.insert('estimate_lines', (await db.q<any>(`select * from estimate_lines where version_id = $1 order by position`, [versionId])).map((l) => { const copy = newId('lig'); lines.set(l.id, copy); return { ...l, id: copy, versionId: id }; }));
   await db.update('estimates', e.id, { currentVersion: version });
@@ -211,7 +211,8 @@ async function readVersion(c: Ctx<any, any>, id: string): Promise<any> {
   return v;
 }
 const linesOf = (db: Db, versionId: string) => db.q<any>(`select l.*, p.name as profile_name, p.key as profile_key, p.activity_id, ac.name as activity_name, ac.color as activity_color from estimate_lines l left join profiles p on p.id = l.profile_id left join activities ac on ac.id = p.activity_id where l.version_id = $1 order by l.position`, [versionId]);
-const editable = async (c: Ctx<any, any>, id: string) => { const v = await readVersion(c, id); if (v.status !== 'brouillon') throw conflict(`La version ${v.version} est figée (${ESTIMATE_STATUSES[v.status as EstimateStatus].toLowerCase()}). Reprenez-la dans une nouvelle version.`); return v; };
+/** Version modifiable, tenue sous verrou jusqu'à la fin de l'écriture : deux personnes qui touchent deux lignes au même moment passent l'une après l'autre, et le total compte les deux. */
+const editable = async (c: Ctx<any, any>, id: string) => { await c.db.q(`select 1 from estimate_versions where id = $1 and affair_id = $2 for update`, [id, c.affair.id]); const v = await readVersion(c, id); if (v.status !== 'brouillon') throw conflict(`La version ${v.version} est figée (${ESTIMATE_STATUSES[v.status as EstimateStatus].toLowerCase()}). Reprenez-la dans une nouvelle version.`); return v; };
 /** Un responsable d'activité ne modifie que les lignes de son activité ; celui qui porte l'affaire les modifie toutes. */
 async function mayEdit(c: Ctx<any, any>, line: { profileId: string | null } | null): Promise<void> {
   if (c.reach === 'pilotage' && (c.relation.owner || c.relation.member || c.user.permissions.has('affaire.modifier.toutes'))) return;

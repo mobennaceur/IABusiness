@@ -180,6 +180,8 @@ export function mount(core: Core, routes: Route[]): Hono {
     if (e instanceof AppError) return c.json({ code: e.code, message: e.message, details: e.details }, e.status as 400);
     // Un plafond tenu par la base elle-même : deux ajouts simultanés ne peuvent pas le dépasser.
     if ((e as { code?: string }).code === 'P0402') return c.json({ code: 'quota', message: `${String(e.message)} L’administrateur de l’abonnement peut le relever.` }, 402);
+    // Deux écritures au même endroit au même instant : la base n'en garde qu'une, et l'autre se rejoue.
+    if (['23505', '40001', '40P01'].includes((e as { code?: string }).code ?? '')) { console.warn('[api] écriture simultanée', c.req.method, c.req.path, String(e.message)); return c.json({ code: 'simultane', message: 'Une autre écriture a eu lieu au même endroit au même moment. Rien n’a été enregistré : rechargez la page et recommencez.' }, 409); }
     console.error('[api]', c.req.method, c.req.path, e);
     void recordError(core, { source: 'api', place: `${c.req.method} ${c.req.path.replace(/\/[a-z]{2,4}_[0-9a-z]{16,}/g, '/:id')}`, error: e, tenant: c.get('entreprise' as never) as string | undefined });
     return c.json({ code: 'erreur', message: 'L’opération a échoué. Rien n’a été enregistré.', details: core.mode === 'navigateur' ? String(e?.message ?? e) : undefined }, 500);

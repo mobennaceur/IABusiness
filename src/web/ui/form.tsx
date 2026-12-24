@@ -1,6 +1,6 @@
 /** Champs de saisie : libellé toujours visible, aide dessous, erreur à la place de l'aide. */
 import { Loader2, Search, Upload } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, type Ref } from 'react';
 import { cx } from './base.tsx';
 
 export function Field({ label, hint, error, children, optional, className }: { label: string; hint?: ReactNode; error?: string | null; children(id: string): ReactNode; optional?: boolean; className?: string }) {
@@ -8,7 +8,7 @@ export function Field({ label, hint, error, children, optional, className }: { l
   return <div className={cx('min-w-0', className)}><label htmlFor={id} className="mb-1.5 block text-sm font-medium">{label}{optional && <span className="font-normal text-gris"> (facultatif)</span>}</label>{children(id)}{error ? <p role="alert" className="mt-1.5 text-xs text-critique">{error}</p> : hint && <p className="mt-1.5 text-xs text-pretty text-gris">{hint}</p>}</div>;
 }
 export const Input = ({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) => <input className={cx('champ', className)} {...p} />;
-export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea className={cx('champ min-h-20 resize-y py-2', className)} {...p} />;
+export const Textarea = ({ className, ...p }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) => <textarea className={cx('champ min-h-20 resize-y py-2', className)} {...p} />;
 export function Select({ options, empty, className, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { options: Record<string, string> | [string, string][]; empty?: string }) { return <select className={cx('champ', className)} {...p}>{empty !== undefined && <option value="">{empty}</option>}{(Array.isArray(options) ? options : Object.entries(options)).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>; }
 /** Filtre au-dessus d'une liste : même champ, plus compact. */
 export const Filter = ({ className, ...p }: Parameters<typeof Select>[0]) => <Select className={cx('w-auto text-sm', className ?? 'max-w-52')} {...p} />;

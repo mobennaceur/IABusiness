@@ -7,7 +7,7 @@ import { DRAFT_SYSTEM, draftSchema, REWRITE_SYSTEM, rewriteSchema, TASKS_SYSTEM,
 import { skillsAsked } from '@engine/capabilities.ts';
 import { buildPlan, durationOf, type DraftTask } from '@engine/planning/packages.ts';
 import { CycleError, project, schedule, topological } from '@engine/planning/schedule.ts';
-import { stems, containment } from '@engine/text.ts';
+import { containment, stems, truncate } from '@engine/text.ts';
 import { rightsOn, visibleSql } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
@@ -23,6 +23,7 @@ import { suggestPeople } from './insights.ts';
 import { closedFindings, openBrief, fieldNames, loadFindings, loadPlan, PERSON } from './common.ts';
 import { retainedLessons } from './knowledge.ts';
 import { MODES } from './analysis.ts';
+import { search } from './search.ts';
 
 /* ---------- Génération du plan ---------- */
 
@@ -283,8 +284,20 @@ export const taskRoutes: Route[] = [
     },
   }),
   route({
-    method: 'POST', path: '/affaires/:affairId/livrables/:deliverableId/versions', tag: 'Livrables', summary: 'Enregistrer une version de livrable', access: { affaire: ['tache.contribuer', 'tache.affecter', 'tache.affecter.activite'] }, body: z.object({ content: z.string().max(60_000), documentId: z.string().nullish(), note: z.string().trim().max(500).nullish(), submit: z.boolean().default(false), origin: z.enum(['humain', 'claude', 'regles']).default('humain') }),
+    method: 'POST', path: '/affaires/:affairId/livrables/:deliverableId/versions', tag: 'Livrables', summary: 'Enregistrer une version de livrable', access: { affaire: ['tache.contribuer', 'tache.affecter', 'tache.affecter.activite'] }, body: z.object({ content: z.string().max(60_000), documentId: z.string().nullish(), note: z.string().trim().max(500).nullish(), submit: z.boolean().default(false), origin: z.enum(['humain', 'claude', 'regles']).default('humain'), base: z.number().int().min(0).nullish().describe('Version que le texte reprend : l’envoi est refusé si une autre personne en a enregistré une plus récente'), auto: z.boolean().default(false).describe('Enregistrement au fil de la saisie') }),
     handler: (c) => saveDeliverable(c, c.params.deliverableId!, c.body),
+  }),
+  route({
+    method: 'GET', path: '/affaires/:affairId/livrables/:deliverableId/appuis', tag: 'Livrables', summary: 'Extraits du dossier et passages déjà écrits, pour rédiger', access: { affaire: ['tache.contribuer', 'tache.affecter', 'tache.affecter.activite', 'tache.valider'] },
+    async handler(c) {
+      const d = await c.db.one<any>(`select d.id, d.title, d.task_id, t.title as task_title, t.assignee_id from deliverables d join tasks t on t.id = d.task_id where d.id = $1 and d.affair_id = $2`, [c.params.deliverableId, c.affair.id]);
+      if (!d) throw notFound('Livrable');
+      if (c.reach === 'contribution' && !(await contributes(c, { id: d.taskId, assigneeId: d.assigneeId }))) throw forbidden('Ce livrable relève d’une autre contribution.');
+      const closed = c.reach === 'contribution' ? await closedFindings(c.db, c.affair.id, c.user.id) : null, findings = (await c.db.q<any>(`select f.id, f.code, f.category, f.obligation, f.title, f.statement, f.source_excerpt as excerpt, f.source_document as document, f.source_page as page, f.source_section as section from task_findings x join findings f on f.id = x.finding_id where x.task_id = $1 and f.status <> 'rejete' order by f.code`, [d.taskId])).filter((f) => !closed?.hidden.has(f.id)).map((f) => (closed?.stripped.has(f.id) ? { ...f, excerpt: null, document: null, page: null, section: null, reserved: true } : f));
+      // Ce que le cabinet a déjà écrit sur le sujet : réponses validées, enseignements et offres que cette personne a le droit de lire, hors de l'affaire.
+      const hits = await search(c.host, c.db, truncate([d.title, d.taskTitle, ...findings.map((f) => `${f.title}. ${f.statement}`)].join('. '), 1200), { user: c.user, exclude: c.affair.id, kinds: ['reponse', 'connaissance', 'offre'], limit: 8 }), names = new Map((await c.db.q<any>(`select id, reference, name from affairs where id = any($1::text[])`, [hits.flatMap((h) => (h.affairId ? [h.affairId] : []))])).map((a) => [a.id, a]));
+      return { findings, written: hits.map((h) => ({ id: h.id, kind: h.kind, refId: h.refId, title: h.title, place: h.place, text: relisted(truncate(h.text, 1600)), affair: h.affairId ? names.get(h.affairId) ?? null : null })) };
+    },
   }),
   route({
     method: 'POST', path: '/affaires/:affairId/livrables/:deliverableId/decision', tag: 'Livrables', summary: 'Valider ou renvoyer un livrable', access: { affaire: ['tache.valider', 'tache.affecter'] }, body: z.object({ accept: z.boolean(), note: z.string().trim().max(1000).optional() }),
@@ -342,21 +355,25 @@ export const taskRoutes: Route[] = [
   }),
 ];
 
-export async function saveDeliverable(c: Ctx, deliverableId: string, b: { content: string; documentId?: string | null; note?: string | null; submit: boolean; origin?: string }): Promise<{ version: number }> {
-  const d = await c.db.one<any>(`select * from deliverables where id = $1 and affair_id = $2`, [deliverableId, c.affair.id]);
+/** L'index garde un texte d'un seul tenant : les puces retrouvent leur ligne. */
+const relisted = (s: string) => s.replace(/(^|[.;:!?])\s+([-•]|\d{1,2}[.)])\s+(?=\p{Lu})/gu, '$1\n$2 ').trim();
+
+export async function saveDeliverable(c: Ctx, deliverableId: string, b: { content: string; documentId?: string | null; note?: string | null; submit: boolean; origin?: string; base?: number | null; auto?: boolean }): Promise<{ version: number; savedAt: string }> {
+  const d = await c.db.one<any>(`select * from deliverables where id = $1 and affair_id = $2 for update`, [deliverableId, c.affair.id]), now = new Date().toISOString();
   if (!d) throw notFound('Livrable');
   const t = await taskOf(c, d.taskId);
   await writable(c, t);
   if (b.submit && b.content.trim().length < 40 && !b.documentId) throw invalid('Le livrable est vide : rédigez-le ou joignez un document.');
   if (b.documentId && !(await c.db.one(`select 1 from documents where id = $1 and affair_id = $2`, [b.documentId, c.affair.id]))) throw invalid('Document inconnu.');
-  const last = await c.db.one<any>(`select * from deliverable_versions where deliverable_id = $1 order by version desc limit 1`, [d.id]), status = b.submit ? 'soumis' : 'brouillon';
+  const last = await c.db.one<any>(`select v.*, u.first_name || ' ' || u.last_name as who from deliverable_versions v left join users u on u.id = v.created_by where v.deliverable_id = $1 order by v.version desc limit 1`, [d.id]), status = b.submit ? 'soumis' : 'brouillon';
+  if (b.base !== null && b.base !== undefined && last && last.version > b.base && last.createdBy !== c.user.id) throw conflict(`${last.who ?? 'Une autre personne'} a enregistré la version ${last.version} pendant que vous écriviez. Votre texte n’est pas enregistré : relisez cette version, puis enregistrez la vôtre à la suite.`);
   let version: number;
   // Un brouillon de la même personne se met à jour ; une version soumise ou validée reste intacte et ouvre la suivante.
-  if (last?.status === 'brouillon' && last.createdBy === c.user.id) { version = last.version; await c.db.update('deliverable_versions', last.id, { content: b.content, documentId: b.documentId ?? null, note: b.note ?? null, status, origin: b.origin ?? 'humain' }); }
+  if (last?.status === 'brouillon' && last.createdBy === c.user.id) { version = last.version; await c.db.update('deliverable_versions', last.id, { createdAt: now, content: b.content, documentId: b.documentId ?? null, note: b.note ?? null, status, origin: b.origin ?? 'humain' }); if (b.auto && !b.submit) return { version, savedAt: now }; }
   else { version = (last?.version ?? 0) + 1; await c.db.insert('deliverable_versions', { id: newId('lvr'), deliverableId: d.id, version, content: b.content, documentId: b.documentId ?? null, note: b.note ?? null, status, origin: b.origin ?? 'humain', createdBy: c.user.id }); }
   await c.db.update('deliverables', d.id, { status, currentVersion: version });
   if (['a_faire', 'validee'].includes(t.status) || (b.submit && t.status === 'en_cours')) { const pending = await c.db.one<any>(`select count(*)::int as n from deliverables where task_id = $1 and required and section is not null and status not in ('soumis', 'valide')`, [t.id]); await c.db.update('tasks', t.id, { status: b.submit && !pending!.n ? 'a_valider' : 'en_cours', progress: b.submit && !pending!.n ? Math.max(90, t.progress === 100 ? 90 : t.progress) : Math.min(80, Math.max(t.progress === 100 ? 60 : t.progress, 30)), validatedAt: null, validatedBy: null, completedAt: null }); }
   await journal(c.db, c.user, { action: b.submit ? 'soumettre' : 'enregistrer', objectType: 'livrable', objectId: d.id, affairId: c.affair.id, summary: `« ${d.title} », version ${version}${b.submit ? ' soumise à validation' : ' enregistrée'}` }, c.requestId);
   if (b.submit) await notify(c.db, t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId], { kind: 'validation', title: `« ${d.title} » à valider`, body: `${t.code}, ${c.affair.reference}`, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id }, c.user.id);
-  return { version };
+  return { version, savedAt: now };
 }
