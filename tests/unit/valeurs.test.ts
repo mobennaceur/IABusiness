@@ -78,3 +78,8 @@ it('convertit l’heure de Paris, nuits de changement d’heure comprises', () =
   for (const day of ['2027-03-27', '2027-03-28', '2027-03-29', '2027-10-30', '2027-10-31', '2027-11-01']) for (let m = 0; m < 1440; m += 5) { const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; if (day === '2027-03-28' && m >= 120 && m < 180) continue; const iso = parisToIso(day, time); expect(`${dayOf(iso)} ${timeOf(iso)}`).toBe(`${day} ${time}`); }
   expect(parisToIso('2027-10-31', '02:30')).toBe('2027-10-31T00:30:00.000Z'); expect(parisToIso('2027-10-31', '03:00')).toBe('2027-10-31T02:00:00.000Z'); expect(parisToIso('2027-03-28', '02:30')).toBe('2027-03-28T01:30:00.000Z'); expect(parisToIso('2027-03-28', '01:30')).toBe('2027-03-28T00:30:00.000Z');
 });
+it('ramène au mois un volume constaté sur une année, sans compter quelques incidents marquants', () => {
+  const of = (s: string) => Object.fromEntries(volumesIn(s).map((v) => [v.driver, v.value]));
+  expect(of('En 2026, le centre de services a traité 4 320 incidents et 7 800 demandes de service.')).toMatchObject({ incidents_mois: 360, demandes_mois: 650 }); expect(of('Sur les douze derniers mois, 2 400 tickets ont été ouverts.')).toMatchObject({ demandes_mois: 200 });
+  expect(of('En 2026, trois incidents majeurs ont été relevés.').incidents_mois).toBeUndefined(); expect(of('En 2026, 300 incidents par mois ont été traités.')).toMatchObject({ incidents_mois: 300 });
+});

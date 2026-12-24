@@ -119,6 +119,9 @@ export function volumesIn(text: string): Volume[] {
   for (const m of norm.matchAll(new RegExp(String.raw`${count} ${FLOW}(?: [a-z]+){0,4} (?:chaque|par) (mois|an|annee|semaine)\b`, 'g'))) put(flow(m[2]!), toNumber(m[1]!) * rate(m[3]));
   for (const m of norm.matchAll(new RegExp(String.raw`volume (mensuel|annuel|hebdomadaire)[a-z ]{0,25}? (?:est|s'eleve|atteint)[^.;\d]{0,20}?${count} ${FLOW}`, 'g'))) put(flow(m[3]!), toNumber(m[2]!) * rate(m[1]));
   for (const m of norm.matchAll(new RegExp(String.raw`nombre (?:total |moyen |mensuel |annuel )?(?:de |d')${FLOW}(?: [a-z]+){0,3}? (?:est|s'eleve|atteint)[^.;\d]{0,20}?${count} (?:par|chaque) (mois|an|annee|semaine)`, 'g'))) put(flow(m[1]!), toNumber(m[2]!) * rate(m[3]));
+  // « En 2026, le centre de services a traité 4 320 incidents » : un constat sur une année entière. Quelques incidents marquants n'en sont pas un.
+  if (/\b(?:en|sur|pour|durant|pendant|au cours de|au titre de)\s(?:l'(?:annee|exercice) )?20\d\d\b|\b(?:douze|12) derniers mois\b|\bl'(?:an|annee) (?:dernier|derniere|passe|passee|ecoulee)\b/.test(norm) && !/\b(?:mensuel|par mois|chaque mois|hebdo|par semaine|par jour)/.test(norm))
+    for (const m of norm.matchAll(new RegExp(String.raw`${count} ${FLOW}`, 'g'))) if (toNumber(m[1]!) >= 60) put(flow(m[2]!), toNumber(m[1]!) / 12);
   // « 26 applications, dont 5 critiques ».
   const key = norm.match(new RegExp(String.raw`applications?[^.;\d]{0,25}?\bdont ${count} (?:sont |dites? |jugees? )?critiques?`));
   if (key && !out.some((o) => o.driver === 'applications_critiques')) out.push({ driver: 'applications_critiques', label: 'Applications critiques', value: toNumber(key[1]!) });
