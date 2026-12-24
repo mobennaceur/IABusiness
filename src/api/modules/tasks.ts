@@ -4,6 +4,7 @@ import { addBusinessDays, dayOf, formatDay, maxDay, today } from '@shared/dates.
 import { plural } from '@shared/format.ts';
 import type { Permission } from '@shared/permissions.ts';
 import { DRAFT_SYSTEM, draftSchema, REWRITE_SYSTEM, rewriteSchema, TASKS_SYSTEM, tasksSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
+import { skillsAsked } from '@engine/capabilities.ts';
 import { buildPlan, durationOf, type DraftTask } from '@engine/planning/packages.ts';
 import { CycleError, project, schedule, topological } from '@engine/planning/schedule.ts';
 import { stems, containment } from '@engine/text.ts';
@@ -13,9 +14,11 @@ import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
+import { postMail } from '../kernel/mail.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
+import { suggestPeople } from './insights.ts';
 import { closedFindings, openBrief, fieldNames, loadFindings, loadPlan, PERSON } from './common.ts';
 import { retainedLessons } from './knowledge.ts';
 import { MODES } from './analysis.ts';
@@ -71,7 +74,10 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
     const start = maxDay(today(), a.launchedOn ?? today()), due = a.dueAt ? dayOf(a.dueAt) : addBusinessDays(start, 25), plan = schedule(draft.map((d) => ({ id: d.key, duration: durationOf(d, a.serviceType) })), draft.flatMap((d) => d.after.map((x) => ({ taskId: d.key, dependsOnId: x }))), start, due);
     let n = (await t.one<any>(`select coalesce(max(substring(code from '\\d+')::int), 0) as n from tasks where affair_id = $1 and code ~ '^T\\d+$'`, [affairId]))!.n, pos = (await t.one<any>(`select coalesce(max(position), 0) as n from tasks where affair_id = $1`, [affairId]))!.n;
     const order = [...fresh].sort((x, y) => plan.tasks.get(x.key)!.start.localeCompare(plan.tasks.get(y.key)!.start) || draft.indexOf(x) - draft.indexOf(y));
-    await t.insert('tasks', order.map((d) => { const p = plan.tasks.get(d.key)!, act = d.activity ? byKey.get(d.activity) : null, last = d.gate === 'remise'; return { id: ids.get(d.key), affairId, code: `T${String(++n).padStart(2, '0')}`, kind: d.kind, gate: d.gate ?? null, phase: d.phase, family: d.family, title: d.title, description: d.description, rationale: d.rationale, activityId: act?.id ?? null, assigneeId: act?.leadId ?? a.ownerId, priority: d.priority, startOn: last ? due : p.start, dueOn: last ? due : p.end, effortDays: d.effort, acceptance: d.acceptance.map((text) => ({ text, done: false })), origin, originRef: { key: d.key }, position: ++pos }; }));
+    // Compétences nommées par les exigences de la tâche, puis personnes les mieux placées : le responsable de l'activité garde la main.
+    const asked = new Map(findings.map((f) => [f.id, f])), skillsOf = (d: DraftTask) => (!d.activity ? [] : skillsAsked(d.findingIds.map((x) => asked.get(x)).filter((x): x is NonNullable<typeof x> => !!x)).map((x) => x.name).slice(0, 12)), advice = new Map<string, unknown>();
+    for (const d of fresh.filter((x) => x.kind === 'tache' && x.activity)) advice.set(d.key, (await suggestPeople(t, { skills: skillsOf(d), activityId: byKey.get(d.activity!)?.id ?? null, dueOn: plan.tasks.get(d.key)!.end }, 3)).map((p) => ({ id: p.userId, name: p.name, score: p.score, reasons: p.reasons })));
+    await t.insert('tasks', order.map((d) => { const p = plan.tasks.get(d.key)!, act = d.activity ? byKey.get(d.activity) : null, last = d.gate === 'remise'; return { skills: skillsOf(d), review: d.kind === 'tache' ? 'a_revoir' : null, id: ids.get(d.key), affairId, code: `T${String(++n).padStart(2, '0')}`, kind: d.kind, gate: d.gate ?? null, phase: d.phase, family: d.family, title: d.title, description: d.description, rationale: d.rationale, activityId: act?.id ?? null, assigneeId: act?.leadId ?? a.ownerId, priority: d.priority, startOn: last ? due : p.start, dueOn: last ? due : p.end, effortDays: d.effort, acceptance: d.acceptance.map((text) => ({ text, done: false })), origin, originRef: { key: d.key, ...(advice.get(d.key) ? { recommended: advice.get(d.key) } : {}) }, position: ++pos }; }));
     await t.insert('task_dependencies', fresh.flatMap((d) => d.after.filter((x) => ids.has(x)).map((x) => ({ taskId: ids.get(d.key), dependsOnId: ids.get(x) }))));
     await t.insert('task_findings', fresh.flatMap((d) => [...new Set(d.findingIds)].map((findingId) => ({ taskId: ids.get(d.key), findingId }))));
     // Une tâche gardée reçoit les exigences apparues depuis, et retrouve ses dépendances vers les tâches recréées, sauf si cela formait une boucle.
@@ -123,7 +129,7 @@ async function audience(db: Db, t: any): Promise<string[]> { return [t.assigneeI
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/), taskInput = z.object({
   title: z.string().trim().min(4).max(180), description: z.string().trim().max(4000).default(''), rationale: z.string().trim().min(10, 'indiquez pourquoi cette tâche est nécessaire').max(1000), phase: z.enum(Object.keys(PHASES) as [Phase, ...Phase[]]).default('production'), family: z.string().trim().max(80).nullish(), activityId: z.string().nullish(), assigneeId: z.string().nullish(), parentId: z.string().nullish(),
-  priority: z.enum(['P1', 'P2', 'P3', 'P4']).default('P3'), startOn: day.nullish(), dueOn: day.nullish(), effortDays: z.number().min(0).max(200).nullish(), spentDays: z.number().min(0).max(500).optional(), progress: z.number().int().min(0).max(100).optional(), acceptance: z.array(z.object({ text: z.string().trim().min(2).max(300), done: z.boolean() })).max(20).optional(), findingIds: z.array(z.string()).max(200).optional(), dependsOn: z.array(z.string()).max(60).optional(), contributorIds: z.array(z.string()).max(30).optional(), deliverables: z.array(z.object({ title: z.string().trim().min(2).max(160), section: z.string().nullish() })).max(10).optional(),
+  priority: z.enum(['P1', 'P2', 'P3', 'P4']).default('P3'), startOn: day.nullish(), dueOn: day.nullish(), effortDays: z.number().min(0).max(200).nullish(), spentDays: z.number().min(0).max(500).optional(), progress: z.number().int().min(0).max(100).optional(), acceptance: z.array(z.object({ text: z.string().trim().min(2).max(300), done: z.boolean() })).max(20).optional(), findingIds: z.array(z.string()).max(200).optional(), dependsOn: z.array(z.string()).max(60).optional(), contributorIds: z.array(z.string()).max(30).optional(), deliverables: z.array(z.object({ title: z.string().trim().min(2).max(160), section: z.string().nullish() })).max(10).optional(), skills: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
 });
 /** Tout identifiant reçu est vérifié : un constat vient de la même affaire, une personne est active, une activité existe. */
 async function checkLinks(c: Ctx, b: { findingIds?: string[]; contributorIds?: string[]; assigneeId?: string | null; activityId?: string | null }): Promise<void> {
@@ -198,7 +204,8 @@ export const taskRoutes: Route[] = [
       const start = b.startOn ?? t.startOn, end = b.dueOn ?? t.dueOn;
       if (start && end && start > end) throw invalid('La date de fin précède la date de début.');
       await checkLinks(c, c.body as any);
-      await c.db.update('tasks', t.id, { ...b, ...touch, ...(b.progress > 0 && t.status === 'a_faire' ? { status: 'en_cours' } : {}) });
+      // Une tâche générée que son responsable corrige est, de fait, relue.
+      await c.db.update('tasks', t.id, { ...b, ...touch, ...(b.progress > 0 && t.status === 'a_faire' ? { status: 'en_cours' } : {}), ...(steer && t.review === 'a_revoir' ? { review: 'revue' } : {}) });
       if (findingIds) { await c.db.remove('task_findings', { taskId: t.id }); await c.db.insert('task_findings', [...new Set(findingIds as string[])].map((findingId) => ({ taskId: t.id, findingId }))); }
       if (contributorIds) { await c.db.remove('task_contributors', { taskId: t.id }); await c.db.insert('task_contributors', [...new Set(contributorIds as string[])].map((userId) => ({ taskId: t.id, userId }))); await notify(c.db, contributorIds, { kind: 'tache', title: `Vous contribuez à ${t.code} sur ${c.affair.reference}`, body: t.title, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id, dedupe: `contrib-${t.id}` }, c.user.id); }
       if (dependsOn) await setDependencies(c, t.id, dependsOn);
@@ -235,6 +242,26 @@ export const taskRoutes: Route[] = [
     async handler(c) { const t = await taskOf(c, c.params.taskId!); if (!c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden(); if (t.status !== 'a_faire' || t.spentDays > 0 || (await c.db.one(`select 1 from deliverables where task_id = $1 and current_version > 0`, [t.id]))) throw conflict('Cette tâche a commencé : annulez-la pour garder son historique.'); await c.db.remove('tasks', t.id); await journal(c.db, c.user, { action: 'supprimer', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `Tâche ${t.code} supprimée : ${t.title}` }, c.requestId); },
   }),
   route({
+    method: 'POST', path: '/affaires/:affairId/plan/relecture', tag: 'Tâches', summary: 'Valider ou supprimer les tâches générées', access: { affaire: ['tache.affecter', 'tache.affecter.activite'] }, body: z.object({ ids: z.array(z.string()).min(1).max(200), decision: z.enum(['garder', 'supprimer']) }),
+    async handler(c) {
+      const rows = await c.db.q<any>(`select t.*, exists (select 1 from deliverables d where d.task_id = t.id and d.current_version > 0) as written from tasks t where t.affair_id = $1 and t.id = any($2::text[]) and t.review = 'a_revoir'`, [c.affair.id, c.body.ids]), mine = rows.filter((t) => c.can('tache.affecter') || leadsActivity(c, t)), free = mine.filter((t) => t.status === 'a_faire' && !t.spentDays && !t.written);
+      if (!mine.length) throw conflict('Aucune de ces tâches n’attend votre relecture.');
+      if (c.body.decision === 'garder') await c.db.q(`update tasks set review = 'revue', updated_at = now() where id = any($1::text[])`, [mine.map((t) => t.id)]); else if (free.length) await c.db.q(`delete from tasks where id = any($1::text[])`, [free.map((t) => t.id)]);
+      const done = c.body.decision === 'garder' ? mine : free; if (done.length) await journal(c.db, c.user, { action: c.body.decision === 'garder' ? 'valider' : 'supprimer', objectType: 'plan', affairId: c.affair.id, summary: `${plural(done.length, 'tâche générée', 'tâches générées')} ${c.body.decision === 'garder' ? 'gardée' : 'supprimée'}${done.length > 1 ? 's' : ''} : ${done.slice(0, 12).map((t) => t.code).join(', ')}` }, c.requestId);
+      return { done: done.length, kept: mine.length - done.length };
+    },
+  }),
+  route({
+    method: 'POST', path: '/affaires/:affairId/taches/:taskId/relance', tag: 'Tâches', summary: 'Relancer la personne qui porte une tâche', access: { affaire: ['tache.affecter', 'tache.affecter.activite'] }, body: z.object({ message: z.string().trim().min(5).max(600), email: z.boolean().default(false).describe('Envoyer aussi un courriel') }),
+    async handler(c) {
+      const t = await taskOf(c, c.params.taskId!); if (!c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden(); if (!t.assigneeId) throw conflict('Cette tâche n’a pas de responsable.'); if (['validee', 'annulee'].includes(t.status)) throw conflict('Cette tâche est terminée.');
+      const link = `/affaires/${c.affair.id}/taches?tache=${t.id}`, u = (await c.db.one<any>(`select id, email, first_name, last_name from users where id = $1`, [t.assigneeId]))!;
+      await notify(c.db, [t.assigneeId], { kind: 'relance', title: `${c.user.firstName} ${c.user.lastName} vous relance sur ${t.code}`, body: c.body.message, link, affairId: c.affair.id });
+      if (c.body.email && c.host.mail.ready) await postMail(c.host, c.db, { to: u.email, userId: u.id, kind: 'alerte', subject: `${c.affair.reference}, ${t.code} : ${t.title}`, body: c.body.message, link: `${c.host.origin}/#${link}` });
+      await journal(c.db, c.user, { action: 'relancer', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `${u.firstName} ${u.lastName} relancé sur ${t.code}`, details: { message: c.body.message } }, c.requestId); return { sent: c.body.email && c.host.mail.ready ? 'application et courriel' : 'application' };
+    },
+  }),
+  route({
     method: 'POST', path: '/affaires/:affairId/plan/recaler', tag: 'Tâches', summary: 'Recaler les tâches restantes sur la date de remise', access: { affaire: 'tache.affecter' },
     async handler(c) {
       if (!c.affair.dueAt) throw invalid('La date de remise n’est pas renseignée.');
@@ -257,7 +284,7 @@ export const taskRoutes: Route[] = [
     },
   }),
   route({
-    method: 'POST', path: '/affaires/:affairId/livrables/:deliverableId/versions', tag: 'Livrables', summary: 'Enregistrer une version de livrable', access: { affaire: ['tache.contribuer', 'tache.affecter', 'tache.affecter.activite'] }, body: z.object({ content: z.string().max(60_000), documentId: z.string().nullish(), note: z.string().trim().max(500).nullish(), submit: z.boolean().default(false), origin: z.enum(['humain', 'claude']).default('humain') }),
+    method: 'POST', path: '/affaires/:affairId/livrables/:deliverableId/versions', tag: 'Livrables', summary: 'Enregistrer une version de livrable', access: { affaire: ['tache.contribuer', 'tache.affecter', 'tache.affecter.activite'] }, body: z.object({ content: z.string().max(60_000), documentId: z.string().nullish(), note: z.string().trim().max(500).nullish(), submit: z.boolean().default(false), origin: z.enum(['humain', 'claude', 'regles']).default('humain') }),
     handler: (c) => saveDeliverable(c, c.params.deliverableId!, c.body),
   }),
   route({

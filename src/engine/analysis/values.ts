@@ -48,7 +48,7 @@ export function weaker(metric: string, asked: { value: number; unit: string }, g
 /* ---------- Engagements de service ---------- */
 export type SlaValue = Extract<FindingValue, { kind: 'sla' }>;
 const METRICS: [SlaValue['metric'], RegExp][] = [
-  ['rto', /\brto\b|reprise d'activite|delai de reprise/g], ['rpo', /\brpo\b|pertes? (?:maximale |maximum |admissible |acceptable )*de donnees/g],
+  ['rto', /\brto\b|reprise d'activite|delai de reprise|reprise apres (?:un )?sinistre/g], ['rpo', /\brpo\b|pertes? (?:maximale |maximum |admissible |acceptable )*de donnees/g],
   ['prise_en_charge', /(?<!(?:periode|phase|plan) de )\bpris(?:e|es)? en (?:charge|compte)\b(?! du (?:service|perimetre))|\bgti\b|(?:temps|delai) d'intervention/g], ['retablissement', /\bretabli\w*|\bresolu\w*|\bresolution\b|\bgtr\b|\brestaures?\b|\brestauree?s?\b/g],
 ];
 const SCOPES: [string, RegExp][] = [['bloquant', /\bp1\b|\bbloquant\w*|\bcritiques?\b/g], ['majeur', /\bp2\b|\bmajeure?s?\b/g], ['mineur', /\bp3\b|\bmineure?s?\b|\blocalisees?\b/g], ['demande', /\bdemandes? (?:de service|standards?|courantes?|d'evolution|de changement|de travaux)\b|\b(?:toute|chaque|les|une|des) demandes?\b(?! (?:bloquante|critique))/g]];

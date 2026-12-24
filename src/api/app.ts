@@ -7,12 +7,17 @@ import { sendAlerts } from './alerts.ts';
 import { sendLetter } from './kernel/mail.ts';
 import { openapi } from './openapi.ts';
 import { adminRoutes } from './modules/admin.ts';
+import { catalogue } from './modules/agents/desk.ts';
+import { agentRoutes } from './modules/agents/routes.ts';
+import { agentJobs, trimSteps } from './modules/agents/runner.ts';
+import { aiRoutes } from './modules/ai/admin.ts';
 import { affairRoutes } from './modules/affairs.ts';
 import { analysisJobs, analysisRoutes } from './modules/analysis.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { clientRoutes } from './modules/clients.ts';
 import { deckJobs, deckRoutes } from './modules/decks.ts';
 import { documentJobs, documentRoutes } from './modules/documents.ts';
+import { insightRoutes } from './modules/insights.ts';
 import { knowledgeRoutes } from './modules/knowledge.ts';
 import { offerJobs, offerRoutes } from './modules/offers.ts';
 import { platformRoutes } from './modules/platform/routes.ts';
@@ -21,15 +26,17 @@ import { auditJobs, qualityRoutes } from './modules/quality.ts';
 import { reportingRoutes } from './modules/reporting.ts';
 import { drainIndex, searchRoutes } from './modules/search.ts';
 import { sessionRoutes } from './modules/session.ts';
+import { skillRoutes } from './modules/skills.ts';
 import { staffingRoutes } from './modules/staffing.ts';
 import { subscriptionRoutes } from './modules/subscription.ts';
 import { taskJobs, taskRoutes } from './modules/tasks.ts';
 import { autoAdvance, chaseLate } from './modules/workflow-engine.ts';
 import { workflowRoutes } from './modules/workflows.ts';
 
-export const ROUTES: Route[] = [...sessionRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...subscriptionRoutes, ...platformRoutes, ...adminRoutes];
-export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
-const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel' };
+export const ROUTES: Route[] = [...sessionRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...subscriptionRoutes, ...platformRoutes, ...adminRoutes];
+export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await trimSteps(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
+const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel', agent: 'La mission d’un agent', offres: 'La recherche d’offres' };
+catalogue.routes = ROUTES;
 
 // Une étape automatique se franchit dès que l'écriture qui la complète est faite, qu'elle vienne d'une personne ou d'un travail de fond.
 afterAffairWrite.push(async (host, db, affair, requestId) => { if ((await db.one<{ auto: boolean }>(`select auto_step as auto from affairs where id = $1`, [affair.id]))?.auto) await autoAdvance(host, db, affair.id, requestId); });

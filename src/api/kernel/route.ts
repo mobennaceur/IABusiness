@@ -44,6 +44,8 @@ export interface Ctx<B = unknown, Q = unknown> {
   /** Permission dans l'affaire courante, ou au niveau du profil hors affaire. */
   can(p: Permission): boolean;
   need(p: Permission, message?: string): void;
+  /** Appelle une autre route de l'entreprise avec les mêmes droits, les mêmes contrôles et la même transaction. */
+  call<T = any>(method: Route['method'], path: string, body?: unknown, query?: Record<string, string>): Promise<T>;
 }
 
 export interface Route {
@@ -97,6 +99,49 @@ function gateSubscription(host: Host, user: Principal, r: Route): void {
   throw new AppError(402, 'abonnement', over ? 'La période d’essai est terminée. Vos données restent consultables ; activez l’abonnement pour continuer à travailler.' : 'L’abonnement de votre entreprise est suspendu. Vos données restent consultables et exportables.');
 }
 
+/** Ce qui identifie l'appel, une fois la personne reconnue. */
+type Caller = Pick<Ctx, 'core' | 'host' | 'user' | 'operator' | 'via' | 'requestId' | 'request' | 'sessionId'>;
+interface Input { params: Record<string, string>; raw: unknown; unreadable?: boolean; query: Record<string, string> }
+const patterns = new WeakMap<Route, RegExp>();
+const patternOf = (r: Route): RegExp => patterns.get(r) ?? patterns.set(r, new RegExp(`^${r.path.replace(/[.]/g, '\\.').replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`)).get(r)!;
+/** Retrouve la route d'un chemin déjà rempli. Une adresse fixe passe avant une adresse à paramètre. */
+export function findRoute(routes: Route[], method: string, path: string): { route: Route; params: Record<string, string> } | null {
+  const hits = routes.flatMap((route) => { const m = route.method === method ? path.match(patternOf(route)) : null; return m ? [{ route, params: { ...m.groups } as Record<string, string> }] : []; });
+  return hits.sort((a, b) => Object.keys(a.params).length - Object.keys(b.params).length)[0] ?? null;
+}
+/** Contrôle les droits et la saisie, puis exécute le gestionnaire. Sert à un appel venu du réseau comme à un appel interne. */
+async function invoke(routes: Route[], r: Route, who: Caller, db: Db, input: Input): Promise<unknown> {
+  const { user, operator, host } = who, { raw } = input, ctx = { ...who, db, params: input.params, sent: new Set(raw && typeof raw === 'object' ? Object.keys(raw) : []), can: (p: Permission) => user?.permissions.has(p) ?? false } as unknown as Ctx;
+  ctx.need = (p, message) => { if (!ctx.can(p)) throw forbidden(message); };
+  ctx.call = async (method, path, body, query) => {
+    const hit = findRoute(routes, method, path);
+    if (!hit || (typeof hit.route.access === 'object' && 'plateforme' in hit.route.access) || hit.route.access === 'public') throw new AppError(404, 'introuvable', 'Cette opération n’existe pas.');
+    if (hit.route.feature && !host.tenant.features.has(hit.route.feature)) throw new AppError(403, 'fonction', `« ${FEATURES[hit.route.feature].label} » n’est pas ouvert pour votre entreprise.`);
+    if (hit.route.external && !r.external) throw new AppError(409, 'appel_externe', 'Cette opération appelle un service externe : lancez-la directement.');
+    return (await invoke(routes, hit.route, who, db, { params: hit.params, raw: body, query: query ?? {} })) as any;
+  };
+  if (typeof r.access === 'object') {
+    if ('plateforme' in r.access) {
+      const need = r.access.plateforme;
+      if (need !== 'connecte' && !(Array.isArray(need) ? need : [need]).some((p) => operator!.permissions.has(p))) throw forbidden();
+    } else if ('affaire' in r.access) {
+      const { affair, relation } = await loadAffair(db, user, ctx.params.affairId!);
+      Object.assign(ctx, { affair, relation, reach: reachOf(relation), can: (p: Permission) => canInAffair(user, relation, p) });
+      const need = r.access.affaire;
+      if (need !== 'lecture' && !(Array.isArray(need) ? need : [need]).some((p) => ctx.can(p))) throw forbidden();
+    } else {
+      const need = r.access.profil;
+      if (!(Array.isArray(need) ? need : [need]).some((p) => user.permissions.has(p))) throw forbidden();
+    }
+  }
+  ctx.query = parse(r.query, input.query, 'Paramètres');
+  if (input.unreadable) throw invalid('Le corps de la requête n’est pas un JSON lisible.');
+  ctx.body = parse(r.body, raw, 'Saisie');
+  const out = await r.handler(ctx);
+  if (ctx.affair && r.method !== 'GET') for (const next of afterAffairWrite) await next(host, db, ctx.affair, who.requestId);
+  return out;
+}
+
 export function mount(core: Core, routes: Route[]): Hono {
   const app = new Hono();
   for (const r of routes) {
@@ -116,34 +161,8 @@ export function mount(core: Core, routes: Route[]): Hono {
       let raw: unknown, unreadable = false;
       if (r.body) raw = await request.json().catch(() => { unreadable = true; });
 
-      const run = async (db: Db) => {
-        const user = auth?.user as Principal;
-        const ctx = {
-          core, host: auth?.host, db, user, operator: desk?.operator, via: auth?.via, requestId, request, params: c.req.param() as Record<string, string>, sent: new Set(raw && typeof raw === 'object' ? Object.keys(raw) : []), sessionId: auth?.sessionId ?? desk?.sessionId ?? null,
-          can: (p: Permission) => user?.permissions.has(p) ?? false,
-        } as unknown as Ctx;
-        ctx.need = (p, message) => { if (!ctx.can(p)) throw forbidden(message); };
-        if (typeof r.access === 'object') {
-          if ('plateforme' in r.access) {
-            const need = r.access.plateforme;
-            if (need !== 'connecte' && !(Array.isArray(need) ? need : [need]).some((p) => desk!.operator.permissions.has(p))) throw forbidden();
-          } else if ('affaire' in r.access) {
-            const { affair, relation } = await loadAffair(db, user, ctx.params.affairId!);
-            Object.assign(ctx, { affair, relation, reach: reachOf(relation), can: (p: Permission) => canInAffair(user, relation, p) });
-            const need = r.access.affaire;
-            if (need !== 'lecture' && !(Array.isArray(need) ? need : [need]).some((p) => ctx.can(p))) throw forbidden();
-          } else {
-            const need = r.access.profil;
-            if (!(Array.isArray(need) ? need : [need]).some((p) => user.permissions.has(p))) throw forbidden();
-          }
-        }
-        ctx.query = parse(r.query, Object.fromEntries(new URL(request.url).searchParams), 'Paramètres');
-        if (unreadable) throw invalid('Le corps de la requête n’est pas un JSON lisible.');
-        ctx.body = parse(r.body, raw, 'Saisie');
-        const out = await r.handler(ctx);
-        if (ctx.affair && r.method !== 'GET') for (const next of afterAffairWrite) await next(ctx.host, db, ctx.affair, requestId);
-        return out;
-      };
+      const who = { core, host: auth?.host, user: auth?.user, operator: desk?.operator, via: auth?.via, requestId, request, sessionId: auth?.sessionId ?? desk?.sessionId ?? null } as unknown as Caller;
+      const run = (db: Db) => invoke(routes, r, who, db, { params: c.req.param() as Record<string, string>, raw, unreadable, query: Object.fromEntries(new URL(request.url).searchParams) });
       const base = auth?.host.db ?? core.platform, out = r.method === 'GET' || r.external ? await run(base) : await base.tx(run);
       if (r.method !== 'GET') core.kick();
       if (out instanceof Response) return out;

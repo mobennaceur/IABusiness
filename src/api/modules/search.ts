@@ -31,15 +31,15 @@ export const sources: Partial<Record<SourceKind, { all(db: Db): Promise<string[]
   },
   connaissance: {
     async all(db) { return (await db.q<any>(`select id from knowledge where status = 'publie'`)).map((x) => x.id); },
-    async read(db, id) { return (await db.q<any>(`select title, body, source_label, tags from knowledge where id = $1 and status = 'publie'`, [id])).map((k) => ({ part: 'texte', title: k.title, place: k.sourceLabel, text: `${k.title}. ${k.body}${k.tags.length ? ` ${k.tags.join(', ')}` : ''}` })); },
+    async read(db, id) { return (await db.q<any>(`select title, body, source_label, tags from knowledge where id = $1 and status = 'publie'`, [id])).map((k) => ({ part: 'texte', title: k.title, place: k.sourceLabel, text: `${k.title}. ${k.body}${k.tags.length ? `\n${k.tags.join(', ')}` : ''}` })); },
   },
   consultant: {
     async all(db) { return (await db.q<any>(`select id from consultants where active`)).map((x) => x.id); },
     async read(db, id) { return (await db.q<any>(`select first_name, last_name, title, seniority, years, skills, certifications, experiences, city from consultants where id = $1 and active`, [id])).map((k) => ({ part: 'fiche', title: `${k.firstName} ${k.lastName}`, place: k.title, text: `${k.title}, ${k.years} ans d’expérience. Compétences : ${(k.skills as any[]).map((s) => s.name ?? s).join(', ')}. Certifications : ${k.certifications.join(', ') || 'aucune'}. ${(k.experiences as any[]).map((x) => [x.title ?? x.role, x.client ?? x.context, x.summary ?? x.description].filter(Boolean).join(', ')).join('. ')}` })); },
   },
   reponse: {
-    async all(db) { return (await db.q<any>(`select distinct d.task_id as id from deliverables d join deliverable_versions v on v.deliverable_id = d.id and v.status = 'valide' where length(v.content) > 40`)).map((x) => x.id); },
-    async read(db, id) { return (await db.q<any>(`select distinct on (d.id) d.id, d.affair_id, d.title, t.title as task, v.content from deliverables d join tasks t on t.id = d.task_id join deliverable_versions v on v.deliverable_id = d.id and v.status = 'valide' where d.task_id = $1 and length(v.content) > 40 order by d.id, v.version desc`, [id])).flatMap((d) => chunk(d.content).map((text, i) => ({ part: `${d.id}/${i}`, affairId: d.affairId, title: d.title, place: d.task, text }))); },
+    async all(db) { return (await db.q<any>(`select distinct d.task_id as id from deliverables d join deliverable_versions v on v.deliverable_id = d.id and v.status = 'valide' where length(v.content) > 200`)).map((x) => x.id); },
+    async read(db, id) { return (await db.q<any>(`select distinct on (d.id) d.id, d.affair_id, d.title, t.title as task, v.content from deliverables d join tasks t on t.id = d.task_id join deliverable_versions v on v.deliverable_id = d.id and v.status = 'valide' where d.task_id = $1 and length(v.content) > 200 order by d.id, v.version desc`, [id])).flatMap((d) => chunk(d.content).map((text, i) => ({ part: `${d.id}/${i}`, affairId: d.affairId, title: d.title, place: d.task, text }))); },
   },
 };
 /** Découpe un long texte en morceaux d'environ neuf cents signes, aux fins de paragraphe ou de phrase. */
@@ -94,8 +94,9 @@ export const WORD_WEIGHT = 0.35;
 export const relevance = (near: number, words: number): number => near + words * WORD_WEIGHT;
 /** Deux listes, l'une par les mots, l'autre par le sens, réunies puis notées sur le texte complet. */
 export async function search(host: Host, db: Db, question: string, o: SearchOptions = {}): Promise<Hit[]> {
-  const model = await embedderOf(host), [q] = await model.embed([question]), terms = [...new Set(stems(question))].filter((t) => t.length > 2).slice(0, 40), own = terms, kinds = allowedKinds(o.user, o.kinds), limit = o.limit ?? 12;
-  if (!kinds.length || (!terms.length && isBlank(q!))) return [];
+  // Un service de vecteurs externe en panne ne coupe pas la recherche : elle se fait alors par les mots.
+  const model = await embedderOf(host), q = await model.embed([question]).then((v) => v[0]!, () => new Int8Array(1)), terms = [...new Set(stems(question))].filter((t) => t.length > 2).slice(0, 40), own = terms, kinds = allowedKinds(o.user, o.kinds), limit = o.limit ?? 12;
+  if (!kinds.length || (!terms.length && isBlank(q))) return [];
   const p: unknown[] = [kinds], $ = (v: unknown) => `$${p.push(v)}`, w = [`s.kind = any($1::text[])`];
   if (o.affairId) w.push(`s.affair_id = ${$(o.affairId)}`);
   if (o.exclude) w.push(`s.affair_id is distinct from ${$(o.exclude)}`);
@@ -107,9 +108,9 @@ export async function search(host: Host, db: Db, question: string, o: SearchOpti
   }
   const where = w.join(' and '), cols = `s.id, s.kind, s.ref_id, s.part, s.affair_id, s.title, s.place, s.page, s.text, s.vector`, ts = terms.map((t) => `${t.replace(/[^a-z0-9]/g, '')}:*`).filter((t) => t.length > 4).join(' | ');
   const base = [...p], byWords = ts ? db.q<any>(`select ${cols} from search_index s where ${where} and s.tsv @@ to_tsquery('french', $${base.length + 1}) order by ts_rank_cd(s.tsv, to_tsquery('french', $${base.length + 1})) desc limit 80`, [...base, ts]) : [];
-  const bySense = isBlank(q!) ? [] : db.q<any>(`select ${cols} from search_index s where ${where} and s.model = $${base.length + 1} and s.signature is not null order by bit_count(s.signature # $${base.length + 2}::bit(256)) limit 200`, [...base, model.id, signature(q!)]);
+  const bySense = isBlank(q) ? [] : db.q<any>(`select ${cols} from search_index s where ${where} and s.model = $${base.length + 1} and s.signature is not null order by bit_count(s.signature # $${base.length + 2}::bit(256)) limit 200`, [...base, model.id, signature(q)]);
   const rows = new Map<string, any>(); for (const r of [...(await byWords), ...(await bySense)]) rows.set(r.id, r);
-  let hits: Hit[] = [...rows.values()].map(({ vector, ...r }) => { const near = vector && !isBlank(q!) ? Math.max(cosine(q!, new Int8Array(vector.buffer, vector.byteOffset, vector.byteLength)), 0) : 0, words = containment(own, new Set(stems(`${r.title} ${r.text}`))); return { ...r, near, words, score: relevance(near, words) }; });
+  let hits: Hit[] = [...rows.values()].map(({ vector, ...r }) => { const near = vector && !isBlank(q) ? Math.max(cosine(q, new Int8Array(vector.buffer, vector.byteOffset, vector.byteLength)), 0) : 0, words = containment(own, new Set(stems(`${r.title} ${r.text}`))); return { ...r, near, words, score: relevance(near, words) }; });
   hits.sort((a, b) => b.score - a.score); hits = hits.filter((h) => h.score >= (o.floor ?? 0.22)).slice(0, limit * 3);
   if (o.user && hits.some((h) => h.affairId)) hits = await openHits(db, o.user, hits);
   return hits.slice(0, limit);

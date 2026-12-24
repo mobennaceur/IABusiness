@@ -4,7 +4,7 @@ import { REQUIREMENT_CATEGORIES, SERVICE_TYPES } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import { EMPTY_OFFER, missingForReview, OFFER_FIELDS, completeness, type OfferContent, type OfferField } from '@shared/offers.ts';
 import { topicsOf } from '@engine/analysis/rules.ts';
-import { matchOffers as compare, type OfferSide, type Proof, type Requirement } from '@engine/coverage.ts';
+import { isEvidence, matchOffers as compare, type OfferSide, type Proof, type Requirement } from '@engine/coverage.ts';
 import { checkSignature, extension, mimeOf, parseDocument } from '@engine/documents/parse.ts';
 import { normalize, stems } from '@engine/text.ts';
 import type { Host } from '../kernel/core.ts';
@@ -76,7 +76,7 @@ export async function requirementsOf(host: Host, db: Db, affairId: string): Prom
 }
 export async function offerSides(db: Db, model: string): Promise<(OfferSide & { versionId: string; name: string })[]> {
   const offers = await db.q<any>(`select o.id, v.id as version_id, v.name, v.service_types, v.sectors, v.problems, v.needs, v.skills, v.positioning from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' where o.status = 'active'`), rows = await db.q<any>(`select ref_id, part, place, page, text, vector from search_index where kind = 'offre' and model = $1 and vector is not null and part not like 'fiche/problems/%'`, [model]), by = Map.groupBy(rows, (r) => r.refId as string);
-  return offers.map((o) => { const proofs: Proof[] = (by.get(o.id) ?? []).map((r) => ({ ref: r.part, place: r.place, page: r.page, text: r.text, source: r.part.startsWith('pdf/') ? 'pdf' : 'fiche', vector: new Int8Array(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength), stems: new Set(stems(r.text)), topics: topicsOf(normalize(r.text)) })); return { offerId: o.id, versionId: o.versionId, name: o.name, proofs, topics: new Set(topicsOf(normalize([o.name, o.positioning, ...o.problems, ...o.needs, ...o.skills].join('. '))).slice(0, 5)), serviceTypes: o.serviceTypes, sectors: o.sectors }; });
+  return offers.map((o) => { const proofs: Proof[] = (by.get(o.id) ?? []).filter((r) => !r.part.startsWith('pdf/') || isEvidence(r.place, r.text)).map((r) => ({ ref: r.part, place: r.place, page: r.page, text: r.text, source: r.part.startsWith('pdf/') ? 'pdf' : 'fiche', vector: new Int8Array(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength), stems: new Set(stems(r.text)), topics: topicsOf(normalize(r.text)) })); return { offerId: o.id, versionId: o.versionId, name: o.name, proofs, topics: new Set(topicsOf(normalize([o.name, o.positioning, ...o.problems, ...o.needs, ...o.skills].join('. '))).slice(0, 5)), serviceTypes: o.serviceTypes, sectors: o.sectors }; });
 }
 /** Propose à une affaire les offres qui la concernent. Une décision déjà prise reste telle quelle ; seuls les chiffres sont mis à jour. */
 export async function matchOffers(host: Host, affairId: string): Promise<{ kept: number; seen: number }> {
@@ -109,7 +109,7 @@ export const offerRoutes: Route[] = [
   route({ method: 'POST', path: '/offres/:id/version', tag, feature, summary: 'Ouvrir une nouvelle version', access: manage, async handler(c) {
     const o = await mine(c); if (o.open) throw conflict('Une version est déjà ouverte.'); const live = (await c.db.one<any>(`select * from offer_versions where offer_id = $1 order by number desc limit 1`, [o.id]))!, id = newId('ofv');
     await c.db.insert('offer_versions', { id, offerId: o.id, number: live.number + 1, ...contentOf(live), pdfKey: live.pdfKey, pdfName: live.pdfName, pdfSize: live.pdfSize, pdfSha256: live.pdfSha256, pdfPages: live.pdfPages, pdfChars: live.pdfChars, pdfError: live.pdfError, createdBy: c.user.id });
-    await c.db.q(`insert into offer_passages (id, version_id, ordinal, page, section, text) select 'ofp_' || substr(md5(random()::text || id), 1, 20), $1, ordinal, page, section, text from offer_passages where version_id = $2`, [id, live.id]); await c.db.q(`insert into offer_files (id, version_id, name, mime, size, blob_key, created_by) select 'off_' || substr(md5(random()::text || id), 1, 20), $1, name, mime, size, blob_key, created_by from offer_files where version_id = $2`, [id, live.id]);
+    await c.db.q(`insert into offer_passages (id, version_id, ordinal, page, section, text) select 'ofp_' || substr(md5(random()::text || id), 1, 20), $1, ordinal, page, section, text from offer_passages where version_id = $2`, [id, live.id]); await c.db.q(`insert into offer_files (id, version_id, name, mime, size, blob_key, created_by) select 'ofi_' || substr(md5(random()::text || id), 1, 20), $1, name, mime, size, blob_key, created_by from offer_files where version_id = $2`, [id, live.id]);
     await log(c, 'versionner', o.id, `Offre ${o.reference} : version ${live.number + 1} ouverte`); return { versionId: id, number: live.number + 1 };
   } }),
   route({ method: 'PATCH', path: '/offres/:id/brouillon', tag, feature, summary: 'Modifier la version ouverte', access: manage, body: offerContent.partial().extend({ note: z.string().trim().max(400).nullish(), seen: z.string().optional().describe('Horodatage de la version ouverte à l’écran') }), async handler(c) {

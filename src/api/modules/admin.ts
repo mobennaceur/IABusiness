@@ -16,6 +16,7 @@ import { alphabetical } from '../kernel/order.ts';
 import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
+import { AGENT_KEYS, type AgentKey } from '@shared/agents.ts';
 import { PURPOSES, type AiSettings, type Purpose } from './ai/gateway.ts';
 import { matches, reasons, redesignate, type ApprovalContext } from './approvals.ts';
 import { PERSON } from './common.ts';
@@ -78,11 +79,15 @@ const policyInput = z.object({ name: z.string().trim().min(3).max(120), objectTy
 /** Un objet sans circuit actif ne pourrait plus être validé du tout. */
 async function keepPolicies(db: Db): Promise<void> { for (const [k, label] of Object.entries(POLICY_OBJECTS)) if (!(await db.one(`select 1 from approval_policies where object_type = $1 and active and conditions = '{}'::jsonb limit 1`, [k]))) throw conflict(`Gardez un circuit actif sans condition pour « ${label} » : il s’applique quand aucun autre ne convient.`); }
 
+const purpose = z.enum(Object.keys(PURPOSES) as [Purpose, ...Purpose[]]);
 const SETTINGS: Record<string, { permission: Permission; schema: z.ZodType }> = {
   cabinet: { permission: 'admin.organisation', schema: z.object({ name: z.string().trim().min(2).max(120), tagline: z.string().trim().max(200).default('') }) },
   seuils: { permission: 'admin.workflows', schema: z.object({ revalidationPct: z.number().min(0).max(50), minMarginRate: z.number().min(0).max(0.9), alertDays: z.number().int().min(1).max(60), bufferDays: z.number().int().min(0).max(30), approvalReminderDays: z.number().int().min(1).max(30), billableDaysPerMonth: z.number().min(10).max(23) }) },
   facteurs: { permission: 'admin.referentiels', schema: z.object({ scale: z.object({ 1: z.number().min(-30).max(0), 2: z.literal(0), 3: z.number().min(0).max(60), 4: z.number().min(0).max(80), 5: z.number().min(0).max(100) }), cap: z.number().min(0).max(150) }) },
-  ia: { permission: 'admin.ia', schema: z.object({ enabled: z.boolean(), monthlyBudgetUsd: z.number().min(0).max(100_000), models: z.object(Object.fromEntries(Object.keys(PURPOSES).map((k) => [k, z.string().regex(/^claude-/, 'identifiant de modèle Claude attendu')])) as Record<Purpose, z.ZodString>), prices: z.record(z.string(), z.tuple([z.number().min(0), z.number().min(0)])) }).refine((x) => Object.values(x.models).every((m) => x.prices[m]), 'chaque modèle utilisé doit avoir un prix') },
+  ia: { permission: 'admin.ia', schema: z.object({ enabled: z.boolean(), monthlyBudgetUsd: z.number().min(0).max(100_000), models: z.partialRecord(purpose, z.string().regex(/^claude-/, 'identifiant de modèle Claude attendu')), prices: z.record(z.string(), z.tuple([z.number().min(0), z.number().min(0)])), routes: z.partialRecord(purpose, z.object({ provider: z.string(), model: z.string().min(1).max(200) })).optional(), embeddings: z.object({ provider: z.string(), model: z.string().min(1).max(200) }).nullish() }).refine((x) => Object.values(x.models).every((m) => x.prices[m!]), 'chaque modèle utilisé doit avoir un prix') },
+  agents: { permission: 'admin.ia', schema: z.object({ off: z.array(z.enum(AGENT_KEYS as [AgentKey, ...AgentKey[]])).max(8), notes: z.partialRecord(z.enum(AGENT_KEYS as [AgentKey, ...AgentKey[]]), z.string().trim().max(3000)), maxSteps: z.number().int().min(2).max(40), keepDays: z.number().int().min(7).max(3650) }) },
+  prevision: { permission: 'admin.ia', schema: z.object({ baseRate: z.number().min(0.02).max(0.95) }) },
+  offres: { permission: 'admin.workflows', schema: z.object({ selfPublish: z.boolean() }) },
 };
 
 /* ---------- Sauvegarde ---------- */
@@ -96,7 +101,7 @@ export async function backup(host: Host, db: Db): Promise<object> {
   for (const { name } of await tenantTables(db, TRANSIENT)) tables[name] = (await db.q<any>(`select to_jsonb(x) - 'tsv' - 'tenant_id'${SECRET.map((k) => ` - '${k}'`).join('')}${name === 'blobs' ? ` - 'bytes'` : ''} as r${name === 'blobs' ? ', key' : ''} from ${name} x`)).map((x) => x.r);
   // Le contenu des fichiers passe par le stockage choisi, en base ou sur disque.
   const files = new Map<string, string>();
-  for (const { key } of await db.q<{ key: string }>(`select blob_key as key from document_versions union select photo_key from users where photo_key is not null`)) try { files.set(key, b64(await host.blobs.get(db, key))); } catch { /* fichier absent du stockage : la fiche du document reste sauvegardée */ }
+  for (const { key } of await db.q<{ key: string }>(`select blob_key as key from document_versions union select photo_key from users where photo_key is not null union select pdf_key from offer_versions where pdf_key is not null union select blob_key from offer_files`)) try { files.set(key, b64(await host.blobs.get(db, key))); } catch { /* fichier absent du stockage : la fiche du document reste sauvegardée */ }
   delete tables.blobs;
   return { format: 'adjugo-sauvegarde', version: 2, entreprise: host.tenant.name, at: new Date().toISOString(), tables, fichiers: Object.fromEntries(files) };
 }

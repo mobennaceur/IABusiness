@@ -1,78 +1,85 @@
-/** Passerelle unique vers Claude : choix du modèle, plafond de dépense, traçabilité, sorties structurées validées. Aucun autre module n'appelle l'API. */
+/** Passerelle unique vers les modèles de langage : choix du fournisseur et du modèle, plafond de dépense, traçabilité, sorties structurées validées. Aucun autre module n'appelle une API de modèle. */
 import type { z } from 'zod';
 import { dropNulls, strictSchema } from '@engine/ai/schema.ts';
 import { PROMPT_VERSION } from '@engine/ai/prompts.ts';
+import type { Core } from '../../kernel/core.ts';
+import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError } from '../../kernel/errors.ts';
-import { newId } from '../../kernel/crypto.ts';
+import { anthropic, explain, openaiCompatible, type LlmMessage, type LlmProvider, type LlmReply, type ToolSpec } from './providers.ts';
 
-export type Purpose = 'analyse' | 'taches' | 'audit' | 'chiffrage' | 'redaction' | 'matching' | 'connaissance';
-export const PURPOSES: Record<Purpose, string> = { analyse: 'Analyse documentaire', taches: 'Plan de travail', audit: 'Audit qualité', chiffrage: 'Aide au chiffrage', redaction: 'Rédaction et deck', matching: 'Lecture des missions', connaissance: 'Réutilisation des REX' };
-export interface AiSettings { enabled: boolean; monthlyBudgetUsd: number; models: Record<Purpose, string>; prices: Record<string, [number, number]> }
-export interface AiRequest<T> { purpose: Purpose; system: string; /** Matière volumineuse, mise en cache entre deux appels. */ context?: string; prompt: string; schema: z.ZodType<T>; effort?: 'low' | 'medium' | 'high'; maxTokens?: number; affairId?: string | null; userId?: string | null }
-export interface AiStatus { ready: boolean; reason: string | null; source: 'serveur' | 'session' | null; spentUsd: number; settings: AiSettings }
+export type Purpose = 'analyse' | 'taches' | 'audit' | 'chiffrage' | 'redaction' | 'matching' | 'connaissance' | 'agents' | 'assistant';
+export const PURPOSES: Record<Purpose, string> = { analyse: 'Analyse documentaire', taches: 'Plan de travail', audit: 'Audit qualité', chiffrage: 'Aide au chiffrage', redaction: 'Rédaction et deck', matching: 'Lecture des missions', connaissance: 'Réutilisation des REX', agents: 'Missions d’agents', assistant: 'Assistant' };
+/** `routes` : fournisseur de l'entreprise choisi pour un usage. Sans choix, le modèle de `models` part chez le fournisseur du serveur. */
+export interface AiSettings { enabled: boolean; monthlyBudgetUsd: number; models: Partial<Record<Purpose, string>>; prices: Record<string, [number, number]>; routes?: Partial<Record<Purpose, { provider: string; model: string }>>; embeddings?: { provider: string; model: string } | null }
+export interface AiRequest<T> { purpose: Purpose; system: string; /** Matière volumineuse, mise en cache entre deux appels. */ context?: string; prompt: string; schema: z.ZodType<T>; effort?: 'low' | 'medium' | 'high'; maxTokens?: number; affairId?: string | null; userId?: string | null; runId?: string | null }
+export type AiSource = 'serveur' | 'session' | 'entreprise';
+export interface AiStatus { ready: boolean; reason: string | null; source: AiSource | null; spentUsd: number; settings: AiSettings; model: string | null }
+export interface ProviderModel { id: string; /** Prix en dollars par million de jetons. */ input: number; output: number; embeddings?: boolean }
+interface Way { provider: LlmProvider; model: string; prices: [number, number]; source: AiSource }
 
 /** Modèles dont la lecture de cache est facturée 5 % du prix d'entrée au lieu de 10 % (tarif public relevé en décembre 2026). */
 const CHEAP_CACHE = /^claude-(opus|sonnet)-5-6/;
-
 export class AiUnavailable extends AppError { constructor(message: string) { super(503, 'ia_indisponible', message); } }
-
-const explain = (e: any): string => {
-  const s = e?.status as number | undefined;
-  if (s === 401) return 'La clé d’API Claude est refusée. Vérifiez-la, ou contrôlez que votre organisation autorise les appels depuis un navigateur.';
-  if (s === 403) return 'Cette clé d’API n’a pas accès au modèle demandé.';
-  if (s === 429) return 'Limite de débit atteinte sur l’API Claude. L’opération sera relancée.';
-  if (s === 529 || s === 503) return 'L’API Claude est momentanément surchargée. L’opération sera relancée.';
-  if (s === 400) return `Requête refusée par l’API Claude : ${String(e?.error?.error?.message ?? e?.message ?? '').slice(0, 300)}`;
-  if (!s) return 'L’API Claude est injoignable. Vérifiez la connexion.';
-  return `Erreur ${s} de l’API Claude.`;
-};
 
 export class AiGateway {
   private sessionKey: string | null = null;
+  private core: Pick<Core, 'vault' | 'net'> | null = null;
   constructor(private serverKey: string | null, private browser: boolean, private options: { baseURL?: string; fetch?: typeof fetch } = {}) {}
+  /** Coffre et sortie réseau de l'hôte, pour les fournisseurs propres à une entreprise. */
+  attach(core: Pick<Core, 'vault' | 'net'>): void { this.core = core; }
 
   /** Clé saisie par l'utilisateur en mode autonome : gardée en mémoire, jamais écrite. */
   setSessionKey(key: string | null): void { this.sessionKey = key?.trim() || null; }
-  get source(): AiStatus['source'] { return this.serverKey ? 'serveur' : this.sessionKey ? 'session' : null; }
+  get source(): AiSource | null { return this.serverKey ? 'serveur' : this.sessionKey ? 'session' : null; }
 
   async settings(db: Db): Promise<AiSettings> { return (await db.one<{ value: AiSettings }>(`select value from settings where key = 'ia'`))!.value; }
   async spent(db: Db): Promise<number> { return (await db.one<{ n: number }>(`select coalesce(sum(cost_usd), 0)::float8 as n from ai_calls where at >= date_trunc('month', now())`))!.n; }
-  async status(db: Db): Promise<AiStatus> {
-    const settings = await this.settings(db), spentUsd = await this.spent(db);
-    const reason = !settings.enabled ? 'L’usage de Claude est désactivé en administration.' : !this.source ? (this.browser ? 'Aucune clé d’API Claude n’est renseignée pour cette session.' : 'La variable ANTHROPIC_API_KEY n’est pas définie sur le serveur.') : spentUsd >= settings.monthlyBudgetUsd ? 'Le budget mensuel d’IA est atteint.' : null;
-    return { ready: !reason, reason, source: this.source, spentUsd, settings };
+  /** Ouvre un fournisseur déclaré par l'entreprise. */
+  async open(p: { name: string; kind: string; baseUrl: string | null; apiVersion: string | null; secret: string | null }): Promise<LlmProvider> {
+    const key = p.secret ? await this.core!.vault.open(p.secret) : null, net = this.core!.net;
+    if (p.kind === 'anthropic') return anthropic({ key: key ?? '', name: p.name, browser: this.browser, fetch: net, ...(p.baseUrl ? { baseURL: p.baseUrl } : {}) });
+    if (!p.baseUrl) throw new AppError(409, 'ia_erreur', `L’adresse du fournisseur « ${p.name} » n’est pas renseignée.`);
+    return openaiCompatible({ key, baseURL: p.baseUrl, fetch: net, name: p.name, azure: p.kind === 'azure' ? (p.apiVersion ?? '2024-10-21') : null });
+  }
+  /** Fournisseur et modèle pour un usage : celui de l'entreprise s'il est réglé, sinon celui du serveur. */
+  private async way(db: Db, purpose: Purpose, settings: AiSettings): Promise<Way | null> {
+    const chosen = settings.routes?.[purpose];
+    if (chosen && this.core) {
+      const p = await db.one<any>(`select * from ai_providers where id = $1 and active`, [chosen.provider]);
+      if (p) { const m = (p.models as ProviderModel[]).find((x) => x.id === chosen.model); return { provider: await this.open(p), model: chosen.model, prices: [m?.input ?? 0, m?.output ?? 0], source: 'entreprise' }; }
+    }
+    const key = this.serverKey ?? this.sessionKey, model = settings.models[purpose] ?? settings.models.analyse ?? 'claude-opus-5-6';
+    return key ? { provider: anthropic({ key, browser: this.browser, ...this.options }), model, prices: settings.prices[model] ?? [0, 0], source: this.source! } : null;
+  }
+  async status(db: Db, purpose: Purpose = 'analyse'): Promise<AiStatus> {
+    const settings = await this.settings(db), spentUsd = await this.spent(db), way = settings.enabled ? await this.way(db, purpose, settings).catch(() => null) : null;
+    const reason = !settings.enabled ? 'L’usage de l’IA est désactivé en administration.' : !way ? (this.browser ? 'Aucune clé d’API Claude n’est renseignée pour cette session.' : 'Aucun modèle n’est branché : ajoutez un fournisseur en administration, ou définissez ANTHROPIC_API_KEY sur le serveur.') : spentUsd >= settings.monthlyBudgetUsd ? 'Le budget mensuel d’IA est atteint.' : null;
+    return { ready: !reason, reason, source: way?.source ?? this.source, spentUsd, settings, model: way?.model ?? null };
   }
 
-  async run<T>(db: Db, r: AiRequest<T>): Promise<{ data: T; model: string }> {
-    const status = await this.status(db);
+  /** Un échange avec le modèle, compté et tracé. `converse` rend la réponse telle quelle ; `run` impose une forme et la contrôle. */
+  async converse(db: Db, r: { purpose: Purpose; system: string; messages: LlmMessage[]; tools?: ToolSpec[]; schema?: object; effort?: 'low' | 'medium' | 'high'; maxTokens?: number; affairId?: string | null; userId?: string | null; runId?: string | null }): Promise<{ reply: LlmReply; model: string; costUsd: number; log(status: string, error?: string): Promise<void> }> {
+    const status = await this.status(db, r.purpose);
     if (status.reason) throw new AiUnavailable(status.reason);
-    const model = status.settings.models[r.purpose], [pin, pout] = status.settings.prices[model] ?? [0, 0], started = Date.now(), id = newId('ia');
-    const log = (x: Record<string, unknown>) => db.insert('ai_calls', { id, userId: r.userId ?? null, affairId: r.affairId ?? null, purpose: r.purpose, model, promptVersion: PROMPT_VERSION, durationMs: Date.now() - started, ...x });
-    try {
-      const { default: Anthropic } = await import('@anthropic-ai/sdk');
-      const client = new Anthropic({ apiKey: this.serverKey ?? this.sessionKey, dangerouslyAllowBrowser: this.browser, maxRetries: 2, ...this.options });
-      const stream = client.messages.stream({
-        model, max_tokens: r.maxTokens ?? 32_000,
-        system: [{ type: 'text', text: r.system }],
-        messages: [{ role: 'user', content: [...(r.context ? [{ type: 'text' as const, text: r.context, cache_control: { type: 'ephemeral' as const } }] : []), { type: 'text' as const, text: r.prompt }] }],
-        output_config: { effort: r.effort ?? 'medium', format: { type: 'json_schema', schema: strictSchema(r.schema) } },
-      });
-      const m = await stream.finalMessage(), u = m.usage, cached = u.cache_read_input_tokens ?? 0, written = u.cache_creation_input_tokens ?? 0;
-      const usage = { inputTokens: u.input_tokens + cached + written, cachedTokens: cached, outputTokens: u.output_tokens, costUsd: (u.input_tokens * pin + written * pin * 1.25 + cached * pin * (CHEAP_CACHE.test(model) ? 0.05 : 0.1) + u.output_tokens * pout) / 1e6, requestId: stream.request_id ?? null };
-      if (m.stop_reason === 'refusal') { await log({ ...usage, status: 'refus', error: 'Demande déclinée par le modèle' }); throw new AppError(422, 'ia_refus', 'Claude a décliné cette demande. Le moteur de règles reste utilisable.'); }
-      if (m.stop_reason === 'max_tokens') { await log({ ...usage, status: 'tronque', error: 'Réponse interrompue par la limite de longueur' }); throw new AppError(422, 'ia_tronque', 'La réponse de Claude dépasse la longueur prévue. Réduisez le périmètre analysé.'); }
-      const text = m.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      const parsed = r.schema.safeParse(dropMissing(r.schema, JSON.parse(text)));
-      if (!parsed.success) { await log({ ...usage, status: 'invalide', error: parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')} : ${i.message}`).join(' ; ') }); throw new AppError(502, 'ia_invalide', 'La réponse de Claude ne respecte pas le format attendu.'); }
-      await log({ ...usage, status: 'ok' });
-      return { data: parsed.data, model };
-    } catch (e: any) {
-      if (e instanceof AppError) throw e;
-      const message = e instanceof SyntaxError ? 'La réponse de Claude n’est pas lisible.' : explain(e);
-      await log({ status: 'erreur', error: message, requestId: e?.requestID ?? e?.request_id ?? null });
-      throw new AppError(e?.status === 401 ? 401 : 502, 'ia_erreur', message, { retryable: [429, 500, 503, 529, undefined].includes(e?.status) });
-    }
+    const { provider, model, prices: [pin, pout] } = (await this.way(db, r.purpose, status.settings))!, started = Date.now(), id = newId('ia');
+    const write = (x: Record<string, unknown>) => db.insert('ai_calls', { id, userId: r.userId ?? null, affairId: r.affairId ?? null, runId: r.runId ?? null, provider: provider.name, purpose: r.purpose, model, promptVersion: PROMPT_VERSION, durationMs: Date.now() - started, ...x });
+    let reply: LlmReply;
+    try { reply = await provider.call({ model, system: r.system, messages: r.messages, tools: r.tools, schema: r.schema, maxTokens: r.maxTokens ?? 32_000, effort: r.effort ?? 'medium' }); }
+    catch (e) { const known = e instanceof AppError ? e : explain(e, provider.name); await write({ status: 'erreur', error: known.message, requestId: (known.details as any)?.requestId ?? null }); throw known; }
+    const u = reply.usage, costUsd = (u.input * pin + u.written * pin * 1.25 + u.cached * pin * (CHEAP_CACHE.test(model) ? 0.05 : 0.1) + u.output * pout) / 1e6, usage = { inputTokens: u.input + u.cached + u.written, cachedTokens: u.cached, outputTokens: u.output, costUsd, requestId: reply.requestId };
+    if (reply.stop === 'refus') { await write({ ...usage, status: 'refus', error: 'Demande déclinée par le modèle' }); throw new AppError(422, 'ia_refus', `${provider.name} a décliné cette demande. Le moteur de règles reste utilisable.`); }
+    if (reply.stop === 'longueur') { await write({ ...usage, status: 'tronque', error: 'Réponse interrompue par la limite de longueur' }); throw new AppError(422, 'ia_tronque', `La réponse de ${provider.name} dépasse la longueur prévue. Réduisez le périmètre analysé.`); }
+    return { reply, model, costUsd, log: (s, error) => write({ ...usage, status: s, error: error ?? null }) };
+  }
+  async run<T>(db: Db, r: AiRequest<T>): Promise<{ data: T; model: string }> {
+    const x = await this.converse(db, { ...r, schema: strictSchema(r.schema), messages: [{ role: 'user', content: [...(r.context ? [{ type: 'text' as const, text: r.context, cache: true }] : []), { type: 'text' as const, text: r.prompt }] }] });
+    let raw: unknown;
+    try { raw = JSON.parse(x.reply.text); } catch { await x.log('invalide', 'Réponse illisible'); throw new AppError(502, 'ia_erreur', 'La réponse du modèle n’est pas lisible.', { retryable: true }); }
+    const parsed = r.schema.safeParse(dropMissing(r.schema, raw));
+    if (!parsed.success) { await x.log('invalide', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')} : ${i.message}`).join(' ; ')); throw new AppError(502, 'ia_invalide', 'La réponse du modèle ne respecte pas le format attendu.'); }
+    await x.log('ok');
+    return { data: parsed.data, model: x.model };
   }
 }
 /** Un champ facultatif renvoyé à null est absent ; un champ déclaré « nullable » garde son null. */

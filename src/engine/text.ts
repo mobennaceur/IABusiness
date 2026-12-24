@@ -74,3 +74,6 @@ export function matcher(term: string): RegExp {
   }
   return re;
 }
+
+/** Texte lisible d'un contenu en Markdown : ni dièses, ni barres de tableau, ni lignes de séparation. */
+export const plainText = (md: string): string => md.replace(/\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?/g, ' ').replace(/(^|\s)#{1,6}\s+/g, '$1').replace(/\s*\|\s*\|\s*/g, '. ').replace(/\s*\|\s*/g, ', ').replace(/(^|\s)[-*]\s+/g, '$1').replace(/\*\*|__|`/g, '').replace(/^[,.\s]+|[,\s]+$/g, '').replace(/\s+/g, ' ').trim();

@@ -23,6 +23,7 @@ import type { BaseIds } from './base.ts';
 import * as dossiers from './consultations.ts';
 import { brevanneTexts, meridiaTexts, saoneTexts, solenneTexts, vauclairTexts, type Text } from './contributions.ts';
 import { LOGOS } from './logos.ts';
+import { DEALS, LEVELS, SKILLS } from './history.ts';
 import { CLIENTS, CONSULTANTS, monthsAgo, PAST, USERS } from './people.ts';
 import { DEMO_RATES } from './reference.ts';
 
@@ -44,6 +45,11 @@ export async function installDemo(s: Scene): Promise<void> {
     await t.insert('rate_cards', { id: cardId, name: 'Grille générale (démonstration)', source: 'Valeurs fictives livrées avec la démonstration', validFrom: `${+now.slice(0, 4) - 1}-01-01`, createdBy: user.garnier });
     await t.insert('rates', Object.entries(DEMO_RATES).flatMap(([profile, by]) => Object.entries(by).map(([seniority, [dailyRate, dailyCost]]) => ({ id: newId('tar'), rateCardId: cardId, profileId: base.profiles[profile], seniority, dailyRate, dailyCost }))));
     await t.insert('consultants', CONSULTANTS.map((k) => { const skills = k.k.map(([name, years]) => ({ name, years })), experiences = k.xp.map(([role, sector, months, description]) => ({ role, sector, months, description, skills: [] })), confirmed = k.av === 'confirmee', availableFrom = k.free === null ? null : biz(addDays(now, k.free)); return { id: newId('csl'), source: 'local', firstName: k.p, lastName: k.n, title: k.t, seniority: k.s, years: k.y, city: k.c, mobility: k.mob ?? [], remote: true, dailyRate: k.r, languages: (k.lang ?? []).map(([name, level]) => ({ name, level })), certifications: k.cert ?? [], skills, experiences, availability: k.av, availableFrom: k.av === 'inconnue' ? null : availableFrom, availabilityNote: confirmed ? 'Confirmée par entretien téléphonique et courriel' : k.av === 'declaree' ? 'Déclarée par le consultant, à confirmer' : null, availabilityBy: confirmed ? user.lacaze : null, availabilityAt: confirmed ? `${previousBusinessDay(addDays(now, -2))}T09:30:00Z` : null, searchText: normalize([k.p, k.n, k.t, k.c, ...skills.map((x) => x.name), ...(k.cert ?? []), ...experiences.map((x) => `${x.role} ${x.sector}`)].join(' ')) }; }));
+  });
+  await db.tx(async (t) => {
+    const skill = new Map(SKILLS.map(([name]) => [name, newId('cmp')])); await t.insert('skills', SKILLS.map(([name, category, activity]) => ({ id: skill.get(name), name, category, activityId: base.activities[activity] })));
+    await t.insert('user_skills', Object.entries(LEVELS).flatMap(([key, l]) => l.map(([name, level]) => ({ userId: user[key], skillId: skill.get(name), level }))));
+    await t.insert('past_deals', DEALS.map(([months, clientName, sector, serviceType, budget, ratio, days, outcome], n) => { const decidedOn = biz(monthsAgo(now, months)), submittedOn = previousBusinessDay(addDays(decidedOn, -35)); return { id: newId('pas'), label: `${sector}, dossier ${String(n + 1).padStart(2, '0')}`, clientName, clientId: org[CLIENTS.find((x) => x[1] === clientName)?.[0] ?? ''] ?? null, sector, serviceType, consultationType: serviceType === 'regie' ? 'RFQ' : 'RFP', budget: budget * 1000, amount: Math.round(budget * ratio) * 1000, receivedOn: addBusinessDays(submittedOn, -days), submittedOn, decidedOn, outcome, source: 'Historique fictif livré avec la démonstration' }; }));
   });
   for (const key of Object.keys(user)) sessions.set(key, client(api, (await openSession(db, user[key]!, new Request('http://adjugo.local/'))).token));
   const as = (key: string) => sessions.get(key)!, keyOf = new Map(Object.entries(user).map(([k, id]) => [id, k])), by = (id: string) => as(keyOf.get(id)!);

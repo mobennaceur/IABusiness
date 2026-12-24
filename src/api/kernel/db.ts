@@ -85,6 +85,12 @@ export class Db {
     if (this.inTx) return fn(this);
     return this.driver.transaction((c) => fn(new Db(c, this.driver, this.catalog, this.scope, true)));
   }
+  /** Tente une suite d'écritures dans la transaction en cours. Si elle échoue, elle seule est annulée. */
+  async savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    if (!this.inTx) return fn();
+    await this.client.exec('savepoint essai');
+    try { const out = await fn(); await this.client.exec('release savepoint essai'); return out; } catch (e) { await this.client.exec('rollback to savepoint essai'); throw e; }
+  }
   /**
    * Agit dans une autre portée le temps d'un appel, sans quitter la transaction : les deux écritures aboutissent ou échouent ensemble.
    * À employer pour tout ce qui touche l'exploitation depuis une transaction d'entreprise ; ouvrir une seconde connexion bloquerait une base qui n'en a qu'une.

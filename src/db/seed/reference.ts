@@ -95,7 +95,10 @@ export const DEFAULT_SETTINGS = {
   facteurs: { scale: { 1: -5, 2: 0, 3: 6, 4: 12, 5: 20 }, cap: 40 },
   ia: {
     enabled: true, monthlyBudgetUsd: 200,
-    models: { analyse: 'claude-opus-5-6', taches: 'claude-opus-5-6', audit: 'claude-opus-5-6', chiffrage: 'claude-opus-5-6', redaction: 'claude-sonnet-5-6', matching: 'claude-sonnet-5-6', connaissance: 'claude-haiku-5-5' },
+    models: { analyse: 'claude-opus-5-6', taches: 'claude-opus-5-6', audit: 'claude-opus-5-6', chiffrage: 'claude-opus-5-6', redaction: 'claude-sonnet-5-6', matching: 'claude-sonnet-5-6', connaissance: 'claude-haiku-5-5', agents: 'claude-opus-5-6', assistant: 'claude-sonnet-5-6' },
     prices: { 'claude-fable-5-2': [8, 40], 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-6': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] },
   },
+  agents: { off: [], notes: {}, maxSteps: 14, keepDays: 180 },
+  prevision: { baseRate: 0.3 },
+  offres: { selfPublish: false },
 };

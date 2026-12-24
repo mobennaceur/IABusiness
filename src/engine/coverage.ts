@@ -6,6 +6,10 @@ import { containment, stems, truncate } from './text.ts';
 
 export interface Requirement { id: string; code: string; title: string; statement: string; category: string; obligation: string; priority: string; topics: string[]; vector: Vector }
 export interface Proof { ref: string; place: string; page: number | null; text: string; source: 'pdf' | 'fiche'; vector: Vector; stems: Set<string>; topics: string[] }
+/** Rubriques où une offre décrit la situation du client avant elle : ce ne sont pas des preuves de savoir-faire. */
+const BEFORE = /sollicite|probl[ée]matique|vous reconna|sympt[oô]me|situations? de d[ée]part|constats? fr[ée]quent/i;
+/** Un passage prouve quelque chose s'il décrit une prestation : ni une situation subie, ni un en-tête de page, ni un titre seul. */
+export const isEvidence = (place: string | null, text: string): boolean => !BEFORE.test(place ?? '') && text.trim().length >= 32 && !/^[^.;:!?]{0,80}\|[^.;:!?|]{0,80}$/.test(text.trim());
 export const WORDS = 0.35, TOPIC = 0.12;
 /** Seuils réglés en relisant des couples exigence et preuve : au-dessus du premier, neuf preuves sur dix répondent ; entre les deux, un peu plus d'une sur deux. */
 export const COVERED = 0.86, PARTIAL = 0.7;

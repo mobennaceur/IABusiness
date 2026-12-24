@@ -59,5 +59,6 @@ export function createCore(o: CoreOptions): Core {
     },
     forget(id) { if (id) known.delete(id); else known.clear(); },
   };
+  core.ai.attach(core);
   return core;
 }

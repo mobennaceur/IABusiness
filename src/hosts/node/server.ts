@@ -17,6 +17,7 @@ import { provisionTenant, slugOf } from '../../api/modules/platform/provision.ts
 import { weakness } from '../../api/modules/session.ts';
 import { boot, scheduleAlerts, scheduleBilling } from '../install.ts';
 import { smtpMailer } from './mail.ts';
+import { guardedFetch } from './net.ts';
 
 // Une variable laissée vide, comme dans un fichier .env à compléter, vaut une variable absente.
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== '')) as NodeJS.ProcessEnv, here = dirname(fileURLToPath(import.meta.url)), first = (...p: string[]) => p.map((x) => resolve(here, x)).find(existsSync) ?? resolve(here, p[0]!);
@@ -70,7 +71,7 @@ for (const f of await readdir(MIGRATIONS)) if (f.endsWith('.sql')) migrations[f.
 const { core, api, runner } = await boot({
   mode: 'serveur', showcase: DEMO, driver, migrations, ai: new AiGateway(env.ANTHROPIC_API_KEY ?? null, false), origin: (env.ADJUGO_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ''), loops: env.DATABASE_URL ? +(env.ADJUGO_WORKERS ?? 2) : 1,
   asset: async (n) => new Uint8Array(await readFile(join(PUBLIC, n))), blobs: env.ADJUGO_FILES ? fileBlobs(resolve(env.ADJUGO_FILES)) : undefined,
-  vault: env.ADJUGO_SECRET_KEY ? await openVault(env.ADJUGO_SECRET_KEY, env.ADJUGO_SECRET_KEY_PREVIOUS) : undefined, mail: env.ADJUGO_SMTP_URL ? smtpMailer(env.ADJUGO_SMTP_URL, env.ADJUGO_MAIL_FROM ?? 'ne-pas-repondre@localhost') : undefined,
+  vault: env.ADJUGO_SECRET_KEY ? await openVault(env.ADJUGO_SECRET_KEY, env.ADJUGO_SECRET_KEY_PREVIOUS) : undefined, net: guardedFetch((env.ADJUGO_HOTES_INTERNES ?? '').split(',')), mail: env.ADJUGO_SMTP_URL ? smtpMailer(env.ADJUGO_SMTP_URL, env.ADJUGO_MAIL_FROM ?? 'ne-pas-repondre@localhost') : undefined,
   report: (p, s) => { if (p % 10 === 0 || p > 90) console.log(`Préparation ${p} % : ${s}`); },
 });
 await firstAccounts(core);
