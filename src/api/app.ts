@@ -31,6 +31,7 @@ import { knowledgeRoutes } from './modules/knowledge.ts';
 import { offerJobs, offerRoutes } from './modules/offers.ts';
 import { platformRoutes } from './modules/platform/routes.ts';
 import { pricingJobs, pricingRoutes } from './modules/pricing.ts';
+import { privacyRoutes, sweep } from './modules/privacy.ts';
 import { auditJobs, qualityRoutes } from './modules/quality.ts';
 import { reportingRoutes } from './modules/reporting.ts';
 import { drainIndex, searchRoutes } from './modules/search.ts';
@@ -43,8 +44,8 @@ import { taskJobs, taskRoutes } from './modules/tasks.ts';
 import { autoAdvance, chaseLate } from './modules/workflow-engine.ts';
 import { workflowRoutes } from './modules/workflows.ts';
 
-export const ROUTES: Route[] = [...sessionRoutes, ...ssoRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...calendarRoutes, ...boardRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...connectorRoutes, ...intakeRoutes, ...importRoutes, ...exportRoutes, ...subscriptionRoutes, ...platformRoutes, ...adminRoutes];
-export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, ...connectorJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await trimSteps(host); await sendReminders(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
+export const ROUTES: Route[] = [...sessionRoutes, ...ssoRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...calendarRoutes, ...boardRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...connectorRoutes, ...intakeRoutes, ...importRoutes, ...exportRoutes, ...subscriptionRoutes, ...platformRoutes, ...privacyRoutes, ...adminRoutes];
+export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, ...connectorJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await trimSteps(host); await sendReminders(host); await sweep(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
 const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel', agent: 'La mission d’un agent', synchronisation: 'Une synchronisation', livraison: 'L’envoi d’un événement', offres: 'La recherche d’offres' };
 catalogue.routes = ROUTES;
 

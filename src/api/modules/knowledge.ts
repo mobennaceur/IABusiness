@@ -16,6 +16,7 @@ import { affairName } from './affairs.ts';
 import { loadFindings, PERSON } from './common.ts';
 import { completeGate } from './lifecycle.ts';
 import { lessonsOf, missingAnswers, REX_FIELDS } from './rex-form.ts';
+import { search } from './search.ts';
 
 /** Le vocabulaire du métier rapproche des termes que les mots seuls séparent. */
 const THESAURUS = [['kubernetes', 'openshift', 'conteneur', 'k8s'], ['hors connexion', 'sans connexion', 'hors ligne', 'offline'], ['infogerance', 'mco', 'exploitation', 'maintien en condition'], ['reprise', 'migration', 'bascule'], ['sla', 'niveau de service', 'engagement', 'penalite'], ['formation', 'changement', 'accompagnement'], ['interface', 'integration', 'api', 'flux', 'echange'], ['pra', 'reprise d\'activite', 'rto', 'continuite'], ['predictif', 'machine learning', 'modele', 'prediction'], ['prise en charge', 'transition', 'sortant', 'transfert'], ['astreinte', 'couverture', '24'], ['chiffrage', 'estimation', 'charge', 'abaque'], ['hds', 'donnees de sante', 'sante'], ['terrain', 'mobile', 'technicien']];
@@ -95,7 +96,11 @@ export const knowledgeRoutes: Route[] = [
   route({
     method: 'GET', path: '/connaissance', tag: 'Connaissance', summary: 'Rechercher dans la base de connaissance', access: { profil: 'connaissance.voir' }, query: z.object({ q: z.string().optional(), type: z.string().optional(), statut: z.enum(['publie', 'propose', 'archive']).optional() }),
     async handler(c) {
-      if (c.query.q?.trim()) return searchKnowledge(c.db, c.query.q, { limit: 40, kinds: c.query.type ? [c.query.type] : undefined, user: c.user });
+      if (c.query.q?.trim()) {
+        // Le sens d'abord, puis les mots : un enseignement ajouté à l'instant n'est pas encore indexé, il se trouve par ses termes.
+        const near = await search(c.host, c.db, c.query.q, { kinds: ['connaissance'], limit: 40, user: c.user }), words = await searchKnowledge(c.db, c.query.q, { limit: 40, kinds: c.query.type ? [c.query.type] : undefined, user: c.user }), rows = new Map((await c.db.q<any>(`select k.*, (select count(*)::int from knowledge_uses u where u.knowledge_id = k.id and u.decision = 'retenue') as uses from knowledge k where k.id = any($1::text[]) and k.status = 'publie' and ($2::text is null or k.kind = $2)`, [near.map((h) => h.refId), c.query.type ?? null])).map(({ tsv: _t, searchText: _s, ...k }) => [k.id as string, k]));
+        return [...near.flatMap((h) => { const k = rows.get(h.refId); return k ? [{ ...k, score: round(h.score, 3) }] : []; }), ...words.filter((k) => !near.some((h) => h.refId === k.id))].slice(0, 40);
+      }
       const p: unknown[] = [c.query.type ?? null, c.user.permissions.has('connaissance.gerer') ? (c.query.statut ?? 'publie') : 'publie'], v = visibleSql(c.user, p);
       return (await c.db.q<any>(`select k.*, (select count(*)::int from knowledge_uses u where u.knowledge_id = k.id and u.decision = 'retenue') as uses from knowledge k where ($1::text is null or k.kind = $1) and k.status = $2 and (k.confidentiality = 'standard' or exists (select 1 from affairs a where a.id = k.affair_id and ${v})) order by k.created_at desc limit 200`, p)).map(({ tsv: _t, searchText: _s, ...k }) => k);
     },

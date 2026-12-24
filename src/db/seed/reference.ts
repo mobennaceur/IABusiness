@@ -1,4 +1,5 @@
 /** Référentiels livrés avec l'application. Les valeurs chiffrées sont des valeurs de démonstration, à remplacer par celles du cabinet. */
+import { DEFAULT_RETENTION } from '@shared/privacy.ts';
 import type { PolicyObject, Resolver } from '@shared/domain.ts';
 import type { EffortRef, ServiceItem } from '@engine/pricing/build.ts';
 
@@ -94,4 +95,5 @@ export const DEFAULT_SETTINGS = {
   agents: { off: [], notes: {}, maxSteps: 14, keepDays: 180 },
   prevision: { baseRate: 0.3 },
   offres: { selfPublish: false },
+  conservation: DEFAULT_RETENTION,
 };

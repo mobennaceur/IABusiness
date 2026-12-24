@@ -45,6 +45,7 @@ function fileBlobs(root: string): BlobStore {
   return {
     async put(db, bytes, wanted) { const free = wanted && BLOB_KEY.test(wanted) && !existsSync(path(db.tenant, wanted)), key = free ? wanted : newId('blob'), p = path(db.tenant, key); await mkdir(dirname(p), { recursive: true }); await writeFile(`${p}.tmp`, bytes, { mode: 0o600 }); await rename(`${p}.tmp`, p); return key; },
     async get(db, key) { return new Uint8Array(await readFile(path(db.tenant, key))); },
+    async remove(db, keys) { for (const k of keys) await rm(path(db.tenant, k), { force: true }); },
     async clear(db) { await rm(join(root, db.tenant), { recursive: true, force: true }); },
   };
 }

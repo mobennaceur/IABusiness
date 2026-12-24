@@ -9,6 +9,7 @@ import { PERMISSION_GROUPS, PERMISSIONS, type Permission } from '@shared/permiss
 import { PRESENCES, type PresenceStatus } from '@shared/saas.ts';
 import { api } from '../lib/api.ts';
 import { useAct, useApi, useSession } from '../lib/hooks.tsx';
+import { device } from '../lib/device.ts';
 import { Avatar, Body, Button, Card, Checkbox, Fact, Field, Input, Loader, Modal, Notice, PageHeader, Segmented, Select, TabsNav, Tag } from '../ui/index.tsx';
 
 const TABS = [{ to: '/profil', label: 'Profil', end: true }, { to: '/profil/securite', label: 'Sécurité' }, { to: '/profil/courriels', label: 'Courriels' }, { to: '/profil/droits', label: 'Mes droits' }];
@@ -47,7 +48,6 @@ function Security() {
     {open && <SecondFactor onClose={() => setOpen(false)} />}{off && <RemoveFactor onClose={() => setOff(false)} />}
   </>;
 }
-const device = (ua: string | null): string => { if (!ua) return 'Appareil inconnu'; const b = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur', o = /Windows/.test(ua) ? 'Windows' : /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : ''; return o ? `${b}, ${o}` : b; };
 function SecondFactor({ onClose }: { onClose(): void }) {
   const [password, setPassword] = useState(''), [code, setCode] = useState(''), [s, setS] = useState<{ secret: string; uri: string } | null>(null), [codes, setCodes] = useState<string[] | null>(null);
   const start = useAct(() => api.post<any>('/moi/second-facteur', { password }), { silent: true, onDone: setS }), confirm = useAct(() => api.post<any>('/moi/second-facteur/confirmation', { code }), { silent: true, onDone: (r) => setCodes(r.codes) });
