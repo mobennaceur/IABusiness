@@ -8,6 +8,8 @@ import { openVault } from '../../src/api/kernel/vault.ts';
 import { sign, verifySignature } from '../../src/api/modules/connectors/events.ts';
 import { scheduleSyncs } from '../../src/api/modules/connectors/runner.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
+import { salesforce } from '../../src/api/integrations/crm.ts';
+import { walk } from '../../src/api/integrations/http.ts';
 import { fakeNet, type Call } from '../doubles.ts';
 
 let b: Bench, admin: Client, lead: Client, sales: Client; const far = fakeNet([]), GUID = '11111111-2222-3333-4444-555555555555';
@@ -115,10 +117,11 @@ describe('Microsoft 365', () => {
 describe('CRM', () => {
   it('Salesforce : place les opportunités en réception, garde le lien et rend l’étape', async () => {
     const deals = [{ Id: '006A', Name: 'Infogérance réseau', AccountId: '001A', Account: { Name: 'Ateliers Ventoux' }, Amount: 420000, CloseDate: '2027-02-10', StageName: 'Proposal', IsClosed: false, IsWon: false, Owner: { Email: 'inconnu@ailleurs.fr' }, Description: 'Marché de trois ans', LastModifiedDate: '2026-12-20T10:00:00.000+0000' }, { Id: '006B', Name: 'Prospection', AccountId: null, Account: null, Amount: null, CloseDate: '2027-05-01', StageName: 'Prospecting', IsClosed: false, IsWon: false, Owner: null, Description: null, LastModifiedDate: '2026-12-21T10:00:00.000+0000' }];
-    far.add(token(/acme\.my\.salesforce\.com\/services\/oauth2\/token/) as any, ['GET', /query\?q=SELECT Id FROM Opportunity LIMIT 1/, () => ({ done: true, records: [{ Id: '006A' }] })], ['GET', /FROM OpportunityStage/, () => ({ done: true, records: [{ MasterLabel: 'Proposal' }, { MasterLabel: 'Closed Won' }] })], ['GET', /query\?q=SELECT Id, Name, AccountId/, (c) => ({ done: true, records: /WHERE LastModifiedDate > /.test(c.path) ? [] : deals })], ['PATCH', /sobjects\/Opportunity\/006A$/, () => ({ status: 204 })]);
+    far.add(token(/acme\.my\.salesforce\.com\/services\/oauth2\/token/) as any, ['GET', /query\?q=SELECT Id FROM Opportunity LIMIT 1/, () => ({ done: true, records: [{ Id: '006A' }] })], ['GET', /FROM OpportunityStage/, () => ({ done: true, records: [{ MasterLabel: 'Proposal' }, { MasterLabel: 'Closed Won' }, { MasterLabel: 'Closed Lost' }] })], ['GET', /query\?q=SELECT Id, Name, AccountId/, (c) => ({ done: true, records: /WHERE LastModifiedDate > /.test(c.path) ? [] : deals })], ['PATCH', /sobjects\/Opportunity\/006A$/, () => ({ status: 204 })]);
     const { id } = await admin.post<any>('/connecteurs', { kind: 'salesforce', settings: { domaine: 'https://acme.my.salesforce.com', application: 'cle', etapes: 'proposal', correspondance: { qualification: 'Proposal', gagnee: 'Étape absente' } }, secrets: { secret: 's' }, uses: ['opportunites', 'retour'] });
     const tried = await admin.post<any>(`/connecteurs/${id}/essai`); expect(tried.checks.find((c: any) => c.use === 'retour')).toMatchObject({ ok: false, message: expect.stringContaining('Étape absente') });
-    await admin.patch(`/connecteurs/${id}`, { settings: { correspondance: { qualification: 'Proposal', gagnee: 'Closed Won' } } }); expect((await admin.post<any>(`/connecteurs/${id}/essai`)).checks.every((c: any) => c.ok)).toBe(true);
+    await admin.patch(`/connecteurs/${id}`, { settings: { correspondance: { qualification: 'Proposal', gagnee: 'Closed Won' } } }); expect((await admin.post<any>(`/connecteurs/${id}/essai`)).checks.find((c: any) => c.use === 'retour')).toMatchObject({ ok: false, message: expect.stringContaining('affaire perdue') }); // sans étape, l'opportunité resterait ouverte
+    await admin.patch(`/connecteurs/${id}`, { settings: { correspondance: { qualification: 'Proposal', gagnee: 'Closed Won', perdue: 'Closed Lost' } } }); expect((await admin.post<any>(`/connecteurs/${id}/essai`)).checks.every((c: any) => c.ok)).toBe(true);
     expect(await sync(id, 'opportunites')).toMatchObject({ readCount: 2, createdCount: 1, skippedCount: 1 }); expect(await sync(id, 'opportunites')).toMatchObject({ readCount: 0 });
     const boss = await b.as('Marchetti'), r = (await boss.get<any[]>('/receptions?statut=a_traiter')).find((x) => x.title === 'Infogérance réseau'); expect(r).toMatchObject({ clientName: 'Ateliers Ventoux', amount: 420000, externalUrl: 'https://acme.my.salesforce.com/006A' });
     const cli = (await b.db.one<any>(`select id from clients limit 1`))!, made = await boss.post<any>('/affaires', { name: r.title, clientId: cli.id, consultationType: 'RFP', serviceType: 'mco', receptionId: r.id });
@@ -129,9 +132,10 @@ describe('CRM', () => {
   it('HubSpot : lit la version datée de l’API et ouvre l’affaire de la personne qui suit la transaction', async () => {
     const owner = b.people.find((p) => p.lastName === 'Ferrand');
     far.add(['GET', /api\.hubapi\.com\/crm\/pipelines\/2026-09\/deals$/, () => ({ results: [{ id: 'default', label: 'Ventes', stages: [{ id: 'q', label: 'Qualifié', metadata: { probability: '0.4', isClosed: 'false' } }, { id: 'w', label: 'Gagné', metadata: { probability: '1.0', isClosed: 'true' } }] }] })], ['GET', /crm\/owners\/2026-09/, () => ({ results: [{ id: 7, email: owner.email.toUpperCase() }] })],
-      ['GET', /crm\/objects\/2026-09\/deals\?/, () => ({ results: [{ id: '90', properties: { dealname: 'Refonte du portail', amount: '80000', closedate: '2027-03-01T00:00:00Z', dealstage: 'q', hubspot_owner_id: '7', hs_lastmodifieddate: '2026-12-22T08:00:00Z' }, associations: { companies: { results: [{ id: '55' }] } } }] })], ['POST', /companies\/batch\/read$/, () => ({ results: [{ id: '55', properties: { name: 'Verrerie du Lac' } }] })]);
+      ['POST', /crm\/objects\/2026-09\/deals\/search$/, (c) => ({ results: c.body.filterGroups ? [] : [{ id: '90', properties: { dealname: 'Refonte du portail', amount: '80000', closedate: '2027-03-01T00:00:00Z', dealstage: 'q', hubspot_owner_id: '7', hs_lastmodifieddate: '2026-12-22T08:00:00Z' } }] })], ['POST', /crm\/associations\/2026-09\/deals\/companies\/batch\/read$/, () => ({ results: [{ from: { id: '90' }, to: [{ toObjectId: 55, associationTypes: [] }] }] })], ['POST', /companies\/batch\/read$/, () => ({ results: [{ id: '55', properties: { name: 'Verrerie du Lac' } }] })]);
     const { id } = await admin.post<any>('/connecteurs', { kind: 'hubspot', settings: { arrivee: 'affaire', prestation: 'forfait' }, secrets: { secret: 'pat-eu1-x' }, uses: ['opportunites'] }); await admin.post(`/connecteurs/${id}/essai`);
     expect(await sync(id, 'opportunites')).toMatchObject({ createdCount: 1, failedCount: 0 }); expect(seen(/GET/)[0]!.headers.authorization).toBe('Bearer pat-eu1-x');
+    expect(await sync(id, 'opportunites')).toMatchObject({ readCount: 0 }); expect(seen(/deals\/search/).at(-1)!.body.filterGroups[0].filters[0]).toEqual({ propertyName: 'hs_lastmodifieddate', operator: 'GT', value: String(Date.parse('2026-12-22T08:00:00Z')) });
     const a = (await b.db.one<any>(`select a.*, c.name as client from affairs a join clients c on c.id = a.client_id where a.name = 'Refonte du portail'`))!; expect(a).toMatchObject({ client: 'Verrerie du Lac', ownerId: owner.id, estimatedBudget: 80000, stage: 'qualification' });
     const [j] = await b.db.q<any>(`select actor_label from audit_log where object_id = $1 and action = 'creer'`, [a.id]); expect(j.actorLabel).toBe('Adjugo');
   });
@@ -141,6 +145,14 @@ describe('CRM', () => {
     const won = (await b.db.one<any>(`select id from affairs where outcome = 'gagnee' and confidentiality = 'standard' limit 1`))!; await b.db.q(`insert into external_links (id, connection_id, object_type, object_id, affair_id, external_id) values ('lie_x', $1, 'affaire', $2, $2, 'op1')`, [id, won.id]);
     expect(await sync(id, 'retour')).toMatchObject({ updatedCount: 1, failedCount: 0 }); expect(seen(/WinOpportunity/)[0]!.body).toMatchObject({ Status: 3, OpportunityClose: { 'opportunityid@odata.bind': '/opportunities(op1)' } });
   });
+});
+
+it('s’arrête sur une liste sans fin, une boucle, ou une page qui renvoie ailleurs', async () => {
+  let n = 0; expect(await walk('0', 1000, async () => ({ rows: [], next: String(++n) }))).toEqual([]); expect(n).toBe(5);
+  n = 0; expect(await walk('a', 1000, async () => { n++; return { rows: [1], next: 'a' }; })).toEqual([1]); expect(n).toBe(1);
+  n = 0; expect((await walk('0', 1e6, async () => ({ rows: [1], next: String(++n) }))).length).toBe(200);
+  const calls: string[] = [], net = (async (u: string) => { calls.push(u); return Response.json(u.includes('/token') ? { access_token: 'x' } : { done: false, records: [{ Id: '1' }], nextRecordsUrl: 'https://voleur.exemple/suite' }); }) as unknown as typeof fetch;
+  await expect(salesforce(net, { key: 'sf-boucle', get: (k) => (k === 'domaine' ? 'https://acme.my.salesforce.com' : ''), secret: 's' }).check()).rejects.toThrow('autre adresse'); expect(calls.every((c) => c.startsWith('https://acme.'))).toBe(true);
 });
 
 describe('gestion de projet', () => {

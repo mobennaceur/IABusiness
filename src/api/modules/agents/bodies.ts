@@ -11,7 +11,7 @@ import { METRIC_LABEL, SCOPE_LABEL, VERDICTS, type Comparison, type SkillCover }
 import { jaccard, normalize, stems, truncate } from '@engine/text.ts';
 import { newId } from '../../kernel/crypto.ts';
 import { FatalJobError } from '../../kernel/jobs.ts';
-import { runAnalysis } from '../analysis.ts';
+import { analysisRunning, closeAnalysis, runAnalysis } from '../analysis.ts';
 import type { Cover, Missing } from '../insights.ts';
 import { suggestKnowledge } from '../knowledge.ts';
 import { matchOffers } from '../offers.ts';
@@ -35,7 +35,14 @@ const figures = (s: string): string => normalize(s).split(/[^a-z0-9,.]+/).filter
 const analyse: Body = async (d, report) => {
   const sheet = await d.use('lire_affaire'), docs = sheet.documents as any[]; if (!docs.length) throw new FatalJobError('Aucun document du client n’est importé : l’agent n’a rien à lire.');
   const last = await d.db.one<any>(`select finished_at from analysis_runs where affair_id = $1 and status = 'terminee' order by finished_at desc limit 1`, [d.affair.id]), fresh = await d.db.one<any>(`select max(v.created_at) as at from document_versions v join documents x on x.id = v.document_id and x.current_version = v.version where x.affair_id = $1 and x.deleted_at is null and x.kind not in ('livrable', 'proposition', 'chiffrage')`, [d.affair.id]), due = !last || new Date(fresh!.at) > new Date(last.finishedAt);
-  if (due) { if (await d.db.one(`select 1 from analysis_runs where affair_id = $1 and status in ('en_attente', 'en_cours')`, [d.affair.id])) throw new Error('Une analyse est déjà en cours sur ce dossier.'); const id = newId('ana'); await d.db.insert('analysis_runs', { id, affairId: d.affair.id, engine: 'auto', createdBy: d.userId }); await runAnalysis(d.host, id, async (p, s) => { await d.alive(); await report(p * 0.8, s); }); await d.step('message', 'Dossier lu et exigences extraites'); } else await d.step('message', 'Le dossier n’a pas changé depuis la dernière analyse');
+  if (due) {
+    // Une première tentative de cette même mission a pu être coupée : son analyse est close avant d'en ouvrir une autre.
+    for (const r of await d.db.q<{ id: string }>(`select id from analysis_runs where agent_run_id = $1 and status in ('en_attente', 'en_cours')`, [d.runId])) await closeAnalysis(d.db, r.id, 'Interrompue avant la fin.');
+    if (await analysisRunning(d.db, d.affair.id)) throw new Error('Une analyse est déjà en cours sur ce dossier.');
+    const id = newId('ana'); await d.db.insert('analysis_runs', { id, affairId: d.affair.id, engine: 'auto', createdBy: d.userId, agentRunId: d.runId });
+    try { await runAnalysis(d.host, id, async (p, s) => { await d.alive(); await report(p * 0.8, s); }); } catch (e) { await closeAnalysis(d.db, id, String((e as Error)?.message ?? e)); throw e; }
+    await d.step('message', 'Dossier lu et exigences extraites');
+  } else await d.step('message', 'Le dossier n’a pas changé depuis la dernière analyse');
   const f = await d.use<any[]>('lister_exigences'), after = await d.use('lire_affaire');
   for (const g of after.dateGaps) await d.use('proposer_fiche', { champ: g.field, valeur: g.field === 'dueAt' ? parisToIso(g.day, g.time ?? '12:00') : g.day, exigence: g.code, motif: `Le dossier du client${g.document ? ` (${g.document})` : ''} donne le ${formatDay(g.day, 'long')}${g.time ? ` à ${g.time.replace(':', ' h ')}` : ''}. L’affaire ${g.affair ? `porte le ${formatDay(dayOf(g.affair), 'long')}` : 'n’a pas de date'}.` });
   // Une question par point ouvert que l'analyse n'a pas déjà transformé en question.

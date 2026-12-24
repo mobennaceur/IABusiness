@@ -93,9 +93,9 @@ const retour: Sync = async (x) => {
     const a = await db.one<any>(`select a.*, (select (totals->>'sell')::float8 from estimate_versions v where v.affair_id = a.id and v.status = 'approuve' order by v.created_at desc limit 1) as sell from affairs a where a.id = $1`, [l.objectId]);
     if (!a || (a.confidentiality === 'restreinte' && !conn.confidential)) { out.skipped++; continue; }
     out.read++;
-    const moment = momentOf(a), amount = a.awardedAmount ?? a.sell ?? undefined, patch = { ...(stages[moment] ? { stage: stages[moment] } : {}), ...(amount !== undefined ? { amount } : {}), ...(moment === 'gagnee' || moment === 'perdue' ? { result: moment as 'gagnee' | 'perdue', note: `${a.reference}, ${CRM_MOMENTS[moment].toLowerCase()}` } : {}) }, stamp = await sha256(JSON.stringify(patch));
+    const moment = momentOf(a), amount = a.awardedAmount ?? a.sell ?? undefined, patch = { ...(stages[moment] ? { stage: stages[moment] } : {}), ...(amount !== undefined ? { amount } : {}), ...(crm.closes && (moment === 'gagnee' || moment === 'perdue') ? { result: moment as 'gagnee' | 'perdue', note: `${a.reference}, ${CRM_MOMENTS[moment].toLowerCase()}` } : {}) }, stamp = await sha256(JSON.stringify(patch));
     if (!Object.keys(patch).length || l.stamp === stamp) { out.skipped++; continue; }
-    try { await crm.update(l.externalId, patch); await db.update('external_links', l.id, { stamp, syncedAt: new Date().toISOString() }); out.updated++; out.note(`${a.reference} : ${[patch.stage && `étape « ${patch.stage} »`, amount !== undefined && 'montant', patch.result && CRM_MOMENTS[moment].toLowerCase()].filter(Boolean).join(', ')}`); }
+    try { await crm.update(l.externalId, patch); await db.update('external_links', l.id, { stamp, syncedAt: new Date().toISOString() }); out.updated++; out.note(`${a.reference} : ${[patch.stage && `étape « ${patch.stage} »`, amount !== undefined && 'montant', patch.result && `opportunité close, ${CRM_MOMENTS[moment].toLowerCase()}`].filter(Boolean).join(', ')}`); }
     catch (e) { out.fail(a.reference, e); }
   }
 };

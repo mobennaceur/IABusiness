@@ -4,7 +4,7 @@ import { createApi, createRunner } from '../api/app.ts';
 import { databaseBlobs } from '../api/kernel/blobs.ts';
 import { createCore, type Core, type CoreOptions } from '../api/kernel/core.ts';
 import { checkIsolation, Db, migrate, type RawDriver } from '../api/kernel/db.ts';
-import { recoverJobs, enqueue } from '../api/kernel/jobs.ts';
+import { enqueue } from '../api/kernel/jobs.ts';
 import { dropShowcase } from '../api/kernel/tables.ts';
 import { ensureWorkflow } from '../api/modules/workflow-engine.ts';
 import { runBilling } from '../api/modules/platform/billing.ts';
@@ -14,7 +14,7 @@ import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
 
 export const VERSION = '2.0.0';
-export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; report?(percent: number, step: string): void }
+export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; /** Plusieurs processus peuvent partager la base. */ shared?: boolean; report?(percent: number, step: string): void }
 export interface Booted { core: Core; api: Hono; runner: ReturnType<typeof createRunner>; /** Espace de démonstration construit à ce démarrage. */ fresh: boolean }
 /** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : l'espace est supprimé et le chargement reprend. */
 const LOADING = 'chargement_demonstration';
@@ -27,7 +27,7 @@ export async function boot(o: BootOptions): Promise<Booted> {
   await checkIsolation(root);
   let core: Core;
   const runner = createRunner(() => core, o.loops);
-  core = createCore({ mode: o.mode, version: VERSION, root, blobs: o.blobs ?? databaseBlobs, ai: o.ai, vault: o.vault, mail: o.mail, net: o.net, origin: o.origin, showcase: o.showcase, asset: o.asset, kick: runner.kick });
+  core = createCore({ mode: o.mode, version: VERSION, root, blobs: o.blobs ?? databaseBlobs, ai: o.ai, vault: o.vault, mail: o.mail, read: o.read, net: o.net, origin: o.origin, showcase: o.showcase, asset: o.asset, kick: runner.kick });
   const api = createApi(core);
   let fresh = false;
   try {
@@ -49,7 +49,8 @@ export async function boot(o: BootOptions): Promise<Booted> {
     }
     // Entreprises ouvertes avant l'arrivée des workflows : elles reçoivent le workflow livré, et leurs affaires y sont rattachées.
     for (const t of await root.q<{ id: string }>(`select id from tenants t where purged_at is null and not exists (select 1 from workflows w where w.tenant_id = t.id)`)) await (await core.at(t.id)).db.tx(ensureWorkflow);
-    await recoverJobs(core);
+    await runner.recover(!o.shared);
+    if (o.shared) (setInterval(() => { runner.recover(false).then(runner.kick).catch((e) => console.error('[travaux]', e)); }, 60_000) as { unref?(): void }).unref?.();
   } catch (e) { runner.stop(); throw e; }
   runner.kick();
   return { core, api, runner, fresh };

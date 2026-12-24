@@ -12,11 +12,12 @@ import { writeWorkbook, type Cell } from '@engine/xlsx.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, invalid, notFound } from '../kernel/errors.ts';
-import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
+import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { file, patchOf, route, type Host, type Route } from '../kernel/route.ts';
 import { affairName, dateGaps } from './affairs.ts';
+import { orRules } from './ai/gateway.ts';
 import { closedFindings, openBrief, fieldNames, firm, PERSON } from './common.ts';
 import { sourcePassages } from './documents.ts';
 import { suggestKnowledge } from './knowledge.ts';
@@ -93,15 +94,8 @@ export async function runAnalysis(host: Host, runId: string, report: (p: number,
   await step(30, 'Repérage des exigences, valeurs et dates');
   let result = analyzeByRules(passages, { serviceType: a.serviceType as any, consultationType: a.consultationType as any, clientName: a.clientName, affairName: a.name }), engine = 'regles', model: string | null = null, stats: Record<string, unknown> = {};
   const rulesFindings = new Set(result.findings);
-  if (run.engine !== 'regles') {
-    const status = await host.ai.status(db);
-    if (status.ready) {
-      await step(45, 'Analyse par Claude');
-      const c = await analyzeWithClaude(host, run.affairId, run.createdBy, passages, a, result);
-      result = c.result; engine = 'claude'; model = c.model; stats = c.stats;
-    } else if (run.engine === 'claude') throw new FatalJobError(status.reason!);
-    else stats.repli = status.reason;
-  }
+  const deep = await orRules(host, run.engine, 'analyse', async () => { await step(45, 'Analyse par le modèle'); return analyzeWithClaude(host, run.affairId, run.createdBy, passages, a, result); });
+  if (deep.value) { result = deep.value.result; engine = 'claude'; model = deep.value.model; stats = deep.value.stats; } else if (deep.reason) stats.repli = deep.reason;
   await step(80, 'Enregistrement des constats');
   await db.tx(async (t) => {
     const kept = await t.q<any>(`select f.*, ${PERSON('u', 'reviewer')} from findings f left join users u on u.id = f.reviewed_by where affair_id = $1 and (status <> 'propose' or origin = 'humain')`, [run.affairId]), used = new Set<string>(), pairs = pairAll(kept, result.findings), moved: { code: string; avant: string; apres: string }[] = [], at = new Date().toISOString();
@@ -142,9 +136,18 @@ export async function runAnalysis(host: Host, runId: string, report: (p: number,
 }
 export const analysisJobs: Record<string, JobHandler> = {
   analyse: async (host, job, report) => {
-    try { await runAnalysis(host, job.payload.runId, report); } catch (e: any) { const last = e instanceof FatalJobError || job.attempts >= job.maxAttempts; await host.db.update('analysis_runs', job.payload.runId, { status: last ? 'echec' : 'en_attente', error: String(e?.message ?? e).slice(0, 500), step: last ? 'Échec' : 'Nouvelle tentative programmée' }); throw e; }
+    try { await runAnalysis(host, job.payload.runId, report); } catch (e: any) { await host.db.update('analysis_runs', job.payload.runId, { status: 'en_attente', error: String(e?.message ?? e).slice(0, 500), step: 'Nouvelle tentative programmée' }); throw e; }
   },
 };
+/** Clôt une analyse qui n'aboutira pas, avec sa raison. */
+export const closeAnalysis = (db: Db, id: string, message: string) => db.q(`update analysis_runs set status = 'echec', step = 'Échec', error = $2, finished_at = now() where id = $1 and status in ('en_attente', 'en_cours')`, [id, message.slice(0, 500)]);
+export const analysisEnds: Record<string, JobEnd> = { analyse: async (host, job, message) => { await closeAnalysis(host.db, job.payload.runId, message); } };
+/** Une analyse court tant qu'un travail ou une mission la mène. Celle qu'un arrêt a laissée ouverte est close ici, pour ne pas bloquer la suivante. */
+export async function analysisRunning(db: Db, affairId: string): Promise<boolean> {
+  const open = await db.q<{ id: string; led: boolean }>(`select r.id, exists (select 1 from jobs j where j.affair_id = r.affair_id and j.status in ('en_attente', 'en_cours') and j.payload->>'runId' in (r.id, r.agent_run_id)) as led from analysis_runs r where r.affair_id = $1 and r.status in ('en_attente', 'en_cours')`, [affairId]);
+  for (const r of open) if (!r.led) await closeAnalysis(db, r.id, 'Interrompue avant la fin.');
+  return open.some((r) => r.led);
+}
 
 const findingInput = z.object({
   category: z.enum(cats), nature: z.enum(Object.keys(NATURES) as [string, ...string[]]), obligation: z.enum(Object.keys(OBLIGATIONS) as [string, ...string[]]), title: z.string().trim().min(3).max(160), statement: z.string().trim().min(3).max(2000), priority: z.enum(Object.keys(PRIORITIES) as [string, ...string[]]), weight: z.number().min(0).max(100).nullish(), reviewNote: z.string().trim().max(1000).nullish(),
@@ -157,7 +160,7 @@ export const analysisRoutes: Route[] = [
   route({
     method: 'POST', path: '/affaires/:affairId/analyses', tag: 'Analyse', summary: 'Lancer une analyse du dossier', access: { affaire: 'analyse.lancer' }, body: z.object({ engine: z.enum(MODES).default('auto') }),
     async handler(c) {
-      if (await c.db.one(`select 1 from analysis_runs where affair_id = $1 and status in ('en_attente', 'en_cours')`, [c.affair.id])) throw conflict('Une analyse est déjà en cours.');
+      if (await analysisRunning(c.db, c.affair.id)) throw conflict('Une analyse est déjà en cours.');
       if (!(await c.db.one(`select 1 from documents where affair_id = $1 and deleted_at is null and kind not in ('livrable', 'proposition', 'chiffrage')`, [c.affair.id]))) throw invalid('Importez d’abord le dossier de consultation.');
       const id = newId('ana');
       await c.db.insert('analysis_runs', { id, affairId: c.affair.id, engine: c.body.engine, createdBy: c.user.id });

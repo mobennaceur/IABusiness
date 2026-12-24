@@ -1,5 +1,6 @@
 /** Proposition : modèles PowerPoint, composition à partir des contributions validées, retouche diapositive par diapositive, contrôle, validation et export. */
 import { z } from 'zod';
+import { toBase64 } from '@shared/bytes.ts';
 import { SECTIONS, SERVICE_TYPES, type Section, type ServiceType } from '@shared/domain.ts';
 import { dayOf, formatDay, today } from '@shared/dates.ts';
 import { euros, num, ofName, plural } from '@shared/format.ts';
@@ -346,7 +347,6 @@ export const deckRoutes: Route[] = [
   }),
   route({ method: 'POST', path: '/affaires/:affairId/propositions/:deckId/reouverture', tag: 'Proposition', summary: 'Rouvrir une proposition validée', access: { affaire: 'deck.modifier' }, body: z.object({ reason: z.string().trim().min(8, 'indiquez le motif').max(500) }), async handler(c) { const d = await deckOf(c); if (d.status !== 'valide') throw conflict('Seule une proposition validée se rouvre.'); if (c.affair.submittedAt) throw conflict('L’offre est déjà remise : la version envoyée reste figée.'); const id = newId('prp'), version = ((await c.db.one<any>(`select max(version) as n from decks where affair_id = $1`, [c.affair.id]))!.n as number) + 1; await c.db.insert('decks', { id, affairId: c.affair.id, version, templateId: d.templateId, title: d.title, estimateVersionId: d.estimateVersionId, origin: d.origin, createdBy: c.user.id }); await c.db.insert('slides', (await c.db.q<any>(`select * from slides where deck_id = $1 order by position`, [d.id])).map((s) => ({ ...s, id: newId('dia'), deckId: id }))); await journal(c.db, c.user, { action: 'rouvrir', objectType: 'proposition', objectId: id, affairId: c.affair.id, summary: `Version ${version} ouverte à partir de la version validée ${d.version}`, details: c.body }, c.requestId); return { id }; } }),
 ];
-const toBase64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 
 effects.proposition = async (c, a, outcome) => {
   const { db, host, user } = c, d = (await db.one<any>(`select * from decks where id = $1`, [a.objectId]))!;

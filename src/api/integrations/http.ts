@@ -18,12 +18,30 @@ export const LONGEST_WAIT = 20_000;
 /** Raccourci dans les tests : aucune attente réelle. */
 export const pace = { wait: pause };
 
+/**
+ * Parcourt une liste page par page. L'adresse de la page suivante vient du service distant : une boucle, des pages vides ou une liste sans fin s'arrêtent ici,
+ * car la file des travaux est commune à toutes les entreprises.
+ */
+export async function walk<T>(first: string, max: number, read: (at: string) => Promise<{ rows: T[]; next: string | null | undefined }>): Promise<T[]> {
+  const out: T[] = [], seen = new Set<string>();
+  let empty = 0, at: string | null | undefined = first;
+  while (at && out.length < max && seen.size < 200 && !seen.has(at) && empty < 5) {
+    seen.add(at);
+    const page: { rows: T[]; next: string | null | undefined } = await read(at);
+    empty = page.rows.length ? 0 : empty + 1;
+    for (const r of page.rows) if (out.length < max) out.push(r);
+    at = page.next;
+  }
+  return out;
+}
 export function remote(spec: RemoteSpec): Remote {
   const { name, net } = spec, wait = spec.wait ?? ((ms: number) => pace.wait(ms));
   return {
     name,
     async call(method, path, o = {}) {
       const url = /^https?:\/\//.test(path) ? path : `${spec.base ?? ''}${path}`;
+      // Une adresse rendue par le service, comme la page suivante d'une liste, ne doit pas emporter le jeton ailleurs.
+      if (spec.base && new URL(url).origin !== new URL(spec.base).origin) throw new RemoteError(0, `${name} renvoie vers une autre adresse : l’appel est abandonné.`);
       let renewed = false;
       for (let attempt = 1; ; attempt++) {
         const headers: Record<string, string> = { accept: o.binary ? '*/*' : 'application/json', ...(await spec.auth(renewed && attempt === 2)), ...o.headers }, body = o.json !== undefined ? JSON.stringify(o.json) : o.form ? new URLSearchParams(o.form).toString() : o.bytes;

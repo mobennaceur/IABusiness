@@ -2,10 +2,11 @@
 import type { z } from 'zod';
 import { dropNulls, strictSchema } from '@engine/ai/schema.ts';
 import { PROMPT_VERSION } from '@engine/ai/prompts.ts';
-import type { Core } from '../../kernel/core.ts';
+import type { Core, Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError } from '../../kernel/errors.ts';
+import { FatalJobError } from '../../kernel/jobs.ts';
 import { anthropic, explain, openaiCompatible, type LlmMessage, type LlmProvider, type LlmReply, type ToolSpec } from './providers.ts';
 
 export type Purpose = 'analyse' | 'taches' | 'audit' | 'chiffrage' | 'redaction' | 'matching' | 'connaissance' | 'agents' | 'assistant';
@@ -75,11 +76,25 @@ export class AiGateway {
   async run<T>(db: Db, r: AiRequest<T>): Promise<{ data: T; model: string }> {
     const x = await this.converse(db, { ...r, schema: strictSchema(r.schema), messages: [{ role: 'user', content: [...(r.context ? [{ type: 'text' as const, text: r.context, cache: true }] : []), { type: 'text' as const, text: r.prompt }] }] });
     let raw: unknown;
-    try { raw = JSON.parse(x.reply.text); } catch { await x.log('invalide', 'Réponse illisible'); throw new AppError(502, 'ia_erreur', 'La réponse du modèle n’est pas lisible.', { retryable: true }); }
+    try { raw = JSON.parse(x.reply.text); } catch { await x.log('invalide', 'Réponse illisible'); throw new AppError(502, 'ia_erreur', 'La réponse du modèle n’est pas lisible.'); }
     const parsed = r.schema.safeParse(dropMissing(r.schema, raw));
     if (!parsed.success) { await x.log('invalide', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')} : ${i.message}`).join(' ; ')); throw new AppError(502, 'ia_invalide', 'La réponse du modèle ne respecte pas le format attendu.'); }
     await x.log('ok');
     return { data: parsed.data, model: x.model };
+  }
+}
+/**
+ * Travail du modèle par-dessus celui des règles. En mode automatique, un modèle absent ou qui échoue laisse le résultat des règles, avec la raison.
+ * Quand la personne a choisi le modèle, son échec est celui de l'opération : un service surchargé se rejoue, un refus ou une réponse hors format non.
+ */
+export async function orRules<T>(host: Host, engine: string, purpose: Purpose, work: () => Promise<T>): Promise<{ value: T | null; reason: string | null }> {
+  if (engine === 'regles') return { value: null, reason: null };
+  const st = await host.ai.status(host.db, purpose);
+  if (!st.ready) { if (engine === 'claude') throw new FatalJobError(st.reason!); return { value: null, reason: st.reason }; }
+  try { return { value: await work(), reason: null }; } catch (e) {
+    const message = String((e as Error)?.message ?? e);
+    if (engine === 'claude') throw (e as AppError).details && ((e as AppError).details as any).retryable ? e : new FatalJobError(message);
+    return { value: null, reason: `${message} Le résultat vient du moteur de règles.` };
   }
 }
 /** Un champ facultatif renvoyé à null est absent ; un champ déclaré « nullable » garde son null. */

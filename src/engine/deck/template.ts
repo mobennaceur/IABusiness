@@ -1,6 +1,7 @@
 /** Lecture d'un modèle PowerPoint : thème, dispositions, zones de texte, décor. Sert à la génération et à l'aperçu. */
+import { toBase64 } from '@shared/bytes.ts';
 import type JSZip from 'jszip';
-import { all, attr, dig, kid, kids, openZip, readRels, readXml, type XEl } from '../documents/ooxml.ts';
+import { all, attr, dig, kid, kids, openZip, readPart, readRels, readXml, type XEl } from '../documents/ooxml.ts';
 import { normalize } from '../text.ts';
 import type { Frame } from './layout.ts';
 import type { LayoutRole, Palette, SchemeColor } from './model.ts';
@@ -156,6 +157,6 @@ async function decor(tree: XEl | undefined, rels: Map<string, { target: string }
 /** Image du modèle en URL de données, pour l'aperçu. Les formats que le navigateur n'affiche pas sont ignorés. */
 export async function templateImage(bytes: Uint8Array, part: string): Promise<string | null> {
   const ext = part.split('.').pop()!.toLowerCase(), mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml' }[ext];
-  const f = mime && (await openZip(bytes)).file(part);
-  return f ? `data:${mime};base64,${await f.async('base64')}` : null;
+  const b = mime && (await readPart(await openZip(bytes), part));
+  return b ? `data:${mime};base64,${toBase64(b)}` : null;
 }

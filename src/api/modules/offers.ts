@@ -5,7 +5,7 @@ import { plural } from '@shared/format.ts';
 import { EMPTY_OFFER, missingForReview, OFFER_FIELDS, completeness, type OfferContent, type OfferField } from '@shared/offers.ts';
 import { topicsOf } from '@engine/analysis/rules.ts';
 import { isEvidence, matchOffers as compare, type OfferSide, type Proof, type Requirement } from '@engine/coverage.ts';
-import { checkSignature, extension, mimeOf, parseDocument } from '@engine/documents/parse.ts';
+import { checkSignature, extension, mimeOf } from '@engine/documents/parse.ts';
 import { normalize, stems } from '@engine/text.ts';
 import type { Host } from '../kernel/core.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
@@ -50,7 +50,7 @@ export async function createOffer(c: Pick<C, 'db' | 'user'>, b: { activityId: st
 export async function attachPdf(host: Host, db: Db, versionId: string, f: File): Promise<{ pages: number; chars: number; warning: string | null }> {
   const bytes = new Uint8Array(await f.arrayBuffer()); if (extension(f.name) !== 'pdf') throw invalid('Le document de référence est un PDF.'); if (bytes.length > MAX_UPLOAD) throw invalid('Le PDF dépasse 40 Mo.');
   try { checkSignature(f.name, bytes); } catch (e) { throw invalid((e as Error).message); }
-  const read = await parseDocument(f.name, bytes).catch((e) => { const m = String((e as Error).message); throw invalid(/numérisation/.test(m) ? m : `Ce PDF n’a pas pu être ouvert : ${m.slice(0, 160)}`); }), chars = read.passages.reduce((n, p) => n + p.text.length, 0), warning = chars < 200 ? 'Ce PDF contient très peu de texte. Les agents s’appuieront surtout sur la fiche.' : null;
+  const read = await host.read.document(f.name, bytes).catch((e) => { const m = String((e as Error).message); throw invalid(/numérisation/.test(m) ? m : `Ce PDF n’a pas pu être ouvert : ${m.slice(0, 160)}`); }), chars = read.passages.reduce((n, p) => n + p.text.length, 0), warning = chars < 200 ? 'Ce PDF contient très peu de texte. Les agents s’appuieront surtout sur la fiche.' : null;
   await db.remove('offer_passages', { versionId }); await db.insert('offer_passages', read.passages.map((p, ordinal) => ({ id: newId('ofp'), versionId, ordinal, page: p.page, section: p.section, text: p.text })));
   await db.update('offer_versions', versionId, { pdfKey: await host.blobs.put(db, bytes), pdfName: f.name, pdfSize: bytes.length, pdfSha256: await sha256(bytes), pdfPages: read.pages, pdfChars: chars, pdfError: warning, updatedAt: new Date().toISOString() }); return { pages: read.pages ?? 0, chars, warning };
 }

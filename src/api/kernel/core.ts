@@ -1,5 +1,6 @@
 /** Ce que l'hôte fournit à l'application, et l'environnement borné à une entreprise dans lequel tourne chaque demande. */
 import { BRAND } from '@shared/brand.ts';
+import { inPlace, type Reader } from '@engine/reader.ts';
 import type { AiGateway } from '../modules/ai/gateway.ts';
 import type { BlobStore } from './blobs.ts';
 import { PLATEFORME, type Db } from './db.ts';
@@ -26,6 +27,8 @@ export interface Core {
   ai: AiGateway;
   vault: Vault;
   mail: Mailer;
+  /** Lecture des fichiers reçus, isolée du service quand l'hôte le permet. */
+  read: Reader;
   /** Sortie réseau : remplacée par un double dans les tests. */
   net: typeof fetch;
   /** Réveille la file de travaux après une écriture. */
@@ -42,12 +45,12 @@ export interface Host extends Core { tenant: Tenant; /** Base bornée aux lignes
 export const noVault: Vault = { ready: false, stale: () => false, async seal() { throw new AppError(409, 'coffre', 'Le coffre des secrets n’est pas ouvert : définissez ADJUGO_SECRET_KEY sur le serveur.'); }, async open() { throw new AppError(409, 'coffre', 'Le coffre des secrets n’est pas ouvert : définissez ADJUGO_SECRET_KEY sur le serveur.'); } };
 export const noMail: Mailer = { ready: false, from: '', async send() { throw new AppError(409, 'courriel', 'L’envoi de courriels n’est pas configuré sur ce serveur.'); } };
 
-export type CoreOptions = Omit<Core, 'platform' | 'at' | 'forget' | 'vault' | 'mail' | 'net' | 'origin' | 'showcase'> & Partial<Pick<Core, 'vault' | 'mail' | 'net' | 'origin' | 'showcase'>>;
+export type CoreOptions = Omit<Core, 'platform' | 'at' | 'forget' | 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'> & Partial<Pick<Core, 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'>>;
 export function createCore(o: CoreOptions): Core {
   // L'état d'une entreprise se relit toutes les cinq secondes : une suspension prend effet aussitôt sans coûter une requête par appel.
   const known = new Map<string, { at: number; tenant: Tenant }>();
   const core: Core = {
-    vault: noVault, mail: noMail, net: (...a) => fetch(...a), origin: BRAND.local, showcase: false,
+    vault: noVault, mail: noMail, read: inPlace, net: (...a) => fetch(...a), origin: BRAND.local, showcase: false,
     // Une option passée vide ne doit pas effacer la valeur par défaut.
     ...(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as CoreOptions),
     platform: o.root.as(PLATEFORME),

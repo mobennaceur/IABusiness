@@ -10,7 +10,7 @@ import type { Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
 import { conflict } from '../../kernel/errors.ts';
-import { enqueue, FatalJobError, type JobHandler } from '../../kernel/jobs.ts';
+import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../../kernel/jobs.ts';
 import { journal, SYSTEM } from '../../kernel/journal.ts';
 import { notify } from '../../kernel/notify.ts';
 import type { LlmMessage, Part, ToolSpec } from '../ai/providers.ts';
@@ -109,6 +109,8 @@ export const agentJobs: Record<string, JobHandler> = {
     }
   },
 };
+/** Mission coupée par un arrêt du service : elle est close, et l'équipe continue sans elle. */
+export const agentEnds: Record<string, JobEnd> = { agent: async (host, job, message) => { const run = await host.db.one<any>(`update agent_runs set status = 'echec', error = coalesce(error, $2), finished_at = now() where id = $1 and status in ('en_attente', 'en_cours') returning id, parent_id`, [job.payload.runId, message.slice(0, 600)]); if (run?.parentId) await advance(host.db, run.parentId); } };
 runners.agent = async ({ db, affair, actor }, x) => {
   if (x.agent === 'equipe') { await launchTeam(db, { affairId: affair.id, trigger: 'workflow', instruction: x.instruction ?? null, userId: actor.id }); return 'Équipe d’agents lancée'; }
   if (!(x.agent in AGENTS)) throw new Error('Agent inconnu'); await launch(db, { affairId: affair.id, agent: x.agent as AgentKey, trigger: 'workflow', instruction: x.instruction ?? null, userId: actor.id }); return `« ${AGENTS[x.agent as AgentKey].name} » lancé`;

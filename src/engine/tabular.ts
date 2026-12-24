@@ -1,7 +1,7 @@
 /** Lecture d'un tableau, d'où qu'il vienne : classeur, CSV, tableau d'un document Word ou d'une présentation. Reconnaissance des colonnes et contrôle des valeurs. */
 import type { Column, ImportDef } from '@shared/imports.ts';
-import { all, attr, kids, openZip, readRels, readXml, type XEl } from './documents/ooxml.ts';
-import { extension } from './documents/parse.ts';
+import { all, attr, kids, openZip, readRels, readXml, TREE_DOCUMENT, type XEl } from './documents/ooxml.ts';
+import { extension, lighten } from './documents/parse.ts';
 import { normalize } from './text.ts';
 import { readWorkbook, type CellValue } from './xlsx.ts';
 
@@ -20,6 +20,7 @@ export function parseCsv(text: string): string[][] {
     else if (ch !== '\r') cell += ch;
   }
   rows.at(-1)!.push(cell.trim());
+  if (rows.length > 100_000) throw new Error('Fichier refusé : plus de 100 000 lignes.');
   return rows.filter((r) => r.some((x) => x));
 }
 const words = (e: XEl, tag: string, para: string): string => all(e, para).map((p) => all(p, tag).map((t) => t.textContent ?? '').join('')).join('\n').trim();
@@ -27,9 +28,9 @@ export async function readTables(name: string, bytes: Uint8Array): Promise<Table
   const ext = extension(name);
   if (ext === 'csv' || ext === 'txt') return [{ name, rows: parseCsv(decodeText(bytes)) }];
   if (ext === 'xlsx') return (await readWorkbook(bytes)).filter((s) => s.rows.length);
-  if (ext === 'docx') { const zip = await openZip(bytes), doc = await readXml(zip, 'word/document.xml'); return all(doc, 'w:tbl').map((t, i) => ({ name: `Tableau ${i + 1}`, rows: kids(t, 'w:tr').map((r) => kids(r, 'w:tc').map((c) => words(c, 'w:t', 'w:p'))) })); }
+  if (ext === 'docx') { const zip = await openZip(bytes, TREE_DOCUMENT), doc = await readXml(zip, 'word/document.xml', lighten); return all(doc, 'w:tbl').map((t, i) => ({ name: `Tableau ${i + 1}`, rows: kids(t, 'w:tr').map((r) => kids(r, 'w:tc').map((c) => words(c, 'w:t', 'w:p'))) })); }
   if (ext === 'pptx') {
-    const zip = await openZip(bytes), rels = await readRels(zip, 'ppt/presentation.xml'), pres = await readXml(zip, 'ppt/presentation.xml'), out: Table[] = [];
+    const zip = await openZip(bytes, TREE_DOCUMENT), rels = await readRels(zip, 'ppt/presentation.xml'), pres = await readXml(zip, 'ppt/presentation.xml'), out: Table[] = [];
     for (const [i, s] of all(pres, 'p:sldId').entries()) { const part = rels.get(attr(s, 'r:id') ?? '')?.target, doc = part ? await readXml(zip, part) : null; for (const t of all(doc, 'a:tbl')) out.push({ name: `Diapositive ${i + 1}`, rows: kids(t, 'a:tr').map((r) => kids(r, 'a:tc').map((c) => words(c, 'a:t', 'a:p'))) }); }
     return out;
   }

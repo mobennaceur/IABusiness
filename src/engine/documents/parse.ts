@@ -1,7 +1,7 @@
 /** Lecture d'un fichier en passages localisés : page, section, nature. Tout constat de l'analyse renvoie à l'un de ces passages. */
 import { readWorkbook } from '../xlsx.ts';
 import { normalize } from '../text.ts';
-import { all, attr, dig, kid, kids, openZip, readRels, readXml, type XEl } from './ooxml.ts';
+import { all, attr, dig, kid, kids, openZip, readRels, readXml, TREE_DOCUMENT, type XEl } from './ooxml.ts';
 
 export type PassageKind = 'titre' | 'texte' | 'liste' | 'tableau';
 export interface Passage { page: number | null; section: string | null; kind: PassageKind; text: string }
@@ -38,7 +38,23 @@ export async function parseDocument(name: string, bytes: Bytes): Promise<ParsedD
   checkSignature(name, bytes);
   const ext = extension(name);
   const out = ext === 'pdf' ? await parsePdf(bytes) : ext === 'docx' ? await parseDocx(bytes) : ext === 'xlsx' ? await parseXlsx(bytes) : ext === 'pptx' ? await parsePptx(bytes) : parseText(new TextDecoder().decode(bytes), ext);
-  out.passages = out.passages.map((p) => ({ ...p, text: p.text.replace(/[ \t\u00A0\u202F]+/g, ' ').trim() })).filter((p) => p.text.length > 1);
+  out.passages = out.passages.map((p) => ({ ...p, text: p.text.replace(/[ \t\u00A0\u202F]+/g, ' ').trim() })).filter((p) => p.text.length > 1).flatMap(portions);
+  let n = 0;
+  const end = out.passages.findIndex((p) => (n += p.text.length) > MAX_TEXT);
+  if (end >= 0) { out.passages.length = end; out.warnings.push(`Lecture arrêtée à ${MAX_TEXT / 1_000_000} millions de caractères : la suite n’est pas analysée. Scindez ce document.`); }
+  return out;
+}
+/** Au-delà, un fichier n'est plus un dossier de consultation : trois mille pages environ. */
+const MAX_TEXT = 8_000_000, MAX_PASSAGE = 6000;
+/** Un paragraphe démesuré se coupe à la fin d'une phrase, à défaut entre deux mots : il doit rester cherchable et affichable. */
+function portions(p: Passage): Passage[] {
+  if (p.text.length <= MAX_PASSAGE) return [p];
+  const out: Passage[] = [];
+  for (let rest = p.text; rest; ) {
+    const part = rest.slice(0, MAX_PASSAGE), dot = part.lastIndexOf('. '), space = part.lastIndexOf(' '), at = rest.length <= MAX_PASSAGE ? rest.length : dot > MAX_PASSAGE / 2 ? dot + 1 : space > MAX_PASSAGE / 2 ? space : MAX_PASSAGE;
+    out.push({ ...p, text: rest.slice(0, at).trim() });
+    rest = rest.slice(at).trim();
+  }
   return out;
 }
 
@@ -94,7 +110,7 @@ async function parseXlsx(bytes: Bytes): Promise<ParsedDocument> {
 }
 
 async function parsePptx(bytes: Bytes): Promise<ParsedDocument> {
-  const zip = await openZip(bytes), pres = await readXml(zip, 'ppt/presentation.xml'), rels = await readRels(zip, 'ppt/presentation.xml');
+  const zip = await openZip(bytes, TREE_DOCUMENT), pres = await readXml(zip, 'ppt/presentation.xml'), rels = await readRels(zip, 'ppt/presentation.xml');
   const passages: Passage[] = [];
   let page = 0;
   for (const id of all(pres, 'p:sldId')) {
@@ -114,8 +130,10 @@ async function parsePptx(bytes: Bytes): Promise<ParsedDocument> {
   return { passages, pages: page, warnings: [] };
 }
 
+/** Mise en forme des caractères, repères de relecture et identifiants de révision : la moitié d'un document Word, sans effet sur sa lecture. */
+export const lighten = (xml: string): string => xml.replace(/ (?:w:rsid\w*|w14:(?:paraId|textId))="[^"]*"/g, '').replace(/<w:(?:proofErr|bookmarkStart|bookmarkEnd|lang)\b[^>]*\/>/g, '').replace(/<w:rPr>(?:<w:[^<>]*\/>)*<\/w:rPr>/g, '');
 async function parseDocx(bytes: Bytes): Promise<ParsedDocument> {
-  const zip = await openZip(bytes), doc = await readXml(zip, 'word/document.xml');
+  const zip = await openZip(bytes, TREE_DOCUMENT), doc = await readXml(zip, 'word/document.xml', lighten);
   if (!doc) throw new Error('Ce fichier n’est pas un document Word (.docx).');
   const styles = new Map(all(await readXml(zip, 'word/styles.xml'), 'w:style').map((s) => {
     const name = normalize(attr(kid(s, 'w:name'), 'w:val') ?? ''), ppr = kid(s, 'w:pPr'), outline = attr(kid(ppr, 'w:outlineLvl'), 'w:val'), m = name.match(/^(?:heading|titre|title) ?(\d)$/);

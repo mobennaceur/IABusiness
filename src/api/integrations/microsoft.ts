@@ -1,5 +1,5 @@
 /** Microsoft Graph, avec les droits de l'application : fichiers, agenda, courrier, Planner, annuaire. */
-import { clientToken, remote, RemoteError, type Remote } from './http.ts';
+import { clientToken, remote, RemoteError, walk, type Remote } from './http.ts';
 
 export const GRAPH = 'https://graph.microsoft.com/v1.0', LOGIN = 'https://login.microsoftonline.com';
 export interface GraphIdentity { key: string; tenant: string; client: string; secret: string }
@@ -16,11 +16,7 @@ export function graph(net: typeof fetch, id: GraphIdentity): Remote {
   });
 }
 /** Lit toutes les pages d'une liste, avec une limite pour ne pas boucler sur un annuaire entier. */
-export async function pages<T = any>(g: Remote, url: string, max = 2000, headers?: Record<string, string>): Promise<T[]> {
-  const out: T[] = [];
-  for (let next: string | null = url; next && out.length < max;) { const r: any = await g.call('GET', next, { headers }); out.push(...(r?.value ?? [])); next = r?.['@odata.nextLink'] ?? null; }
-  return out.slice(0, max);
-}
+export const pages = <T = any>(g: Remote, url: string, max = 2000, headers?: Record<string, string>): Promise<T[]> => walk<T>(url, max, async (at) => { const r = await g.call('GET', at, { headers }); return { rows: r?.value ?? [], next: r?.['@odata.nextLink'] }; });
 const seg = (path: string) => path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
 /** Caractères refusés par SharePoint dans un nom. */
 export const safeName = (s: string): string => s.replace(/["*:<>?/\\|#%]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '').slice(0, 120) || 'Sans titre';

@@ -2,8 +2,8 @@
 import { z } from 'zod';
 import { DUPLICATE_MODES, IMPORTS, IMPORT_KINDS, LINE_STATES, type DuplicateMode, type ImportKind, type LineReport } from '@shared/imports.ts';
 import { num, plural } from '@shared/format.ts';
-import { checkSignature, extension, parseDocument } from '@engine/documents/parse.ts';
-import { convert, guessMapping, headerKey, isEmptyRow, locate, readTables } from '@engine/tabular.ts';
+import { checkSignature, extension } from '@engine/documents/parse.ts';
+import { convert, guessMapping, headerKey, isEmptyRow, locate } from '@engine/tabular.ts';
 import { plainText } from '@engine/text.ts';
 import { writeWorkbook, type CellValue } from '@engine/xlsx.ts';
 import { newId } from '../../kernel/crypto.ts';
@@ -165,7 +165,7 @@ export const importRoutes: Route[] = [
     if (f.size > MAX_FILE) throw invalid('Le fichier dépasse 20 Mo.');
     const kind = parsed.data, def = IMPORTS[kind]; await allowed(c, kind, affairId);
     const bytes = new Uint8Array(await f.arrayBuffer());
-    let tables; try { checkSignature(f.name, bytes); tables = await readTables(f.name, bytes); } catch (e) { throw invalid(`${f.name} : ${(e as Error).message}`); }
+    let tables; try { checkSignature(f.name, bytes); tables = await c.host.read.tables(f.name, bytes); } catch (e) { throw invalid(`${f.name} : ${(e as Error).message}`); }
     const hit = locate(tables, def);
     if (!hit) throw invalid(tables.length ? `Aucune colonne attendue dans ce fichier. Colonnes possibles : ${def.columns.map((x) => x.label).join(', ')}.` : 'Ce fichier ne contient aucun tableau.');
     const headers = hit.table.rows[hit.at]!.map((x) => String(x ?? '').trim()), rows = hit.table.rows.slice(hit.at + 1);
@@ -216,7 +216,7 @@ export const importRoutes: Route[] = [
     for (const f of files.slice(0, 10)) {
       try {
         const bytes = new Uint8Array(await f.arrayBuffer()); checkSignature(f.name, bytes);
-        const doc = await parseDocument(f.name, bytes), parts = new Map<string, string[]>(); let at = '';
+        const doc = await c.host.read.document(f.name, bytes), parts = new Map<string, string[]>(); let at = '';
         for (const p of doc.passages) { if (p.kind === 'titre') { at = p.text; continue; } const k = p.section ?? at; parts.set(k, [...(parts.get(k) ?? []), p.text]); }
         const known = new Set((await c.db.q<any>(`select lower(title) as t from knowledge where status <> 'archive'`)).map((k) => k.t as string)), keep = [...parts].map(([title, text]) => ({ title: plainText(title || f.name.replace(/\.[^.]+$/, '')).replace(/^\d+(?:\.\d+)*[.)]?\s+/, '').slice(0, 140), body: plainText(text.join('\n')).slice(0, 4000) })).filter((p) => p.body.length >= 160 && p.title.length >= 5 && !known.has(p.title.toLowerCase())).slice(0, 60);
         // Chaque partie arrive en proposition : une personne choisit ce qui mérite d'être réutilisé.

@@ -6,8 +6,8 @@ import { euros, num, plural, round } from '@shared/format.ts';
 import { PRICING_SYSTEM, pricingSchema, inert, attr, packed } from '@engine/ai/prompts.ts';
 import { buildFixedPrice, buildManagedService, factorEffect, isFixed, OWN_SERVICES, refreshParams, runParams, runScope, standardApps, totalize, uncovered, type Assumption, type DraftLine, type FactorRating, type Param, type Totals } from '@engine/pricing/build.ts';
 import { simulate } from '@engine/pricing/simulate.ts';
-import { normalize } from '@engine/text.ts';
-import { readWorkbook, writeWorkbook, type Cell, type Style } from '@engine/xlsx.ts';
+import { normalize, truncate } from '@engine/text.ts';
+import { writeWorkbook, type Cell, type Style } from '@engine/xlsx.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
@@ -16,6 +16,7 @@ import { journal, SYSTEM } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
+import { orRules } from './ai/gateway.ts';
 import { MODES } from './analysis.ts';
 import { effects, startApproval } from './approvals.ts';
 import { firm, loadFindings, PERSON, setting, thresholds } from './common.ts';
@@ -116,19 +117,29 @@ export async function generateEstimate(host: Host, affairId: string, o: { engine
   if (staffing && !rows.length) throw new FatalJobError('Aucune mission décrite : extrayez les missions avant de chiffrer.');
   if (a.serviceType === 'hybride') rows = await missionLines(db, affairId, book, t0.billableDaysPerMonth);
   const drafts: { line: DraftLine; origin: string }[] = base.lines.map((line) => ({ line, origin: 'regles' }));
-  if (!staffing && o.engine !== 'regles') {
-    const st = await host.ai.status(db);
-    if (st.ready) {
-      await report(40, 'Plan d’activité proposé par Claude');
+  let fallback: string | null = null;
+  if (!staffing) {
+    const deep = await orRules(host, o.engine, 'chiffrage', async () => {
+      await report(40, 'Plan d’activité proposé par le modèle');
       const codes = new Map(findings.map((f) => [f.code, f.id])), refKeys = new Map(refs.map((r) => [r.key, r])), r = await host.ai.run(db, { purpose: 'chiffrage', system: PRICING_SYSTEM, schema: pricingSchema, effort: 'high', affairId, userId: o.userId, context: `<exigences client="${attr(a.clientName)}">\n${findings.map((f) => `${f.code} [${f.category}, ${f.obligation}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>\n<profils>${packed([...book.byKey.values()].map((p) => ({ cle: p.key, nom: p.name })))}</profils>\n<abaques>${packed(refs.map((x) => ({ cle: x.key, libelle: x.label, unite: x.unit, bas: x.low, probable: x.likely, haut: x.high })))}</abaques>${input.lessons.length ? `\n<enseignements>\n${input.lessons.map((l) => `${inert(l.title)} : ${inert(l.content)}`).join('\n')}\n</enseignements>` : ''}${managed || mixed ? `\n<catalogue>${packed(services.map((s) => ({ code: s.code, nom: s.name, inducteur: s.driver, nature: s.nature, bas: s.low, probable: s.likely, haut: s.high })))}</catalogue>\n<inducteurs>${packed(base.params)}</inducteurs>` : ''}`, prompt: `Affaire : ${a.name}. Type d'offre : ${a.serviceType}.\nProposition du moteur de règles, à compléter ou à corriger :\n${JSON.stringify(base.lines.map((l) => ({ lot: l.lot, titre: l.title, jours: l.likely, manque: l.missing })))}` });
-      model = r.model; origin = 'claude'; drafts.length = 0;
-      for (const l of r.data.lignes) {
-        const ref = l.abaque ? refKeys.get(l.abaque) : null, service = l.service ? services.find((x) => x.code === l.service) : null, [low, likely, high] = [l.jours_bas, l.jours_probable, l.jours_haut].sort((x, y) => x - y) as [number, number, number], known = book.byKey.has(l.profil);
-        drafts.push({ origin: 'claude', line: { phase: l.phase, lot: l.lot, family: l.famille, title: l.titre, description: l.description, nature: l.nature, profileKey: known ? l.profil : (ref?.profileKey ?? l.profil), seniority: l.seniorite, headcount: l.effectif, driver: service ? service.driver : (ref?.unit ?? 'estimation'), quantity: service ? (base.params.find((p) => p.key === service.driver)?.value ?? null) : null, low, likely, high, assumptions: [...(service ? [`Service ${service.code} du catalogue : ${num(service.low)} à ${num(service.high)} j par unité.`] : ref ? [`Abaque « ${ref.label} » : ${num(ref.low)} à ${num(ref.high)} j ${ref.unit}.`] : ['Charge estimée par Claude, sans abaque : à confirmer par le responsable d’activité.']), ...l.hypotheses], risks: l.risques, deliverables: l.livrables, dependsOn: l.depend_de, findingIds: l.constats.map((x) => codes.get(x.trim())).filter((x): x is string => !!x), confidence: ref || service ? l.confiance : 'basse', missing: l.manque, source: service ? `svc:${service.code}` : null } });
-      }
+      // Le modèle choisit et décrit le travail. La charge d'un service vient du catalogue et du volume lu, jamais de lui : sans volume, la ligne reste à compléter.
+      const made = r.data.lignes.map((l): { line: DraftLine; origin: string } => {
+        const ref = l.abaque ? refKeys.get(l.abaque) : null, service = l.service ? services.find((x) => x.code === l.service) : null, param = service ? base.params.find((p) => p.key === service.driver) : null, q = param?.value ?? null, notes: string[] = [];
+        let [low, likely, high] = [l.jours_bas, l.jours_probable, l.jours_haut].sort((x, y) => x - y) as [number, number, number];
+        const known = book.byKey.has(l.profil), said = likely, strange = !!ref && !service && likely > 0 && (likely < ref.low || likely > ref.high);
+        if (service) {
+          [low, likely, high] = [service.low, service.likely, service.high].map((x: number) => round(x * (q ?? 0), 2)) as [number, number, number];
+          notes.push(`Service ${service.code} du catalogue : ${num(service.likely)} j par unité (${num(service.low)} à ${num(service.high)}).${q !== null && Math.abs(said - likely) > 0.2 * Math.max(said, likely) ? ` Le modèle proposait ${num(said)} j ; la charge retenue vient du catalogue.` : ''}`);
+          if (param?.status === 'hypothese') notes.push(`Quantité retenue par hypothèse : ${param.note ?? num(q)}.`); else if (param?.source && q !== null) notes.push(`Quantité tirée du dossier : ${truncate(param.source, 140)}`);
+        } else if (ref) notes.push(`Abaque « ${ref.label} » : ${num(ref.low)} à ${num(ref.high)} j ${ref.unit}.${strange ? ` La ligne compte ${num(likely)} j : écart à justifier par le responsable d’activité.` : ''}`);
+        else notes.push('Charge estimée par le modèle, sans abaque : à confirmer par le responsable d’activité.');
+        return { origin: 'claude', line: { phase: l.phase, lot: l.lot, family: l.famille, title: l.titre, description: l.description, nature: l.nature, profileKey: known ? l.profil : (ref?.profileKey ?? l.profil), seniority: l.seniorite, headcount: l.effectif, driver: service ? service.driver : (ref?.unit ?? 'estimation'), quantity: q, low, likely, high, assumptions: [...notes, ...l.hypotheses], risks: l.risques, deliverables: l.livrables, dependsOn: l.depend_de, findingIds: l.constats.map((x) => codes.get(x.trim())).filter((x): x is string => !!x), confidence: (!ref && !service) || strange || (service && (q === null || param?.status === 'hypothese')) ? 'basse' : l.confiance, missing: service && q === null ? `${param?.label ?? service.driver} : quantité absente du dossier` : l.manque, source: service ? `svc:${service.code}` : null } };
+      });
       const rated = r.data.facteurs.filter((f) => f.niveau === 2 || f.justification.trim().length > 9).map((f): FactorRating => ({ key: f.facteur, level: f.niveau, justification: f.justification, findingIds: f.constats.map((x) => codes.get(x)).filter((x): x is string => !!x), applied: f.niveau !== 2, origin: 'claude' }));
+      model = r.model; origin = 'claude'; drafts.splice(0, drafts.length, ...made);
       base = { ...base, factors: base.factors.map((f) => rated.find((x) => x.key === f.key) ?? f), assumptions: [...base.assumptions, ...r.data.hypotheses.map((text): Assumption => ({ text, origin: 'claude', status: 'a_valider' }))] };
-    } else if (o.engine === 'claude') throw new FatalJobError(st.reason!);
+    });
+    fallback = deep.reason;
   }
   await report(75, 'Valorisation par la grille tarifaire');
   rows = [...drafts.map((d, i) => rowOf(d.line, book, i, d.origin)), ...rows].map((r, position) => ({ ...r, position }));
@@ -162,9 +173,9 @@ export async function generateEstimate(host: Host, affairId: string, o: { engine
       await t.insert('estimate_versions', { id: versionId, estimateId, affairId, version, origin, rateCardId: book.cardId, horizonMonths: staffing ? 12 : base.horizonMonths, assumptions: [...base.assumptions, ...base.warnings.map((text): Assumption => ({ text, origin: 'regles', status: 'a_valider' }))], factors: base.factors, params: base.params, createdBy: o.userId });
       await t.insert('estimate_lines', rows.map((r) => ({ id: newId('lig'), versionId, ...r })));
       const totals = await recompute(t, versionId);
-      await journal(t, SYSTEM, { action: 'chiffrer', objectType: 'chiffrage', objectId: versionId, affairId, summary: `Chiffrage V${version} : ${plural(rows.length, 'ligne')}, ${num(totals.days)} jours${totals.incomplete ? `, ${plural(totals.incomplete, 'ligne')} à compléter` : ''}`, details: { montant: totals.sell, grille: book.cardName, moteur: origin, modele: model } });
+      await journal(t, SYSTEM, { action: 'chiffrer', objectType: 'chiffrage', objectId: versionId, affairId, summary: `Chiffrage V${version} : ${plural(rows.length, 'ligne')}, ${num(totals.days)} jours${totals.incomplete ? `, ${plural(totals.incomplete, 'ligne')} à compléter` : ''}`, details: { montant: totals.sell, grille: book.cardName, moteur: origin, modele: model, ...(fallback ? { repli: fallback } : {}) } });
     }
-    await notify(t, [o.userId], { kind: 'chiffrage', title: `Chiffrage prêt sur ${a.reference}`, body: note || a.name, link: `/affaires/${affairId}/chiffrage`, affairId });
+    await notify(t, [o.userId], { kind: 'chiffrage', title: `Chiffrage prêt sur ${a.reference}`, body: [note || a.name, fallback].filter(Boolean).join('. '), link: `/affaires/${affairId}/chiffrage`, affairId });
     return versionId;
   });
 }
@@ -462,7 +473,7 @@ interface Imported { id: string; version: number; changed: number; added: number
 const cellNumber = (x: unknown): number | null => { if (typeof x === 'number') return x; if (typeof x !== 'string' || !x.trim()) return null; const n = Number(x.replace(/[^\d,.-]/g, '').replace(',', '.')); return Number.isNaN(n) || !/\d/.test(x) ? null : n; };
 const labelled = <T extends string>(o: Record<T, string>, s: unknown) => (Object.entries(o) as [T, string][]).find(([, l]) => normalize(l) === normalize(String(s ?? '')))?.[0];
 async function importWorkbook(c: Ctx<any, any>, v: any, fileName: string, bytes: Uint8Array): Promise<Imported> {
-  const sheets = await readWorkbook(bytes).catch((e) => { throw invalid(e.message); }), sheet = sheets.find((s) => /d[ée]tail/i.test(s.name) && s.rows.some((r) => r.includes('Réf.'))) ?? sheets.find((s) => s.rows.some((r) => r.includes('Réf.'))), h = sheet?.rows.findIndex((r) => r.includes('Réf.') && r.includes('Activité')) ?? -1;
+  const sheets = await c.host.read.workbook(bytes).catch((e) => { throw invalid(e.message); }), sheet = sheets.find((s) => /d[ée]tail/i.test(s.name) && s.rows.some((r) => r.includes('Réf.'))) ?? sheets.find((s) => s.rows.some((r) => r.includes('Réf.'))), h = sheet?.rows.findIndex((r) => r.includes('Réf.') && r.includes('Activité')) ?? -1;
   // Un classeur qui ne vient pas de Adjugo est repris en entier dans une nouvelle version.
   if (!sheet || h < 0) return importOwn(c, fileName, bytes, v.id);
   const at = Object.fromEntries(COLS.map((k) => [k, sheet.rows[h]!.indexOf(k)])), need = ['Réf.', 'Lot', 'Activité', 'Charge probable (j)', 'TJM'].filter((k) => at[k]! < 0);
@@ -507,7 +518,7 @@ const OWN: [string, RegExp][] = [
 ];
 /** Reprend un classeur du cabinet : les colonnes sont reconnues à leur intitulé. Rien n'est complété à la place de son auteur. */
 async function importOwn(c: Ctx<any, any>, fileName: string, bytes: Uint8Array, baseId?: string): Promise<Imported> {
-  const sheets = await readWorkbook(bytes).catch((e) => { throw invalid(e.message); }), warnings: string[] = [];
+  const sheets = await c.host.read.workbook(bytes).catch((e) => { throw invalid(e.message); }), warnings: string[] = [];
   const found = sheets.flatMap((sheet) => sheet.rows.slice(0, 40).map((r, h) => { const at: Record<string, number> = {}; for (const [k, cell] of r.entries()) { const key = OWN.find(([, re]) => re.test(normalize(String(cell ?? ''))))?.[0]; if (key && !(key in at)) at[key] = k; } return { sheet, h, at, n: Object.keys(at).length }; })).filter((x) => 'title' in x.at && 'base' in x.at).sort((a, b) => b.n - a.n)[0];
   if (!found) throw invalid('Aucun tableau de chiffrage reconnu. Il faut au moins une colonne d’activité (« Activité », « Tâche », « Prestation ») et une colonne de charge (« Charge », « Jours »).');
   const { sheet, h, at } = found, a = await affairName(c.db, c.affair.id), book = await rateBook(c.db, c.affair as any), profiles = [...book.profiles.values()].map((p) => ({ p, n: normalize(p.name) })), rows: Record<string, unknown>[] = [];

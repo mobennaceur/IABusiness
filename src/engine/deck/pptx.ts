@@ -1,5 +1,5 @@
 /** Écriture du fichier PowerPoint dans un modèle existant : on garde son thème, ses masques et ses dispositions, on remplace ses diapositives. */
-import { attr, openZip, packZip, readXml, all, relsPath } from '../documents/ooxml.ts';
+import { attr, openZip, packZip, readText, readXml, all, relsPath } from '../documents/ooxml.ts';
 import { XMLSerializer } from '@xmldom/xmldom';
 import { fontScale, textWidth, wrap } from './metrics.ts';
 import type { Color, Element, Palette, Para, Scene } from './model.ts';
@@ -61,8 +61,8 @@ export async function writeDeck(o: { template: Uint8Array; analysis: TemplateAna
   for (const n of all(presRels, 'Relationship')) if (gone.has(attr(n, 'Id')!)) drop(n);
   // Les dispositions du modèle peuvent citer des étiquettes supprimées ci-dessus : leurs liens sont retirés aussi.
   for (const path of Object.keys(zip.files)) if (/^ppt\/(slideLayouts|slideMasters)\/_rels\/.+\.rels$/.test(path)) {
-    const xml = await zip.file(path)!.async('string'), clean = xml.replace(/<Relationship [^>]*Type="[^"]*\/tags"[^>]*\/>/g, '');
-    if (clean !== xml) { zip.file(path, clean); const part = path.replace('_rels/', '').replace('.rels', ''), body = await zip.file(part)!.async('string'); zip.file(part, body.replace(/<p:custDataLst>.*?<\/p:custDataLst>/gs, '')); }
+    const xml = (await readText(zip, path))!, clean = xml.replace(/<Relationship [^>]*Type="[^"]*\/tags"[^>]*\/>/g, '');
+    if (clean !== xml) { zip.file(path, clean); const part = path.replace('_rels/', '').replace('.rels', ''), body = (await readText(zip, part))!; zip.file(part, body.replace(/<p:custDataLst>.*?<\/p:custDataLst>/gs, '')); }
   }
   const defaults = new Set(all(types, 'Default').map((d) => attr(d, 'Extension')?.toLowerCase())), root = types.documentElement!;
   const media: Record<string, string> = {};
@@ -108,6 +108,6 @@ export async function writeDeck(o: { template: Uint8Array; analysis: TemplateAna
   if (zip.file('docProps/core.xml')) zip.file('docProps/core.xml', `${X}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${esc(o.meta.title)}</dc:title><dc:creator>${esc(o.meta.author)}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`);
   zip.remove('docProps/thumbnail.jpeg');
   const relsRoot = zip.file('_rels/.rels');
-  if (relsRoot) zip.file('_rels/.rels', (await relsRoot.async('string')).replace(/<Relationship [^>]*thumbnail[^>]*\/>/g, ''));
+  if (relsRoot) zip.file('_rels/.rels', (await readText(zip, '_rels/.rels'))!.replace(/<Relationship [^>]*thumbnail[^>]*\/>/g, ''));
   return packZip(zip, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
 }

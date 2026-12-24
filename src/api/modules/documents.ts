@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { today } from '@shared/dates.ts';
 import { DOC_KINDS, type DocKind } from '@shared/domain.ts';
 import type { Permission } from '@shared/permissions.ts';
-import { isArchive, unpack } from '@engine/documents/archive.ts';
-import { checkSignature, extension, mimeOf, parseDocument, unread } from '@engine/documents/parse.ts';
+import { isArchive } from '@engine/documents/archive.ts';
+import { checkSignature, extension, mimeOf, unread } from '@engine/documents/parse.ts';
 import { analyzeByRules } from '@engine/analysis/rules.ts';
 import type { SourcePassage } from '@engine/analysis/types.ts';
 import { normalize } from '@engine/text.ts';
@@ -12,7 +12,7 @@ import { EXAMPLES } from '../../db/seed/examples.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
-import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
+import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
@@ -29,12 +29,12 @@ export async function storeVersion(c: { db: Db; host: Pick<Host, 'blobs'>; userI
   return id;
 }
 /** Lit un fichier et enregistre ses passages. Une nouvelle lecture remplace la précédente. */
-export async function parseVersion(host: Pick<Host, 'db' | 'blobs'>, versionId: string): Promise<number> {
+export async function parseVersion(host: Pick<Host, 'db' | 'blobs' | 'read'>, versionId: string): Promise<number> {
   const v = await host.db.one<any>(`select v.id, v.file_name, v.blob_key, d.affair_id from document_versions v join documents d on d.id = v.document_id where v.id = $1`, [versionId]);
   if (!v) throw new FatalJobError('Document supprimé.');
   await host.db.update('document_versions', versionId, { parseStatus: 'en_cours', parseError: null });
   try {
-    const parsed = await parseDocument(v.fileName, await host.blobs.get(host.db, v.blobKey));
+    const parsed = await host.read.document(v.fileName, await host.blobs.get(host.db, v.blobKey));
     await host.db.tx(async (t) => {
       await t.remove('passages', { versionId });
       await t.insert('passages', parsed.passages.map((p, ordinal) => ({ id: newId('psg'), versionId, affairId: v.affairId, ordinal, page: p.page, section: p.section, kind: p.kind, text: p.text, searchText: normalize(p.text) })));
@@ -47,6 +47,7 @@ export async function parseVersion(host: Pick<Host, 'db' | 'blobs'>, versionId: 
   }
 }
 export const documentJobs: Record<string, JobHandler> = { 'document.lire': async (host, job, report) => { await report(20, 'Lecture du fichier'); await parseVersion(host, job.payload.versionId); } };
+export const documentEnds: Record<string, JobEnd> = { 'document.lire': async (host, job, message) => { await host.db.q(`update document_versions set parse_status = 'echec', parse_error = $2 where id = $1 and parse_status in ('en_attente', 'en_cours')`, [job.payload.versionId, message.slice(0, 500)]); } };
 
 /** Passages exploitables d'une affaire : dernière version de chaque document de consultation. */
 export async function sourcePassages(db: Db, affairId: string): Promise<SourcePassage[]> {
@@ -78,8 +79,8 @@ export interface Deposited { id: string | null; name: string; version: number; /
  * Verse le contenu d'une archive dans une affaire. Un dossier rectifié revient souvent entier : une pièce identique est laissée,
  * une pièce du même nom au contenu différent devient une nouvelle version, le reste s'ajoute.
  */
-export async function addArchive(host: Pick<Host, 'blobs'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; from?: string }, requestId?: string): Promise<Deposited[]> {
-  const { files, left } = await unpack(o.bytes, unread).catch((e) => { throw invalid(`${o.fileName} : ${(e as Error).message}`); }), out: Deposited[] = [];
+export async function addArchive(host: Pick<Host, 'blobs' | 'read'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; from?: string }, requestId?: string): Promise<Deposited[]> {
+  const { files, left } = await host.read.archive(o.bytes).catch((e) => { throw invalid(`${o.fileName} : ${(e as Error).message}`); }), out: Deposited[] = [];
   for (const f of files) {
     const replaces = (await db.one<any>(`select d.id, d.current_version from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version where d.affair_id = $1 and d.deleted_at is null and d.kind not in ('livrable', 'proposition', 'chiffrage') and lower(v.file_name) = lower($2) limit 1`, [o.affairId, f.name])) ?? null;
     try { out.push(await addDocument(host, db, actor, { affairId: o.affairId, fileName: f.name, bytes: f.bytes, replaces, from: [o.from, `l’archive ${o.fileName}`].filter(Boolean).join(', ') }, requestId)); }
@@ -102,11 +103,11 @@ export const documentRoutes: Route[] = [
       for (const f of files) {
         const bytes = new Uint8Array(await f.arrayBuffer());
         if (!isArchive(f.name)) { list.push({ name: f.name, bytes }); continue; }
-        try { const a = await unpack(bytes, unread); list.push(...a.files); read.push(...a.left.map((x) => ({ name: x.name, pages: null, passages: 0, error: x.message, kind: guessKind(x.name) }))); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: e.message, kind: 'autre' }); }
+        try { const a = await c.host.read.archive(bytes); list.push(...a.files); read.push(...a.left.map((x) => ({ name: x.name, pages: null, passages: 0, error: x.message, kind: guessKind(x.name) }))); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: e.message, kind: 'autre' }); }
       }
       for (const f of list) {
         if (!PARSED.has(extension(f.name)) && !unread(f.name)) { read.push({ name: f.name, pages: null, passages: 0, error: null, kind: guessKind(f.name) }); continue; }
-        try { const p = await parseDocument(f.name, f.bytes); passages.push(...p.passages.map((x, i) => ({ ...x, id: `${f.name}#${i}`, versionId: f.name, document: f.name }))); read.push({ name: f.name, pages: p.pages, passages: p.passages.length, error: null, kind: guessKind(f.name) }); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: String(e?.message ?? e), kind: guessKind(f.name) }); }
+        try { const p = await c.host.read.document(f.name, f.bytes); passages.push(...p.passages.map((x, i) => ({ ...x, id: `${f.name}#${i}`, versionId: f.name, document: f.name }))); read.push({ name: f.name, pages: p.pages, passages: p.passages.length, error: null, kind: guessKind(f.name) }); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: String(e?.message ?? e), kind: guessKind(f.name) }); }
       }
       if (!passages.length) return { files: read, hints: {}, sources: {}, client: null };
       const r = analyzeByRules(passages, { serviceType: 'forfait', consultationType: 'RFP', clientName: '', affairName: '' }), text = passages.map((p) => p.text).join(' \n ');

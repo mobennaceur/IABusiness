@@ -38,7 +38,7 @@ const CRM_FIELDS: Field[] = [
   { key: 'consultation', label: 'Type de consultation des affaires ouvertes d’office', type: 'choix', use: 'opportunites', initial: 'RFP', options: { RFI: 'Demande d’information (RFI)', RFP: 'Demande de proposition (RFP)', RFQ: 'Demande de prix (RFQ)' } },
   { key: 'prestation', label: 'Prestation des affaires ouvertes d’office', type: 'choix', use: 'opportunites', initial: 'forfait', options: { forfait: 'Forfait', regie: 'Régie', mco: 'MCO', hybride: 'Hybride' } },
   { key: 'creerClients', label: 'Comptes sans fiche client', type: 'choix', use: 'comptes', initial: 'non', options: { non: 'Les ignorer', oui: 'Créer la fiche' } },
-  { key: 'correspondance', label: 'Étapes à écrire dans le CRM', type: 'correspondance', use: 'retour', help: 'Nom exact de l’étape du CRM pour chaque moment. Une ligne vide n’écrit rien.' },
+  { key: 'correspondance', label: 'Étapes à écrire dans le CRM', type: 'correspondance', use: 'retour', help: 'Nom exact de l’étape du CRM pour chaque moment. Une ligne vide n’écrit rien. Salesforce et HubSpot closent une opportunité par son étape : « Gagnée » et « Perdue » y sont nécessaires.' },
 ];
 const EVENTS_USE: UseDef = { key: 'evenements', label: 'Annonces', help: 'Les événements choisis partent au moment où ils se produisent' };
 const CONFIDENTIAL: Field = { key: 'restreintes', label: 'Affaires restreintes', type: 'choix', initial: 'non', options: { non: 'Ne jamais les transmettre', oui: 'Les transmettre comme les autres' } };

@@ -1,6 +1,6 @@
 /** Jira Cloud : tickets créés à partir des tâches, avancement relu. */
 import { base64 } from './microsoft.ts';
-import { remote, RemoteError, type Remote } from './http.ts';
+import { remote, RemoteError, walk, type Remote } from './http.ts';
 
 export interface JiraSettings { site: string; account: string; token: string; project: string; type: string }
 export function jira(net: typeof fetch, s: JiraSettings): Remote {
@@ -21,11 +21,9 @@ export const updateIssue = (g: Remote, key: string, i: Issue): Promise<null> => 
 export interface IssueState { key: string; category: 'new' | 'indeterminate' | 'done'; status: string }
 export async function issueStates(g: Remote, keys: string[]): Promise<IssueState[]> {
   const out: IssueState[] = [];
-  for (let i = 0; i < keys.length; i += 80) for (let token = ''; ;) {
-    const r: any = await g.call('GET', `/rest/api/3/search/jql?jql=${encodeURIComponent(`key in (${keys.slice(i, i + 80).join(',')})`)}&fields=status&maxResults=100${token}`);
-    out.push(...(r.issues ?? []).map((x: any) => ({ key: x.key, category: x.fields.status.statusCategory.key, status: x.fields.status.name })));
-    if (!r.nextPageToken) break;
-    token = `&nextPageToken=${encodeURIComponent(r.nextPageToken)}`;
+  for (let i = 0; i < keys.length; i += 80) {
+    const url = `/rest/api/3/search/jql?jql=${encodeURIComponent(`key in (${keys.slice(i, i + 80).join(',')})`)}&fields=status&maxResults=100`;
+    out.push(...(await walk<any>(url, 80, async (at) => { const r = await g.call('GET', at); return { rows: r.issues ?? [], next: r.nextPageToken && `${url}&nextPageToken=${encodeURIComponent(r.nextPageToken)}` }; })).map((x) => ({ key: x.key, category: x.fields.status.statusCategory.key, status: x.fields.status.name })));
   }
   return out;
 }

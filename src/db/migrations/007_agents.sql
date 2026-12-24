@@ -157,11 +157,13 @@ create table user_skills (
   primary key (user_id, skill_id)
 );
 alter table ai_calls add column run_id text references agent_runs(id) on delete set null, add column provider text;
+-- Mission qui mène l'analyse, quand un agent l'a lancée : sans mission ni travail vivant, l'analyse est close.
+alter table analysis_runs add column agent_run_id text references agent_runs(id) on delete set null;
 
 select app_cloisonner(t::regclass) from unnest(array['ai_providers', 'agent_runs', 'agent_steps', 'agent_proposals', 'agent_notes', 'assistant_threads', 'assistant_messages', 'forecasts', 'past_deals', 'skills', 'user_skills']) t;
 create unique index skills_name on skills (tenant_id, lower(name));
 create unique index agent_proposals_open on agent_proposals(tenant_id, affair_id, kind, key) where status = 'proposee';
-do $$ declare t text; begin foreach t in array array['ai_providers', 'agent_runs', 'agent_steps', 'agent_proposals', 'agent_notes', 'assistant_threads', 'assistant_messages', 'forecasts', 'past_deals', 'skills', 'user_skills', 'ai_calls'] loop perform app_relier(t::regclass); end loop; end $$;
+do $$ declare t text; begin foreach t in array array['ai_providers', 'agent_runs', 'agent_steps', 'agent_proposals', 'agent_notes', 'assistant_threads', 'assistant_messages', 'forecasts', 'past_deals', 'skills', 'user_skills', 'ai_calls', 'analysis_runs'] loop perform app_relier(t::regclass); end loop; end $$;
 create policy exploitation on agent_runs for select to app_plateforme using (true);
 grant select (id, tenant_id, agent, trigger, status, engine, model, input_tokens, output_tokens, cost_usd, created_at, started_at, finished_at) on agent_runs to app_plateforme;
 grant select (provider) on ai_calls to app_plateforme;

@@ -20,6 +20,7 @@ import { weakness } from '../../api/modules/session.ts';
 import { boot, scheduleAlerts, scheduleBilling } from '../install.ts';
 import { smtpMailer } from './mail.ts';
 import { guardedFetch } from './net.ts';
+import { isolatedReader } from './reading.ts';
 
 // Une variable laissée vide, comme dans un fichier .env à compléter, vaut une variable absente.
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== '')) as NodeJS.ProcessEnv, here = dirname(fileURLToPath(import.meta.url)), first = (...p: string[]) => p.map((x) => resolve(here, x)).find(existsSync) ?? resolve(here, p[0]!);
@@ -68,12 +69,13 @@ async function firstAccounts(core: Core): Promise<void> {
   console.log(`${name ? `Entreprise créée : ${name}. ` : ''}Compte d’administration créé : ${email}${given ? '' : `\nMot de passe provisoire, affiché une seule fois : ${password}`}`);
 }
 
+const reader = isolatedReader(first('reader.js', 'reader.ts'), { ...(env.ADJUGO_LECTURE_MO ? { heap: +env.ADJUGO_LECTURE_MO, total: +env.ADJUGO_LECTURE_MO + 700 } : {}), ...(env.ADJUGO_LECTEURS ? { lanes: Math.max(1, +env.ADJUGO_LECTEURS) } : {}) });
 const driver = env.DATABASE_URL ? await openPostgres(env.DATABASE_URL) : (await mkdir(DATA, { recursive: true }), await openPglite(join(DATA, 'base')));
 const migrations: Record<string, string> = {};
 for (const f of await readdir(MIGRATIONS)) if (f.endsWith('.sql')) migrations[f.replace(/\.sql$/, '')] = await readFile(join(MIGRATIONS, f), 'utf8');
 const { core, api, runner } = await boot({
-  mode: 'serveur', showcase: DEMO, driver, migrations, ai: new AiGateway(env.ANTHROPIC_API_KEY ?? null, false), origin: (env.ADJUGO_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ''), loops: env.DATABASE_URL ? +(env.ADJUGO_WORKERS ?? 2) : 1,
-  asset: async (n) => new Uint8Array(await readFile(join(PUBLIC, n))), blobs: env.ADJUGO_FILES ? fileBlobs(resolve(env.ADJUGO_FILES)) : undefined,
+  mode: 'serveur', showcase: DEMO, driver, migrations, ai: new AiGateway(env.ANTHROPIC_API_KEY ?? null, false), origin: (env.ADJUGO_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ''), loops: env.DATABASE_URL ? +(env.ADJUGO_WORKERS ?? 2) : 1, shared: !!env.DATABASE_URL,
+  read: reader, asset: async (n) => new Uint8Array(await readFile(join(PUBLIC, n))), blobs: env.ADJUGO_FILES ? fileBlobs(resolve(env.ADJUGO_FILES)) : undefined,
   vault: env.ADJUGO_SECRET_KEY ? await openVault(env.ADJUGO_SECRET_KEY, env.ADJUGO_SECRET_KEY_PREVIOUS) : undefined, net: guardedFetch((env.ADJUGO_HOTES_INTERNES ?? '').split(',')), mail: env.ADJUGO_SMTP_URL ? smtpMailer(env.ADJUGO_SMTP_URL, env.ADJUGO_MAIL_FROM ?? 'ne-pas-repondre@localhost') : undefined,
   report: (p, s) => { if (p % 10 === 0 || p > 90) console.log(`Préparation ${p} % : ${s}`); },
 });
@@ -122,10 +124,12 @@ app.get('*', async (c) => {
 });
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`Adjugo ${core.version} écoute sur le port ${PORT} (${env.DATABASE_URL ? 'PostgreSQL' : `base embarquée, dossier ${DATA}`}${DEMO ? ', démonstration' : ''})`));
+// Au-delà du délai d'attente habituel des mandataires : sinon l'un ferme la connexion pendant que l'autre la réemploie.
+Object.assign(server, { keepAliveTimeout: 75_000, headersTimeout: 80_000 });
 const alerts = setInterval(() => { scheduleAlerts(core).catch((e) => console.error('[alertes]', e)); }, 15 * 60_000);
 scheduleAlerts(core).catch((e) => console.error('[alertes]', e));
 const syncs = setInterval(() => { scheduleSyncs(core).catch((e) => console.error('[connecteurs]', e)); }, 60_000);
 const billing = setInterval(() => { scheduleBilling(core).catch((e) => console.error('[facturation]', e)); }, 30 * 60_000);
 scheduleBilling(core).catch((e) => console.error('[facturation]', e));
 let closing = false;
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(syncs); clearInterval(billing); runner.stop(); server.close(() => { runner.idle().then(() => core.root.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(syncs); clearInterval(billing); runner.stop(); server.close(() => { runner.idle().then(() => { reader.close(); return core.root.close(); }).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });

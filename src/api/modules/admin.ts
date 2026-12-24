@@ -1,5 +1,6 @@
 /** Administration : comptes, rôles, organisation, référentiels, circuits, réglages, IA, intégrations, journaux et données. */
 import { z } from 'zod';
+import { toBase64 } from '@shared/bytes.ts';
 import { POLICY_OBJECTS, LINE_NATURES, RESOLVERS, SENIORITIES, SERVICE_TYPES, WORK_FAMILIES, type PolicyObject, type LineNature, type Resolver, type Seniority, type ServiceType, type WorkFamily } from '@shared/domain.ts';
 import { DEFAULT_ROLES, PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { formatDateTime } from '@shared/dates.ts';
@@ -90,7 +91,6 @@ export const SETTINGS: Record<string, { permission: Permission; schema: z.ZodTyp
 /* ---------- Sauvegarde ---------- */
 /** Ce qui ne se sauvegarde pas : les accès ouverts, la file de travaux, et les courriels, qui portent des liens. */
 const TRANSIENT = ['sessions', 'api_keys', 'jobs', 'account_tokens', 'outbox'], SECRET = ['secret', 'totp_secret', 'recovery_codes', 'secrets'];
-const b64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 /** Contenu complet de l'entreprise courante. Les tables viennent du schéma : une table ajoutée plus tard est sauvegardée sans rien changer ici. */
 export async function backup(host: Host, db: Db): Promise<object> {
   const tables: Record<string, unknown[]> = {};
@@ -98,7 +98,7 @@ export async function backup(host: Host, db: Db): Promise<object> {
   for (const { name } of await tenantTables(db, TRANSIENT)) tables[name] = (await db.q<any>(`select to_jsonb(x) - 'tsv' - 'tenant_id'${SECRET.map((k) => ` - '${k}'`).join('')}${name === 'blobs' ? ` - 'bytes'` : ''} as r${name === 'blobs' ? ', key' : ''} from ${name} x`)).map((x) => x.r);
   // Le contenu des fichiers passe par le stockage choisi, en base ou sur disque.
   const files = new Map<string, string>();
-  for (const { key } of await db.q<{ key: string }>(FILE_KEYS)) try { files.set(key, b64(await host.blobs.get(db, key))); } catch { /* fichier absent du stockage : la fiche du document reste sauvegardée */ }
+  for (const { key } of await db.q<{ key: string }>(FILE_KEYS)) try { files.set(key, toBase64(await host.blobs.get(db, key))); } catch { /* fichier absent du stockage : la fiche du document reste sauvegardée */ }
   delete tables.blobs;
   // Le secret de la connexion unique vit dans un réglage : il reste, comme ceux des connecteurs, sur l'installation.
   tables.settings = (tables.settings as any[]).map((s) => (s.value?.secret ? { ...s, value: { ...s.value, secret: null } } : s));

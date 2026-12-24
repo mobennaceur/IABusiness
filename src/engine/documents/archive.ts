@@ -1,5 +1,6 @@
 /** Archive ZIP d'un dossier de consultation : ses fichiers à plat, et ce qui a été laissé de côté avec sa raison. Les portails d'achat livrent presque toujours le dossier sous cette forme. */
 import JSZip from 'jszip';
+import { inflate } from './ooxml.ts';
 import { extension } from './parse.ts';
 
 export interface Unpacked { files: { name: string; bytes: Uint8Array }[]; left: { name: string; message: string }[] }
@@ -15,16 +16,6 @@ const nameOf = (b: Uint8Array | string[] | Buffer): string => {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return Array.from(bytes, (x) => (x < 128 ? String.fromCharCode(x) : CP850[x - 128]!)).join(''); }
 };
 export const isArchive = (name: string): boolean => extension(name) === 'zip';
-
-/** Décompresse une entrée en comptant les octets produits : la taille annoncée dans l'archive peut mentir. */
-const read = (f: JSZip.JSZipObject, max: number): Promise<Uint8Array | null> => new Promise((ok, ko) => {
-  const parts: Uint8Array[] = []; let n = 0, over = false;
-  const s = (f as unknown as { internalStream(t: 'uint8array'): { on(e: string, fn: (x: any) => void): unknown; resume(): unknown; pause(): unknown } }).internalStream('uint8array');
-  s.on('data', (x: Uint8Array) => { if (over) return; n += x.length; if (n > max) { over = true; parts.length = 0; s.pause(); ok(null); return; } parts.push(x); });
-  s.on('error', (e) => ko(e));
-  s.on('end', () => { if (over) return; const out = new Uint8Array(n); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } ok(out); });
-  s.resume();
-});
 
 /** `accepts` dit pourquoi un fichier n'est pas repris, ou rien s'il l'est. */
 export async function unpack(bytes: Uint8Array, accepts: (name: string) => string | null): Promise<Unpacked> {
@@ -45,7 +36,7 @@ export async function unpack(bytes: Uint8Array, accepts: (name: string) => strin
       if (--budget.files < 0) throw new Error(`Archive refusée : plus de ${MAX_FILES} fichiers.`);
       const nested = isArchive(f.name), why = nested ? (depth >= DEPTH ? 'archive dans une archive' : null) : accepts(f.name);
       if (why) { out.left.push({ name: shown, message: why }); continue; }
-      const content = await read(f, Math.min(MAX_FILE, budget.bytes)).catch(() => undefined);
+      const content = await inflate(f, Math.min(MAX_FILE, budget.bytes)).catch(() => undefined);
       if (content === null && budget.bytes < MAX_FILE) throw new Error('Archive refusée : contenu décompressé trop volumineux.');
       if (!content) { out.left.push({ name: shown, message: content === null ? 'plus de 40 Mo' : 'fichier endommagé dans l’archive' }); continue; }
       budget.bytes -= content.length;

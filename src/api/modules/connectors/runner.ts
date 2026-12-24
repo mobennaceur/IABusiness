@@ -1,5 +1,6 @@
 /** Exécution des synchronisations et essais de connexion. */
 import { CONNECTORS, type Check, type Use } from '@shared/connectors.ts';
+import { plural } from '@shared/format.ts';
 import { checkPlatform } from '../../integrations/competences.ts';
 import { RemoteError } from '../../integrations/http.ts';
 import { checkJira } from '../../integrations/jira.ts';
@@ -7,7 +8,7 @@ import { driveOf, folderAt, planBuckets, sendMail } from '../../integrations/mic
 import type { Core, Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
-import { enqueue, FatalJobError, type JobHandler } from '../../kernel/jobs.ts';
+import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../../kernel/jobs.ts';
 import { notify } from '../../kernel/notify.ts';
 import { meter } from '../../kernel/tenancy.ts';
 import { deliver, send } from './events.ts';
@@ -33,7 +34,12 @@ const probesOf = (c: Opened): Partial<Record<Use, Probe>> => {
   return {
     opportunites: (h, k) => crmOf(h, k).check(),
     async comptes(h, k) { await crmOf(h, k).accounts(new Date().toISOString()); return 'Comptes lisibles'; },
-    async retour(h, k) { const wanted = Object.values(k.map('correspondance')).filter(Boolean); if (!wanted.length) return 'Seuls le montant et le résultat seront écrits : aucune étape n’est renseignée'; const known = await crmOf(h, k).stages(), wrong = wanted.filter((s) => known.length && !known.includes(s)); if (wrong.length) throw new RemoteError(400, `Étapes inconnues du CRM : ${wrong.join(', ')}. Étapes trouvées : ${known.join(', ')}.`); return `${wanted.length} étapes reconnues`; },
+    async retour(h, k) {
+      const crm = crmOf(h, k), map = k.map('correspondance'), wanted = Object.values(map).filter(Boolean), known = wanted.length || !crm.closes ? await crm.stages() : [], wrong = wanted.filter((s) => known.length && !known.includes(s)), left = crm.closes ? [] : (['gagnee', 'perdue'] as const).filter((m) => !map[m]);
+      if (wrong.length) throw new RemoteError(400, `Étapes inconnues du CRM : ${wrong.join(', ')}. Étapes trouvées : ${known.join(', ')}.`);
+      if (left.length) throw new RemoteError(400, `Indiquez l’étape du CRM pour une affaire ${left.map((m) => (m === 'gagnee' ? 'gagnée' : 'perdue')).join(' et pour une affaire ')} : sans elle, l’opportunité y resterait ouverte.${known.length ? ` Étapes trouvées : ${known.join(', ')}.` : ''}`);
+      return wanted.length ? `${plural(wanted.length, 'étape reconnue', 'étapes reconnues')}, montant et résultat écrits` : 'Le montant et le résultat seront écrits ; aucune étape intermédiaire n’est renseignée';
+    },
   };
 };
 /** Essaie chaque usage par un appel réel. Un usage en échec se ferme seul ; la connexion reste ouverte pour les autres. */
@@ -50,8 +56,10 @@ export async function probe(host: Host, id: string, who: string): Promise<Check[
   return out;
 }
 
-export async function runSync(host: Host, connectionId: string, task: Use, o: { trigger?: string; userId?: string | null; progress?(p: number, s: string): Promise<void> } = {}): Promise<{ runId: string; report: Report } | null> {
-  const { db } = host, run = SYNCS[task];
+/** Durée au-delà de laquelle une synchronisation s'arrête : un service lent n'occupe pas la file de tous. */
+export const SYNC_LIMIT = { ms: 15 * 60_000 };
+export async function runSync(given: Host, connectionId: string, task: Use, o: { trigger?: string; userId?: string | null; progress?(p: number, s: string): Promise<void> } = {}): Promise<{ runId: string; report: Report } | null> {
+  const slow = AbortSignal.timeout(SYNC_LIMIT.ms), host: Host = { ...given, net: ((input, init) => given.net(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, slow]) : slow })) as typeof fetch }, { db } = host, run = SYNCS[task];
   if (!run) throw new FatalJobError('Cet usage ne se synchronise pas.');
   if (await db.one(`select 1 from connection_runs where connection_id = $1 and task = $2 and status = 'en_cours' and started_at > now() - interval '30 minutes'`, [connectionId, task])) return null;
   const conn = await openConnection(host, connectionId), runId = newId('syn'), out = new Report();
@@ -61,7 +69,7 @@ export async function runSync(host: Host, connectionId: string, task: Use, o: { 
   let status = 'terminee', message = '';
   try { await run({ host, db, conn, cursor: sync?.cursor ?? null, out, progress: o.progress ?? (async () => {}) }); message = out.message; if (out.failed) status = out.created || out.updated || out.skipped ? 'partielle' : 'echec'; }
   catch (e: any) {
-    status = 'echec'; message = String(e?.message ?? e).slice(0, 500); out.note(message, false);
+    status = 'echec'; message = slow.aborted ? 'Arrêtée après quinze minutes : le service répond trop lentement ou renvoie une liste sans fin.' : String(e?.message ?? e).slice(0, 500); out.note(message, false);
     // Un accès refusé ne se rétablit pas seul : la connexion s'arrête et les administrateurs sont prévenus une fois.
     if (e instanceof RemoteError && (e.remote === 401 || e.remote === 403 || e.remote === 400)) {
       await mark(db, connectionId, 'en_erreur', message);
@@ -79,6 +87,8 @@ export const connectorJobs: Record<string, JobHandler> = {
   synchronisation: async (host, job, report) => { await runSync(host, job.payload.connectionId, job.payload.task, { trigger: job.payload.trigger, userId: job.createdBy, progress: report }); },
   livraison: async (host, job) => deliver(host, job.payload.id, job.attempts >= job.maxAttempts),
 };
+/** Un passage coupé par un arrêt du service se lit comme tel dans l'historique, et le suivant n'attend pas. */
+export const connectorEnds: Record<string, JobEnd> = { synchronisation: async (host, job, message) => { await host.db.q(`update connection_runs set status = 'echec', message = $3, finished_at = now() where connection_id = $1 and task = $2 and status = 'en_cours'`, [job.payload.connectionId, job.payload.task, message.slice(0, 500)]); } };
 /** Met en file les synchronisations arrivées à échéance. Plusieurs processus peuvent l'appeler : la date suivante est posée avant la mise en file. */
 export async function scheduleSyncs(core: Core): Promise<number> {
   const due = await core.platform.q<{ tenantId: string; id: string }>(`select s.tenant_id, s.id from connection_syncs s join connections c on c.id = s.connection_id and c.tenant_id = s.tenant_id join tenants t on t.id = s.tenant_id where c.status = 'operationnelle' and t.status in ('essai', 'active') and s.every_minutes is not null and s.next_run_at <= now() limit 200`);

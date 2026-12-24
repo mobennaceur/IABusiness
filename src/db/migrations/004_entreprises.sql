@@ -397,8 +397,10 @@ create policy exploitation on account_tokens for select to app_plateforme using 
 grant select (id, tenant_id, user_id, kind, expires_at, used_at) on account_tokens to app_plateforme;
 create policy exploitation on api_keys to app_plateforme using (true) with check (true);
 grant select, update (last_used_at) on api_keys to app_plateforme;
+-- Signe de vie du processus qui mène le travail : sans lui, un autre le reprend.
+alter table jobs add column beat_at timestamptz;
 create policy exploitation on jobs to app_plateforme using (true) with check (true);
-grant select (id, tenant_id, type, status, attempts, max_attempts, run_after, progress, error, created_at, started_at, finished_at), update (status, attempts, started_at, finished_at, error, run_after) on jobs to app_plateforme;
+grant select (id, tenant_id, type, status, attempts, max_attempts, run_after, progress, error, created_at, started_at, beat_at, finished_at), update (status, attempts, started_at, beat_at, finished_at, error, run_after) on jobs to app_plateforme;
 create policy exploitation on ai_calls for select to app_plateforme using (true);
 grant select (id, tenant_id, at, purpose, model, input_tokens, cached_tokens, output_tokens, cost_usd, duration_ms, status) on ai_calls to app_plateforme;
 create policy exploitation on roles for select to app_plateforme using (true);

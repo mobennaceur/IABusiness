@@ -18,6 +18,7 @@ import { canMail, postMail } from '../kernel/mail.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
+import { orRules } from './ai/gateway.ts';
 import { suggestPeople } from './insights.ts';
 import { closedFindings, openBrief, fieldNames, loadFindings, loadPlan, PERSON } from './common.ts';
 import { retainedLessons } from './knowledge.ts';
@@ -51,16 +52,14 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
   const input = { findings, serviceType: a.serviceType as any, consultationType: a.consultationType as any, clientName: a.clientName, lessons: await retainedLessons(db, affairId) }, rules = buildPlan(input);
   let draft = rules, origin = 'regles', notes: string[] = [];
   const acts = await db.q<any>(`select id, key, name, lead_id, description from activities where active`), byKey = new Map(acts.map((x) => [x.key, x]));
-  if (o.engine !== 'regles') {
-    const st = await host.ai.status(db);
-    if (st.ready) {
-      await report(40, 'Découpage du travail par Claude');
+  const deep = await orRules(host, o.engine, 'taches', async () => {
+      await report(40, 'Découpage du travail par le modèle');
       const lessons = await db.q<any>(`select k.title, k.body from knowledge_uses u join knowledge k on k.id = u.knowledge_id where u.affair_id = $1 and u.decision <> 'ecartee' order by u.score desc limit 8`, [affairId]);
       const { data } = await host.ai.run(db, { purpose: 'taches', system: TASKS_SYSTEM, schema: tasksSchema, effort: 'high', affairId, userId: o.userId, context: `<exigences client="${attr(a.clientName)}">\n${findings.map((f) => `${f.code} [${f.category}, ${f.obligation}, ${f.priority}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>`, prompt: `Affaire : ${a.name}. Type d'offre : ${a.serviceType}. Remise : ${a.dueAt ? formatDay(dayOf(a.dueAt), 'long') : 'non fixée'}.\n<activites>${packed(acts.map((x) => ({ cle: x.key, nom: x.name, objet: x.description })))}</activites>\n<enseignements>${packed(lessons)}</enseignements>` });
       const m = mergeClaude(rules, data, new Map(findings.map((f) => [f.code, f.id])), new Set(acts.map((x) => x.key)), findings.filter((f) => f.obligation === 'obligatoire' && f.category !== 'critere'));
       draft = m.tasks; notes = m.notes; origin = 'claude';
-    } else if (o.engine === 'claude') throw new FatalJobError(st.reason!);
-  }
+  });
+  if (deep.reason) notes.push(deep.reason);
   await report(75, 'Calage du planning');
   return db.tx(async (t) => {
     const existing = await t.q<any>(`select id, title, family, gate, status, origin_ref from tasks where affair_id = $1`, [affairId]);

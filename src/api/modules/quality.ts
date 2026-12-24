@@ -8,11 +8,12 @@ import { jaccard, quoteFound, stems, truncate } from '@engine/text.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
-import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
+import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { route, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
+import { orRules } from './ai/gateway.ts';
 import { MODES } from './analysis.ts';
 import { loadFindings, loadPlan, PERSON } from './common.ts';
 import { retainedLessons } from './knowledge.ts';
@@ -34,10 +35,8 @@ export async function runAudit(host: Host, auditId: string, report: (p: number, 
   const input = await auditInput(db, q.affairId), rules = auditByRules(input).map((f) => ({ ...f, origin: 'regles' }));
   let all: (AuditFinding & { origin: string })[] = rules, engine = 'regles', model: string | null = null;
   const stats: Record<string, unknown> = { regles: rules.length, contributions: input.deliverables.filter((d) => d.content).length };
-  if (q.engine !== 'regles') {
-    const st = await host.ai.status(db);
-    if (st.ready) {
-      await report(45, 'Relecture par Claude');
+  const deep = await orRules(host, q.engine, 'audit', async () => {
+      await report(45, 'Relecture par le modèle');
       const texts = input.deliverables.filter((d) => d.content.trim()), r = await host.ai.run(db, { purpose: 'audit', system: AUDIT_SYSTEM, schema: auditSchema, effort: 'high', affairId: q.affairId, userId: q.createdBy, context: `<exigences client="${attr(input.clientName)}">\n${input.findings.map((f) => `${f.code} [${f.category}, ${f.obligation}] ${inert(f.title)} : ${inert(f.statement)}`).join('\n')}\n</exigences>\n<contributions>\n${texts.map((d) => `<contribution id="${d.id}" titre="${attr(d.title)}" rubrique="${attr(d.section ?? '')}">\n${inert(d.content)}\n</contribution>`).join('\n')}\n</contributions>`, prompt: `Audite ce dossier avant chiffrage.\n<planning>${packed(input.tasks.map((t) => ({ code: t.code, titre: t.title, statut: t.status, responsable: t.assigneeName, echeance: t.dueOn })))}</planning>\n<deja_releve>${packed(rules.slice(0, 40).map((x) => x.problem))}</deja_releve>${input.lessons?.length ? `\n<enseignements_retenus>${packed(input.lessons.map((l) => `${l.title} : ${l.content}`))}</enseignements_retenus>` : ''}` });
       model = r.model; engine = 'claude';
       const by = new Map(input.deliverables.map((d) => [d.id, d])), codes = new Map(input.findings.map((f) => [f.code, f])), extra: typeof all = [];
@@ -50,8 +49,8 @@ export async function runAudit(host: Host, auditId: string, report: (p: number, 
       }
       all = [...rules, ...extra].sort((a, b) => ['bloquante', 'majeure', 'mineure'].indexOf(a.severity) - ['bloquante', 'majeure', 'mineure'].indexOf(b.severity));
       Object.assign(stats, { claude: extra.length, citationsRefusees: dropped });
-    } else if (q.engine === 'claude') throw new FatalJobError(st.reason!); else stats.repli = st.reason;
-  }
+  });
+  if (deep.reason) stats.repli = deep.reason;
   const { score, axes } = scoreAudit(all);
   await db.tx(async (t) => {
     // Une recommandation déjà refusée avec motif n'est pas reproposée à l'identique.
@@ -63,7 +62,8 @@ export async function runAudit(host: Host, auditId: string, report: (p: number, 
     await notify(t, [a.ownerId, q.createdBy], { kind: 'audit', title: `Audit terminé sur ${a.reference}, score ${score}`, body: `${plural(keep.filter((x) => x.severity === 'bloquante').length, 'anomalie bloquante', 'anomalies bloquantes')}`, link: `/affaires/${q.affairId}/audit`, affairId: q.affairId });
   });
 }
-export const auditJobs: Record<string, JobHandler> = { audit: async (host, job, report) => { try { await runAudit(host, job.payload.auditId, report); } catch (e: any) { if (e instanceof FatalJobError || job.attempts >= job.maxAttempts) await host.db.update('quality_audits', job.payload.auditId, { status: 'echec', error: String(e?.message ?? e).slice(0, 500) }); throw e; } } };
+export const auditJobs: Record<string, JobHandler> = { audit: (host, job, report) => runAudit(host, job.payload.auditId, report) };
+export const auditEnds: Record<string, JobEnd> = { audit: async (host, job, message) => { await host.db.q(`update quality_audits set status = 'echec', error = $2, finished_at = now() where id = $1 and status in ('en_attente', 'en_cours')`, [job.payload.auditId, message.slice(0, 500)]); } };
 
 export const qualityRoutes: Route[] = [
   route({

@@ -15,12 +15,15 @@ export function explain(e: any, name: string): AppError {
   return new AppError(s === 401 ? 401 : 502, 'ia_erreur', message, { retryable: [429, 500, 503, 529, undefined].includes(s), requestId: e?.requestID ?? e?.request_id ?? null });
 }
 
+/** Une redirection emporterait la clé vers un autre hôte : aucun appel à un modèle n'en suit. */
+const direct = (f: typeof fetch): typeof fetch => (input, init) => f(input, { ...init, redirect: 'error' });
+
 export function anthropic(o: { key: string; browser?: boolean; baseURL?: string; fetch?: typeof fetch; name?: string }): LlmProvider {
   const name = o.name ?? 'Claude';
   return {
     kind: 'anthropic', name,
     async call(r) {
-      const { default: Anthropic } = await import('@anthropic-ai/sdk'), client = new Anthropic({ apiKey: o.key, dangerouslyAllowBrowser: !!o.browser, maxRetries: 2, ...(o.baseURL ? { baseURL: o.baseURL } : {}), ...(o.fetch ? { fetch: o.fetch } : {}) });
+      const { default: Anthropic } = await import('@anthropic-ai/sdk'), client = new Anthropic({ apiKey: o.key, dangerouslyAllowBrowser: !!o.browser, maxRetries: 2, ...(o.baseURL ? { baseURL: o.baseURL } : {}), ...(o.fetch ? { fetch: direct(o.fetch) } : {}) });
       const stream = client.messages.stream({
         model: r.model, max_tokens: r.maxTokens, system: [{ type: 'text', text: r.system }], ...(r.tools?.length ? { tools: r.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema as { type: 'object' } })) } : {}),
         messages: r.messages.map((m) => ({ role: m.role, content: m.content.map((p) => (p.type === 'text' ? { type: 'text' as const, text: p.text, ...(p.cache ? { cache_control: { type: 'ephemeral' as const } } : {}) } : p.type === 'tool_use' ? { type: 'tool_use' as const, id: p.id, name: p.name, input: p.input as Record<string, unknown> } : { type: 'tool_result' as const, tool_use_id: p.id, content: p.content, is_error: !!p.error })) })),
@@ -36,7 +39,7 @@ export function openaiCompatible(o: { key: string | null; baseURL: string; fetch
   const base = o.baseURL.replace(/\/+$/, ''), post = async (path: string, model: string, body: object): Promise<any> => {
     const url = o.azure ? `${base}/openai/deployments/${encodeURIComponent(model)}${path}?api-version=${encodeURIComponent(o.azure)}` : `${base}${path}`, wait = (n: number) => new Promise((ok) => setTimeout(ok, n));
     for (let i = 0; ; i++) {
-      const r = await o.fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.key ? (o.azure ? { 'api-key': o.key } : { authorization: `Bearer ${o.key}` }) : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(300_000) });
+      const r = await direct(o.fetch)(url, { method: 'POST', headers: { 'content-type': 'application/json', ...(o.key ? (o.azure ? { 'api-key': o.key } : { authorization: `Bearer ${o.key}` }) : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(300_000) });
       if (r.ok) return r.json();
       const error = await r.json().catch(() => ({})); if (i < 2 && [429, 500, 503].includes(r.status)) { await wait(400 * 3 ** i); continue; }
       throw Object.assign(new Error(error?.error?.message ?? `HTTP ${r.status}`), { status: r.status, error });

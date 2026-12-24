@@ -81,7 +81,7 @@ Choisir un compte de service qui n'accède qu'au projet voulu et créer un jeton
 
 Une opportunité du CRM, un message de la boîte des consultations ou un appel entrant arrive dans *Réceptions*. Une personne l'ouvre ou l'écarte avec un motif. L'ouverture reprend les pièces, le client, le montant et la date. Un réglage du connecteur CRM ouvre l'affaire sans passer par cette étape.
 
-Le retour vers le CRM écrit l'étape, le montant et le résultat, selon la correspondance saisie dans le connecteur. Une ligne vide n'écrit rien.
+Le retour vers le CRM écrit l'étape et le montant, selon la correspondance saisie dans le connecteur. Une ligne vide n'écrit rien. Dynamics 365 reçoit en plus la clôture, gagnée ou perdue. Salesforce et HubSpot closent une opportunité par son étape : l'essai exige donc celles d'une affaire gagnée et d'une affaire perdue.
 
 ## Webhook sortant
 

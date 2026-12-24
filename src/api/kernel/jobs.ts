@@ -14,18 +14,23 @@ export async function enqueue(db: Db, type: string, payload: object, o: { affair
   return id;
 }
 
+/** Ce qu'il faut refermer quand un travail s'arrête pour de bon : une lecture ou une analyse restée « en cours » bloquerait la suite. */
+export type JobEnd = (host: Host, job: Job, message: string) => Promise<void>;
+const FIELDS = 'id, type, payload, affair_id, attempts, max_attempts, created_by', BEAT = 20, SILENT = 90;
+
 /**
  * Traite un travail en attente. Renvoie faux s'il n'y a rien à faire.
  * La file est commune à toutes les entreprises : le choix se fait côté exploitation, qui ne lit pas le contenu du travail, et l'exécution dans
  * l'environnement de l'entreprise. L'entreprise servie le moins récemment passe d'abord : un gros import ne retarde pas les autres.
  */
-export async function runNext(core: Core, handlers: Record<string, JobHandler>, onFailure?: (host: Host, job: Job, message: string) => Promise<void>): Promise<boolean> {
+export async function runNext(core: Core, handlers: Record<string, JobHandler>, onEnd?: JobEnd): Promise<boolean> {
   const taken = await core.platform.one<{ id: string; tenantId: string }>(`
-    update jobs set status = 'en_cours', attempts = attempts + 1, started_at = now(), error = null
+    update jobs set status = 'en_cours', attempts = attempts + 1, started_at = now(), beat_at = now(), error = null
     where id = (select j.id from jobs j where j.status = 'en_attente' and j.run_after <= now() order by (select max(k.started_at) from jobs k where k.tenant_id = j.tenant_id and k.started_at > now() - interval '1 hour') nulls first, j.created_at limit 1 for update skip locked)
     returning id, tenant_id`);
   if (!taken) return false;
-  const host = await core.at(taken.tenantId), db = host.db, job = (await db.one<Job>(`select id, type, payload, affair_id, attempts, max_attempts, created_by from jobs where id = $1`, [taken.id]))!;
+  const host = await core.at(taken.tenantId), db = host.db, job = (await db.one<Job>(`select ${FIELDS} from jobs where id = $1`, [taken.id]))!;
+  const beat = setInterval(() => { core.platform.q(`update jobs set beat_at = now() where id = $1`, [job.id]).catch(() => {}); }, BEAT * 1000);
   try {
     const handler = handlers[job.type];
     if (!handler) throw new FatalJobError(`Type de travail inconnu : ${job.type}`);
@@ -35,10 +40,24 @@ export async function runNext(core: Core, handlers: Record<string, JobHandler>, 
     const message = String(e?.message ?? e).slice(0, 1000), final = e instanceof FatalJobError || job.attempts >= job.maxAttempts;
     await db.q(`update jobs set status = $2, error = $3, run_after = now() + make_interval(secs => $4), finished_at = case when $2 = 'echec' then now() end where id = $1`,
       [job.id, final ? 'echec' : 'en_attente', message, 5 * 3 ** (job.attempts - 1)]);
-    if (final) await onFailure?.(host, job, message);
+    if (final) await onEnd?.(host, job, message);
     if (!(e instanceof FatalJobError)) { console.warn('[travaux]', job.type, message); if (final) await recordError(core, { source: 'travail', place: job.type, error: e, tenant: taken.tenantId }); }
-  }
+  } finally { clearInterval(beat); }
   return true;
 }
-/** Remet en file les travaux interrompus par un arrêt. */
-export const recoverJobs = (core: Core) => core.platform.q(`update jobs set status = 'en_attente', run_after = now() where status = 'en_cours'`);
+
+const LOST = 'Interrompu par un arrêt du service. Relancez l’opération.';
+/**
+ * Reprend les travaux dont le processus s'est arrêté. Seul sur la base, tout ce qui est « en cours » est à reprendre ; à plusieurs, seulement ce qui ne donne plus signe de vie.
+ * Un travail qui a déjà fait tomber le service deux fois n'est pas rejoué : il l'empêcherait de redémarrer.
+ */
+export async function recoverJobs(core: Core, alone: boolean, onEnd?: JobEnd): Promise<void> {
+  const lost = `status = 'en_cours' ${alone ? '' : `and coalesce(beat_at, started_at) < now() - interval '${SILENT} seconds'`}`;
+  const dead = await core.platform.q<{ id: string; tenantId: string }>(`update jobs set status = 'echec', error = $1, finished_at = now() where ${lost} and attempts >= greatest(max_attempts, 2) returning id, tenant_id`, [LOST]);
+  await core.platform.q(`update jobs set status = 'en_attente', run_after = now() where ${lost}`);
+  for (const d of dead) {
+    const host = await core.at(d.tenantId), job = (await host.db.one<Job>(`select ${FIELDS} from jobs where id = $1`, [d.id]))!;
+    await onEnd?.(host, job, LOST);
+    await recordError(core, { source: 'travail', place: job.type, error: new Error(LOST), tenant: d.tenantId });
+  }
+}

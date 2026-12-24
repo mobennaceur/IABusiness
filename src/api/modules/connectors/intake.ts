@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { formatDay } from '@shared/dates.ts';
 import { INTAKE_STATUSES } from '@shared/connectors.ts';
-import { isArchive, unpack } from '@engine/documents/archive.ts';
+import { isArchive } from '@engine/documents/archive.ts';
 import { mimeOf, unread } from '@engine/documents/parse.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
@@ -23,7 +23,7 @@ export async function receive(host: Host, r: Received): Promise<{ id: string; st
   const pieces: { name: string; bytes: Uint8Array }[] = [], left: string[] = [];
   for (const f of r.files ?? []) {
     if (!isArchive(f.name)) { if (unread(f.name)) left.push(f.name); else pieces.push(f); continue; }
-    try { const a = await unpack(f.bytes, unread); pieces.push(...a.files); left.push(...a.left.map((x) => x.name)); } catch (e) { left.push(`${f.name} (${(e as Error).message})`); }
+    try { const a = await host.read.archive(f.bytes); pieces.push(...a.files); left.push(...a.left.map((x) => x.name)); } catch (e) { left.push(`${f.name} (${(e as Error).message})`); }
   }
   return host.db.tx(async (t) => {
     await t.q(`select pg_advisory_xact_lock(712028, hashtext($1))`, [`${r.source}|${r.externalId}`]);

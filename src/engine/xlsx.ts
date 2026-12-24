@@ -1,51 +1,82 @@
 /** Lecture et écriture de classeurs XLSX, limitées à ce dont Adjugo a besoin : valeurs, formules, styles, largeurs, volets figés. */
 import JSZip from 'jszip';
-import { all, attr, kid, openZip, packZip, readRels, readXml, type XEl } from './documents/ooxml.ts';
+import { all, attr, kid, openZip, packZip, readRels, readText, readXml, scan } from './documents/ooxml.ts';
 
 export type CellValue = string | number | boolean | null;
 export interface SheetData { name: string; rows: CellValue[][] }
 
-const colIndex = (ref: string): number => { let n = 0; for (const c of ref.replace(/\d+$/, '')) n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
+/** Un classeur peut désigner la cellule XFD1048576 en vingt octets : lignes, colonnes et cellules se vérifient avant d'allouer quoi que ce soit. */
+const MAX_ROWS = 100_000, MAX_COLUMNS = 16_384, MAX_CELLS = 2_000_000;
+const colIndex = (ref: string): number => { let n = 0; for (const c of ref.replace(/\d+$/, '').toUpperCase()) { n = n * 26 + c.charCodeAt(0) - 64; if (!(n > 0 && n <= MAX_COLUMNS)) throw new Error('Classeur refusé : une cellule porte une colonne qui n’existe pas.'); } return n - 1; };
 export const colName = (i: number): string => { let s = ''; for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s; return s; };
-const textOf = (el: XEl | undefined): string => (el ? all(el, 't').filter((t) => t.parentNode?.nodeName !== 'rPh').map((t) => t.textContent ?? '').join('') : '');
 
+/** Textes partagés du classeur, sans les indications de prononciation. */
+function sharedStrings(xml: string | null): string[] {
+  const out: string[] = [];
+  let now = '', inText = false, aside = 0;
+  if (xml) scan(xml, { open(n) { if (n === 'si') now = ''; else if (n === 'rPh') aside++; else if (n === 't') inText = !aside; }, close(n) { if (n === 'si') out.push(now); else if (n === 'rPh') aside--; else if (n === 't') inText = false; }, text(s) { if (inText) now += s; } });
+  return out;
+}
 /** `asRead` rend les dates et les pourcentages tels que le lecteur du classeur les voit (« 12/03/2027 », « 55 % ») : c'est la forme utile à l'analyse d'un dossier. Sans lui, un pourcentage reste un nombre. */
 export async function readWorkbook(bytes: Uint8Array, asRead = false): Promise<SheetData[]> {
   const zip = await openZip(bytes), wb = await readXml(zip, 'xl/workbook.xml');
   if (!wb) throw new Error('Ce fichier n’est pas un classeur Excel (.xlsx).');
   const rels = await readRels(zip, 'xl/workbook.xml');
-  const strings = all(await readXml(zip, 'xl/sharedStrings.xml'), 'si').map(textOf);
+  const strings = sharedStrings(await readText(zip, 'xl/sharedStrings.xml'));
   const styles = await readXml(zip, 'xl/styles.xml');
   const custom = new Map(all(styles, 'numFmt').map((f) => [attr(f, 'numFmtId')!, attr(f, 'formatCode') ?? '']));
   const formats = all(kid(styles?.documentElement, 'cellXfs'), 'xf').map((x): 'date' | 'percent' | null => {
     const id = attr(x, 'numFmtId') ?? '0', code = custom.get(id)?.replace(/"[^"]*"|\[[^\]]*\]/g, '') ?? '';
     return (+id >= 14 && +id <= 22) || /[dy]/i.test(code) ? 'date' : id === '9' || id === '10' || code.includes('%') ? 'percent' : null;
   });
-  const dated = (serial: number): string => { const iso = new Date(Math.round((serial - 25569) * 1440) * 60_000).toISOString(); return asRead ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}${serial % 1 ? ` à ${iso.slice(11, 13)}h${iso.slice(14, 16)}` : ''}` : iso.slice(0, 10); };
+  const dated = (serial: number): string | number => {
+    const at = new Date(Math.round((serial - 25569) * 1440) * 60_000);
+    if (Number.isNaN(at.getTime())) return serial;
+    const iso = at.toISOString();
+    return asRead ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}${serial % 1 ? ` à ${iso.slice(11, 13)}h${iso.slice(14, 16)}` : ''}` : iso.slice(0, 10);
+  };
   const out: SheetData[] = [];
+  let cells = 0;
   for (const s of all(wb, 'sheet')) {
     if (attr(s, 'state') === 'hidden' || attr(s, 'state') === 'veryHidden') continue;
-    const rel = rels.get(attr(s, 'r:id') ?? ''), doc = rel && (await readXml(zip, rel.target));
-    if (!doc) continue;
+    const rel = rels.get(attr(s, 'r:id') ?? ''), xml = rel && !rel.external ? await readText(zip, rel.target) : null;
+    if (!xml) continue;
     const rows: CellValue[][] = [];
-    for (const r of all(doc, 'row')) {
-      const row: CellValue[] = [], at = +(attr(r, 'r') ?? rows.length + 1) - 1;
-      for (const c of all(r, 'c')) {
-        const i = attr(c, 'r') ? colIndex(attr(c, 'r')!) : row.length, type = attr(c, 't'), raw = kid(c, 'v')?.textContent ?? '';
-        let v: CellValue = null;
-        if (type === 's') v = strings[+raw] ?? '';
-        else if (type === 'inlineStr') v = textOf(kid(c, 'is'));
-        else if (type === 'str') v = raw;
-        else if (type === 'b') v = raw === '1';
-        else if (type === 'e') v = null;
-        else if (raw !== '') { const f = formats[+(attr(c, 's') ?? 0)]; v = f === 'date' ? dated(+raw) : f === 'percent' && asRead ? `${String(Math.round(+raw * 1e4) / 100).replace('.', ',')} %` : +raw; }
-        while (row.length < i) row.push(null);
-        row[i] = v;
-      }
-      while (rows.length < at) rows.push([]);
-      rows[at] = row;
-      if (rows.length > 100_000) throw new Error('Feuille trop volumineuse.');
-    }
+    let row: CellValue[] | null = null, at = 0, cell: { i: number; type: string | null; style: number; raw: string; inline: string } | null = null, take: 'raw' | 'inline' | null = null, aside = 0;
+    scan(xml, {
+      open(n, get) {
+        if (n === 'row') {
+          at = get('r') === null ? rows.length : +get('r')! - 1; row = [];
+          if (!Number.isInteger(at) || at < 0 || at >= MAX_ROWS) throw new Error(`Classeur refusé : une feuille dépasse ${MAX_ROWS.toLocaleString('fr-FR')} lignes.`);
+        } else if (n === 'c' && row) cell = { i: get('r') ? colIndex(get('r')!) : row.length, type: get('t'), style: +(get('s') ?? 0), raw: '', inline: '' };
+        else if (n === 'v' && cell) take = 'raw';
+        else if (n === 'rPh') aside++;
+        else if (n === 't' && cell && !aside) take = 'inline';
+      },
+      close(n) {
+        if (n === 'v' || n === 't') take = null;
+        else if (n === 'rPh') aside--;
+        else if (n === 'c' && cell && row) {
+          const { i, type, style, raw, inline } = cell;
+          let v: CellValue = null;
+          if (type === 's') v = strings[+raw] ?? '';
+          else if (type === 'inlineStr') v = inline;
+          else if (type === 'str') v = raw;
+          else if (type === 'b') v = raw === '1';
+          else if (type === 'e') v = null;
+          else if (raw !== '') { const f = formats[style]; v = f === 'date' ? dated(+raw) : f === 'percent' && asRead ? `${String(Math.round(+raw * 1e4) / 100).replace('.', ',')} %` : +raw; }
+          // Une cellule vide mais mise en forme ne prend pas de place : certains classeurs en portent jusqu'à la dernière colonne.
+          if (v !== null) {
+            cells += Math.max(1, i - row.length + 1);
+            if (cells > MAX_CELLS) throw new Error('Classeur refusé : trop de cellules pour être lu en une fois. Scindez-le.');
+            while (row.length < i) row.push(null);
+            row[i] = v;
+          }
+          cell = null;
+        } else if (n === 'row' && row) { while (rows.length < at) rows.push([]); rows[at] = row; row = null; }
+      },
+      text(t) { if (take && cell) cell[take] += t; },
+    });
     out.push({ name: attr(s, 'name') ?? `Feuille ${out.length + 1}`, rows });
   }
   return out;
