@@ -4,7 +4,6 @@ import { POLICY_OBJECTS, LINE_NATURES, RESOLVERS, SENIORITIES, SERVICE_TYPES, WO
 import { DEFAULT_ROLES, PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { formatDateTime } from '@shared/dates.ts';
 import { ofName, plural } from '@shared/format.ts';
-import { checkPlatform, connection } from '../integrations/competences.ts';
 import { API_KEY_PREFIX } from '../kernel/auth.ts';
 import { tenantTables } from '../kernel/tables.ts';
 import { hashPassword, newId, newToken, sha256 } from '../kernel/crypto.ts';
@@ -48,15 +47,6 @@ async function notAbove(c: Ctx<any, any>, userId: string): Promise<void> {
 async function notOwn(c: Ctx<any, any>, roleId: string, wanted?: Permission[]): Promise<void> {
   const more = (wanted ?? []).filter((p) => !c.user.permissions.has(p));
   if (more.length && (await c.db.one(`select 1 from user_roles where user_id = $1 and role_id = $2`, [c.user.id, roleId]))) throw conflict(`Vous portez ce rôle : un autre administrateur doit y ajouter « ${PERMISSIONS[more[0]!]} ».`);
-}
-
-/** Adresse d'une plateforme interne : HTTPS, ou HTTP vers la machine elle-même. Les identifiants dans l'adresse et le service de métadonnées des hébergeurs sont refusés. */
-function platformUrl(raw: string): URL {
-  const u = new URL(raw), local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw invalid('L’adresse doit commencer par https://.');
-  if (u.username || u.password) throw invalid('L’adresse ne doit pas contenir d’identifiant.');
-  if (/^169\.254\.|^\[fe80:/i.test(u.hostname)) throw invalid('Cette adresse n’est pas celle d’une plateforme.');
-  return u;
 }
 
 /* ---------- Référentiels ---------- */
@@ -211,9 +201,6 @@ export const adminRoutes: Route[] = [
   }),
   route({ external: true, method: 'POST', path: '/admin/ia/essai', tag: 'Intelligence artificielle', summary: 'Vérifier la clé et le modèle par un appel réel', access: { profil: 'admin.ia' }, async handler(c) { const t = Date.now(), { data, model } = await c.host.ai.run(c.db, { purpose: 'connaissance', system: 'Réponds en français.', prompt: 'Renvoie le mot « prêt ».', schema: z.object({ mot: z.string().max(20) }), effort: 'low', maxTokens: 400, userId: c.user.id }); return { ok: /pr[êe]t/i.test(data.mot), model, ms: Date.now() - t }; } }),
 
-  route({ method: 'GET', path: '/admin/integrations', tag: 'Intégrations', summary: 'Lister les intégrations', access: { profil: 'admin.integrations' }, handler: (c) => c.db.q(`select id, key, name, description, base_url, auth_header, secret is not null as has_secret, status, last_check_at, last_message, settings from integrations order by name`) }),
-  route({ method: 'PATCH', path: '/admin/integrations/:key', tag: 'Intégrations', summary: 'Configurer une intégration', access: { profil: 'admin.integrations' }, body: z.object({ baseUrl: z.string().trim().url('adresse complète attendue, avec https://').max(300).nullable(), authHeader: z.string().trim().regex(/^[A-Za-z-]{2,60}$/).nullable(), secret: z.string().max(2000).nullable() }).partial(), async handler(c) { const i = await c.db.one<any>(`select id, name, base_url, secret is not null as has_secret from integrations where key = $1`, [c.params.key]), b = patchOf(c); if (!i) throw notFound('Intégration'); if (c.params.key !== 'competences') throw conflict('Le connecteur de cette intégration reste à développer : seule la plateforme de compétences dispose d’un adaptateur.'); const next = b.baseUrl ? platformUrl(b.baseUrl) : null, moved = !!i.baseUrl && 'baseUrl' in b && (!next || next.origin !== new URL(i.baseUrl).origin); /* Le jeton appartient à une plateforme : il ne suit pas une nouvelle adresse, il se ressaisit. */ await c.db.update('integrations', i.id, { ...b, ...(moved && !b.secret ? { secret: null } : {}), status: (b.baseUrl ?? i.baseUrl) ? 'configuree' : 'non_configuree', lastMessage: moved && !b.secret && i.hasSecret ? 'Adresse changée : le jeton est à saisir de nouveau.' : null }); await log(c, 'configurer', 'integration', i.id, `Intégration configurée : ${i.name}`, { avant: { adresse: i.baseUrl }, apres: { adresse: 'baseUrl' in b ? b.baseUrl : i.baseUrl }, /* Le jeton lui-même n'entre jamais au journal. */ ...(b.secret ? { jeton: 'remplacé' } : b.secret === null || moved ? { jeton: 'effacé' } : {}) }); } }),
-  route({ external: true, method: 'POST', path: '/admin/integrations/competences/essai', tag: 'Intégrations', summary: 'Tester la connexion par un appel réel', access: { profil: 'admin.integrations' }, async handler(c) { try { const message = await checkPlatform(await connection(c.db)); await c.db.q(`update integrations set status = 'operationnelle', last_check_at = now(), last_message = $1 where key = 'competences'`, [message]); return { ok: true, message }; } catch (e: any) { if (e.status !== 502) throw e; await c.db.q(`update integrations set status = 'en_erreur', last_check_at = now(), last_message = $1 where key = 'competences'`, [e.message]); return { ok: false, message: e.message }; } } }),
 
   route({
     method: 'GET', path: '/admin/journal', tag: 'Journaux', summary: 'Consulter le journal', access: { profil: 'admin.journaux' }, query: z.object({ q: z.string().optional(), acteur: z.string().optional(), objet: z.string().optional(), affaire: z.string().optional(), avant: z.coerce.number().optional(), limite: z.coerce.number().int().min(1).max(500).default(100) }),

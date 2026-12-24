@@ -14,7 +14,7 @@ import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
-import { postMail } from '../kernel/mail.ts';
+import { canMail, postMail } from '../kernel/mail.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
@@ -257,8 +257,8 @@ export const taskRoutes: Route[] = [
       const t = await taskOf(c, c.params.taskId!); if (!c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden(); if (!t.assigneeId) throw conflict('Cette tâche n’a pas de responsable.'); if (['validee', 'annulee'].includes(t.status)) throw conflict('Cette tâche est terminée.');
       const link = `/affaires/${c.affair.id}/taches?tache=${t.id}`, u = (await c.db.one<any>(`select id, email, first_name, last_name from users where id = $1`, [t.assigneeId]))!;
       await notify(c.db, [t.assigneeId], { kind: 'relance', title: `${c.user.firstName} ${c.user.lastName} vous relance sur ${t.code}`, body: c.body.message, link, affairId: c.affair.id });
-      if (c.body.email && c.host.mail.ready) await postMail(c.host, c.db, { to: u.email, userId: u.id, kind: 'alerte', subject: `${c.affair.reference}, ${t.code} : ${t.title}`, body: c.body.message, link: `${c.host.origin}/#${link}` });
-      await journal(c.db, c.user, { action: 'relancer', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `${u.firstName} ${u.lastName} relancé sur ${t.code}`, details: { message: c.body.message } }, c.requestId); return { sent: c.body.email && c.host.mail.ready ? 'application et courriel' : 'application' };
+      const mail = c.body.email && (await canMail(c.host, c.db)); if (mail) await postMail(c.host, c.db, { to: u.email, userId: u.id, kind: 'alerte', subject: `${c.affair.reference}, ${t.code} : ${t.title}`, body: c.body.message, link: `${c.host.origin}/#${link}` });
+      await journal(c.db, c.user, { action: 'relancer', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `${u.firstName} ${u.lastName} relancé sur ${t.code}`, details: { message: c.body.message } }, c.requestId); return { sent: mail ? 'application et courriel' : 'application' };
     },
   }),
   route({

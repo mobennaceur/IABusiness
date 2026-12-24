@@ -8,11 +8,11 @@ import { canInAffair, rightsOn, visibleSql } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
-import { journal } from '../kernel/journal.ts';
+import { journal, type Actor } from '../kernel/journal.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
-import { patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
+import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { closedFindings, fieldNames, healthOf, loadPlan, pendingApprovals, peopleNames, PERSON, thresholds } from './common.ts';
 import { startApproval, effects } from './approvals.ts';
 import { completeGate, reopenGate } from './lifecycle.ts';
@@ -30,6 +30,21 @@ export async function nextReference(db: Db): Promise<string> {
   await db.q(`select pg_advisory_xact_lock(712027)`);
   const year = +today().slice(0, 4), last = await db.one<{ n: number }>(`select coalesce(max(substring(reference from '\\d+$')::int), 0) as n from affairs where reference like $1`, [`AFF-${year}-%`]);
   return `AFF-${year}-${String((last?.n ?? 0) + 1).padStart(3, '0')}`;
+}
+/** Ce qu'une réception apporte à l'affaire qu'elle ouvre ; branché par le module des connecteurs. */
+export const onOpened: { reception?: (c: Ctx<any, any>, receptionId: string, affairId: string) => Promise<void> } = {};
+type AffairInput = Omit<z.output<typeof affairInput>, 'ownerId'> & { ownerId: string };
+/** Ouvre une affaire dans son workflow. Sert à la saisie comme à une arrivée par connecteur. */
+export async function openAffair(host: Host, db: Db, actor: Actor, b: AffairInput, workflowId?: string | null, requestId?: string): Promise<{ id: string; reference: string }> {
+  checkDates(b); await checkRefs(db, b);
+  const id = newId('aff'), reference = await nextReference(db), divisionId = b.divisionId ?? (await db.one<any>(`select division_id from users where id = $1`, [b.ownerId]))?.divisionId ?? null;
+  const { versionId, graph } = await pickWorkflow(db, { ...b, divisionId }, workflowId), first = stepOf(graph, graph.start)!;
+  await db.insert('affairs', { ...b, id, reference, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: actor.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: first.auto });
+  await db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: actor.id });
+  await journal(db, actor, { action: 'creer', objectType: 'affaire', objectId: id, affairId: id, summary: `Affaire ${reference} créée : ${b.name}` }, requestId);
+  await notify(db, [b.ownerId], { kind: 'affaire', title: `Affaire ${reference} confiée`, body: b.name, link: `/affaires/${id}`, affairId: id }, actor.id ?? undefined);
+  if (first.onEnter.length) await runActions({ host, db, affair: (await db.one<any>(`select * from affairs where id = $1`, [id]))!, step: first, actor, requestId }, first.onEnter);
+  return { id, reference };
 }
 const HEAD = `a.*, jsonb_build_object('id', c.id, 'name', c.name, 'sector', c.sector, 'logoStatus', c.logo_status, 'logoDocumentId', c.logo_document_id) as client, ${PERSON('o', 'owner')}, case when d.id is null then null else jsonb_build_object('id', d.id, 'code', d.code, 'name', d.name) end as division`;
 const FROM = `from affairs a join clients c on c.id = a.client_id join users o on o.id = a.owner_id left join divisions d on d.id = a.division_id`;
@@ -96,19 +111,13 @@ export const affairRoutes: Route[] = [
     },
   }),
   route({
-    method: 'POST', path: '/affaires', tag: 'Affaires', summary: 'Créer une affaire', access: { profil: 'affaire.creer' }, body: affairInput.extend({ workflowId: z.string().nullish().describe('Workflow à suivre ; choisi d’après la consultation s’il n’est pas donné') }),
+    method: 'POST', path: '/affaires', tag: 'Affaires', summary: 'Créer une affaire', access: { profil: 'affaire.creer' }, body: affairInput.extend({ workflowId: z.string().nullish().describe('Workflow à suivre ; choisi d’après la consultation s’il n’est pas donné'), receptionId: z.string().nullish().describe('Réception d’où vient la consultation : ses pièces et son lien suivent') }),
     async handler(c) {
-      const { workflowId, ...b } = c.body, ownerId = b.ownerId ?? c.user.id;
+      const { workflowId, receptionId, ...b } = c.body, ownerId = b.ownerId ?? c.user.id;
       if (ownerId !== c.user.id && !c.user.permissions.has('affaire.modifier.toutes')) throw forbidden('Vous ne pouvez créer une affaire qu’à votre nom.');
-      checkDates(b); await checkRefs(c.db, { ...b, ownerId });
-      const id = newId('aff'), reference = await nextReference(c.db), divisionId = b.divisionId ?? (await c.db.one<any>(`select division_id from users where id = $1`, [ownerId]))?.divisionId ?? null;
-      const { versionId, graph } = await pickWorkflow(c.db, { ...b, divisionId }, workflowId), first = stepOf(graph, graph.start)!;
-      await c.db.insert('affairs', { ...b, id, reference, ownerId, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: c.user.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: first.auto });
-      await c.db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: c.user.id });
-      await journal(c.db, c.user, { action: 'creer', objectType: 'affaire', objectId: id, affairId: id, summary: `Affaire ${reference} créée : ${b.name}` }, c.requestId);
-      await notify(c.db, [ownerId], { kind: 'affaire', title: `Affaire ${reference} confiée`, body: b.name, link: `/affaires/${id}`, affairId: id }, c.user.id);
-      if (first.onEnter.length) await runActions({ host: c.host, db: c.db, affair: (await c.db.one<any>(`select * from affairs where id = $1`, [id]))!, step: first, actor: c.user, requestId: c.requestId }, first.onEnter);
-      return { id, reference };
+      const made = await openAffair(c.host, c.db, c.user, { ...b, ownerId }, workflowId, c.requestId);
+      if (receptionId) await onOpened.reception?.(c, receptionId, made.id);
+      return made;
     },
   }),
   route({

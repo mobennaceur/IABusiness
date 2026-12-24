@@ -9,11 +9,12 @@ import { hashPassword, newToken, sha256, verifyPassword } from '../kernel/crypto
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
-import { postMail } from '../kernel/mail.ts';
+import { canMail, postMail } from '../kernel/mail.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { file, patchOf, route, type Route } from '../kernel/route.ts';
 import { checkTotp, newRecoveryCodes, newTotpSecret, totpUri } from '../kernel/totp.ts';
 import { PERSON } from './common.ts';
+import * as sso from './sso.ts';
 
 export const MAX_FAILURES = 5, LOCK_MINUTES = 15;
 /** Exigences sur un mot de passe. Renvoie le motif de refus, ou null. */
@@ -32,6 +33,8 @@ export async function signIn(host: Host, db: Db, request: Request, user: { id: s
   // Dans le navigateur, aucun cookie n'est possible : le jeton reste dans l'onglet et part en en-tête.
   return Response.json(host.mode === 'navigateur' ? { token, expiresAt } : { expiresAt }, { headers: { 'cache-control': 'no-store', ...(host.mode === 'serveur' ? { 'set-cookie': cookie(request, COOKIE, token, SESSION_HOURS * 3600) } : {}) } });
 }
+/** Un lien de réinitialisation peut partir par le serveur d'envoi commun, ou par la boîte d'une entreprise. La réponse est la même pour toutes les adresses. */
+const mailSomewhere = async (core: Core): Promise<boolean> => core.mail.ready || !!(await core.platform.one(`select 1 from connections where kind = 'microsoft365' and status = 'operationnelle' and uses ? 'courriel' limit 1`));
 /** Comptes ouverts à tous, réservés à une entreprise de démonstration. */
 async function demoAccounts(core: Core): Promise<unknown[]> {
   const t = await core.platform.one<{ id: string }>(`select id from tenants where kind = 'demonstration' order by created_at limit 1`);
@@ -86,7 +89,7 @@ const PHOTO_TYPES: Record<string, (b: Uint8Array) => boolean> = { 'image/png': (
 export const imageType = (b: Uint8Array): string | null => Object.entries(PHOTO_TYPES).find(([, ok]) => ok(b))?.[0] ?? null;
 
 export const sessionRoutes: Route[] = [
-  route({ method: 'GET', path: '/etat', tag: 'Session', summary: 'État de l’application', access: 'public', async handler(c) { const n = await c.db.one<any>(`select (select count(*)::int from tenants) as tenants, (select count(*)::int from platform_users) as operators, (select value from platform_settings where key = 'inscription') as signup, (select unit_amount_cents from plans where active order by position limit 1) as price`); return { mode: c.core.mode, version: c.core.version, showcase: c.core.showcase, signup: !!n!.signup?.open && c.core.mode === 'serveur', initialised: n!.tenants > 0 || n!.operators > 0, licenceCents: n!.price ?? null, mail: c.core.mail.ready, accounts: c.core.showcase ? await demoAccounts(c.core) : [] }; } }),
+  route({ method: 'GET', path: '/etat', tag: 'Session', summary: 'État de l’application', access: 'public', async handler(c) { const n = await c.db.one<any>(`select (select count(*)::int from tenants) as tenants, (select count(*)::int from platform_users) as operators, (select value from platform_settings where key = 'inscription') as signup, (select unit_amount_cents from plans where active order by position limit 1) as price`); return { mode: c.core.mode, version: c.core.version, showcase: c.core.showcase, signup: !!n!.signup?.open && c.core.mode === 'serveur', initialised: n!.tenants > 0 || n!.operators > 0, licenceCents: n!.price ?? null, mail: await mailSomewhere(c.core), accounts: c.core.showcase ? await demoAccounts(c.core) : [] }; } }),
   route({
     // Hors transaction : le compteur d'échecs doit survivre au refus de connexion.
     external: true, method: 'POST', path: '/session', tag: 'Session', summary: 'Se connecter', access: 'public', body: z.object({ email: z.string().trim().max(200), password: z.string().max(400), tenant: z.string().trim().max(80).optional(), code: z.string().trim().max(40).optional() }),
@@ -99,6 +102,7 @@ export const sessionRoutes: Route[] = [
       if (!open.length) throw refuse();
       if (open.length > 1) return { choose: open.map((f) => ({ id: f.host.tenant.id, name: f.host.tenant.name })) };
       const f = open[0]!;
+      if (!(await sso.passwordAllowed(f.host, f.user.id))) throw new AppError(403, 'connexion_unique', 'Votre entreprise demande de passer par son annuaire.', { tenant: f.host.tenant.slug });
       if (!f.user.licensed) throw new AppError(403, 'licence', 'Aucune licence n’est attribuée à votre compte. Demandez-la à l’administrateur de votre entreprise.');
       if (f.user.totpConfirmedAt) {
         if (!c.body.code) return { secondFactor: true };
@@ -118,8 +122,8 @@ export const sessionRoutes: Route[] = [
   /* ---------- Mot de passe oublié, invitation ---------- */
   route({ external: true, method: 'POST', path: '/session/oubli', tag: 'Session', summary: 'Demander un lien de réinitialisation', access: 'public', body: z.object({ email: z.string().trim().max(200) }), async handler(c) {
     // Même réponse dans tous les cas : elle ne dit pas si l'adresse est connue.
-    if (c.core.mail.ready) for (const { host, user } of await accountsOf(c.core, c.body.email)) if (user.active && user.licensed) await host.db.tx(async (t) => { const link = await accountLink(c.core, t, user.id, 'reinitialisation', null); await postMail(c.core, t, { to: user.email, userId: user.id, kind: 'reinitialisation', subject: 'Choisir un nouveau mot de passe', body: `Bonjour ${user.firstName},\n\nVous avez demandé un nouveau mot de passe pour ${host.tenant.name}. Le lien ci-dessous est valable une heure et ne sert qu’une fois.\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`, link }); });
-    return { sent: c.core.mail.ready };
+    for (const { host, user } of await accountsOf(c.core, c.body.email)) if (user.active && user.licensed && (await canMail(c.core, host.db))) await host.db.tx(async (t) => { const link = await accountLink(c.core, t, user.id, 'reinitialisation', null); await postMail(c.core, t, { to: user.email, userId: user.id, kind: 'reinitialisation', subject: 'Choisir un nouveau mot de passe', body: `Bonjour ${user.firstName},\n\nVous avez demandé un nouveau mot de passe pour ${host.tenant.name}. Le lien ci-dessous est valable une heure et ne sert qu’une fois.\n\nSi vous n’êtes pas à l’origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`, link }); });
+    return { sent: await mailSomewhere(c.core) };
   } }),
   route({ external: true, method: 'GET', path: '/session/liens/:jeton', tag: 'Session', summary: 'Lire une invitation ou un lien de réinitialisation', access: 'public', async handler(c) { const l = await openLink(c.core, c.params.jeton!); return { kind: l.kind, firstName: l.user.firstName, email: l.user.email, tenant: l.host.tenant.name }; } }),
   route({ external: true, method: 'POST', path: '/session/liens/:jeton', tag: 'Session', summary: 'Choisir son mot de passe depuis un lien', access: 'public', body: z.object({ password: z.string().max(400) }), async handler(c) {

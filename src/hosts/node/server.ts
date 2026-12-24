@@ -13,6 +13,8 @@ import { hashPassword, newId } from '../../api/kernel/crypto.ts';
 import { openPglite, openPostgres } from '../../api/kernel/drivers.ts';
 import { openVault } from '../../api/kernel/vault.ts';
 import { AiGateway } from '../../api/modules/ai/gateway.ts';
+import { entryOf } from '../../api/modules/connectors/routes.ts';
+import { scheduleSyncs } from '../../api/modules/connectors/runner.ts';
 import { provisionTenant, slugOf } from '../../api/modules/platform/provision.ts';
 import { weakness } from '../../api/modules/session.ts';
 import { boot, scheduleAlerts, scheduleBilling } from '../install.ts';
@@ -24,7 +26,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !
 const WEB = first('web', '../../../dist/web'), PUBLIC = first('web', '../../../public'), MIGRATIONS = first('migrations', '../../db/migrations'), PORT = +(env.PORT ?? 8080), DEMO = env.ADJUGO_DEMO === '1', DATA = env.ADJUGO_DATA ?? '.data', MAX_BODY = 60 * 1024 * 1024;
 
 /** Sans identification, seul un corps de connexion est attendu ; un JSON reste court, un envoi de fichiers peut être lourd. */
-const SMALL_BODY = 16 * 1024, JSON_BODY = 8 * 1024 * 1024;
+const SMALL_BODY = 16 * 1024, JSON_BODY = 8 * 1024 * 1024, /** Une consultation déposée par un autre système, pièces en base64 comprises. */ ENTRY_BODY = 28 * 1024 * 1024;
 /** Lit le corps en comptant les octets reçus : l'en-tête de longueur peut manquer ou mentir. Renvoie null au-delà de la limite. */
 async function readUpTo(r: Request, max: number): Promise<Uint8Array<ArrayBuffer> | null> {
   if (+(r.headers.get('content-length') ?? 0) > max) return null;
@@ -98,8 +100,8 @@ app.all('/api/*', async (c) => {
   const headers = new Headers(c.req.raw.headers), claimed = headers.has('authorization') || [COOKIE, PLATFORM_COOKIE].some((n) => (headers.get('cookie') ?? '').includes(`${n}=`)), length = headers.get('content-length'), heavy = length === null ? !!c.req.raw.body : +length > SMALL_BODY,
     // Un jeton présenté n'ouvre un envoi lourd qu'une fois retrouvé : un cookie inventé ne suffit pas.
     known = claimed && (!heavy || (await (path.startsWith('/api/plateforme/') ? identifyOperator : identify)(core, new Request(c.req.url, { headers })).then(() => true, () => false))), max = !known ? SMALL_BODY : /^multipart\//.test(headers.get('content-type') ?? '') ? MAX_BODY : JSON_BODY;
-  const body = await readUpTo(c.req.raw, max);
-  if (body === null) return c.json({ code: 'taille', message: `Envoi trop volumineux : ${max >= 1024 * 1024 ? `${max / 1024 / 1024} Mo` : `${max / 1024} Ko`} au maximum.` }, 413);
+  const entry = path.match(/^\/api\/entrees\/([\w-]{20,80})$/)?.[1], cap = entry && (await entryOf(core, entry)) ? ENTRY_BODY : max, body = await readUpTo(c.req.raw, cap);
+  if (body === null) return c.json({ code: 'taille', message: `Envoi trop volumineux : ${cap >= 1024 * 1024 ? `${cap / 1024 / 1024} Mo` : `${cap / 1024} Ko`} au maximum.` }, 413);
   headers.set('x-client-ip', ip);
   // Derrière un mandataire HTTPS, le cookie de session est marqué « Secure » ; sans mandataire déclaré, l'en-tête reçu n'est pas cru.
   if (env.ADJUGO_HTTPS === '1') headers.set('x-forwarded-proto', 'https'); else if (env.ADJUGO_PROXY !== '1') headers.delete('x-forwarded-proto');
@@ -117,7 +119,8 @@ app.get('*', async (c) => {
 const server = serve({ fetch: app.fetch, port: PORT, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`Adjugo ${core.version} écoute sur le port ${PORT} (${env.DATABASE_URL ? 'PostgreSQL' : `base embarquée, dossier ${DATA}`}${DEMO ? ', démonstration' : ''})`));
 const alerts = setInterval(() => { scheduleAlerts(core).catch((e) => console.error('[alertes]', e)); }, 15 * 60_000);
 scheduleAlerts(core).catch((e) => console.error('[alertes]', e));
+const syncs = setInterval(() => { scheduleSyncs(core).catch((e) => console.error('[connecteurs]', e)); }, 60_000);
 const billing = setInterval(() => { scheduleBilling(core).catch((e) => console.error('[facturation]', e)); }, 30 * 60_000);
 scheduleBilling(core).catch((e) => console.error('[facturation]', e));
 let closing = false;
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(billing); runner.stop(); server.close(() => { runner.idle().then(() => core.root.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(syncs); clearInterval(billing); runner.stop(); server.close(() => { runner.idle().then(() => core.root.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });

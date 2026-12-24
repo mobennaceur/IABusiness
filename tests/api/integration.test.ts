@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Client } from '../../src/api/client.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
-let b: Bench, admin: Client, lead: Client, server: Server, base: string, mode = 'ok'; const seen: string[] = [];
+let b: Bench, admin: Client, lead: Client, server: Server, base: string, id = '', mode = 'ok'; const seen: string[] = [];
 const profil = (id: string, o: object = {}) => ({ id, prenom: 'Inès', nom: `Test-${id}`, intitule: 'Ingénieure DevOps', seniorite: 'senior', annees_experience: 9, ville: 'Lyon', competences: [{ nom: 'Kubernetes', annees: 5 }], disponibilite: { statut: 'declaree', a_partir_du: '2027-02-01', source: 'Plan de charge' }, ...o });
 beforeAll(async () => {
   b = await bench(); admin = await b.as('Noël'); lead = await b.as('Lacaze');
@@ -15,29 +15,29 @@ beforeAll(async () => {
 });
 afterAll(async () => { server.close(); await b.close(); });
 const count = async () => (await b.db.one<any>(`select count(*)::int as n from consultants where source = 'plateforme'`))!.n;
+const sync = async () => { await admin.post(`/connecteurs/${id}/synchronisations/consultants`); await b.idle(); return (await admin.get<any>(`/connecteurs/${id}/historique`)).runs[0]; };
 
 it('dit clairement qu’elle n’est pas connectée tant qu’aucune adresse n’est réglée', async () => {
-  const r = await refusal(lead.post('/consultants/synchronisation')); expect(r.status).toBe(503); expect(r.message).toContain('n’est pas connectée'); expect(await count()).toBe(0);
-  const list = await admin.get<any[]>('/admin/integrations'); expect(list.every((i) => i.status !== 'operationnelle')).toBe(true);
-  expect((await refusal(admin.patch('/admin/integrations/crm', { baseUrl: 'https://crm.exemple' }))).status).toBe(409);
+  const r = await refusal(lead.post('/consultants/synchronisation')); expect(r.status).toBe(503); expect(r.message).toContain('n’est pas connecté'); expect(await count()).toBe(0);
+  expect((await admin.get<any>('/connecteurs')).connections).toEqual([]); expect(await lead.get('/connecteurs/usages')).toEqual({});
 });
 it('refuse une adresse sans chiffrement et garde le secret pour elle', async () => {
-  expect((await refusal(admin.patch('/admin/integrations/competences', { baseUrl: 'http://competences.exemple' }))).status).toBe(400);
-  await admin.patch('/admin/integrations/competences', { baseUrl: base, authHeader: 'Authorization', secret: 'jeton-plateforme' });
-  const shown = JSON.stringify(await admin.get('/admin/integrations')); expect(shown).not.toContain('jeton-plateforme'); expect(shown).toContain('"hasSecret":true');
-  expect(await admin.post('/admin/integrations/competences/essai')).toMatchObject({ ok: true, message: 'Connexion établie, version 2.4' }); expect(seen.at(-1)).toBe('/v1/etat Bearer jeton-plateforme');
+  expect((await refusal(admin.post('/connecteurs', { kind: 'competences', settings: { adresse: 'http://competences.exemple' } }))).status).toBe(400);
+  ({ id } = await admin.post<any>('/connecteurs', { kind: 'competences', settings: { adresse: base }, secrets: { secret: 'jeton-plateforme' } }));
+  const shown = JSON.stringify(await admin.get('/connecteurs')); expect(shown).not.toContain('jeton-plateforme'); expect(shown).toContain('"secrets":["secret"]');
+  expect((await admin.post<any>(`/connecteurs/${id}/essai`)).checks).toMatchObject([{ ok: true, message: 'Connexion établie, version 2.4' }]); expect(seen.at(-1)).toBe('/v1/etat Bearer jeton-plateforme');
 });
 it('importe les profils sur plusieurs pages, sans TJM inventé ni disponibilité confirmée d’office', async () => {
   expect(await lead.post('/consultants/synchronisation')).toMatchObject({ created: 3, updated: 0 });
   const rows = await b.db.q<any>(`select external_ref, daily_rate, availability, availability_by from consultants where source = 'plateforme' order by external_ref`);
   expect(rows.map((r) => [r.externalRef, r.dailyRate])).toEqual([['a1', 720], ['a2', null], ['b1', null]]); expect(rows.every((r) => r.availability === 'declaree' && !r.availabilityBy)).toBe(true);
   const a2 = async () => (await b.db.one<any>(`select id, availability, availability_by, availability_note from consultants where external_ref = 'a2'`))!; expect((await a2()).availabilityNote).toContain('Annoncée confirmée');
-  expect(await lead.post('/consultants/synchronisation')).toMatchObject({ created: 0, updated: 3 });
+  expect(await sync()).toMatchObject({ status: 'terminee', readCount: 3, createdCount: 0, updatedCount: 3 });
   // Confirmée ici par une personne, elle le reste tant que la date annoncée ne change pas.
   await lead.post(`/consultants/${(await a2()).id}/disponibilite`, { availability: 'confirmee', availableFrom: '2027-01-11', note: 'Vérifiée avec son manager' });
   await lead.post('/consultants/synchronisation'); expect(await a2()).toMatchObject({ availability: 'confirmee', availabilityNote: 'Vérifiée avec son manager' });
 });
 it('n’enregistre rien quand la plateforme refuse, répond mal ou sort du contrat', async () => {
-  for (const [m, text] of [['interdit', 'authentification'], ['illisible', 'JSON'], ['hors-contrat', 'contrat']] as const) { mode = m; const r = await refusal(lead.post('/consultants/synchronisation')); expect(r.status, m).toBe(502); expect(r.message, m).toContain(text); }
+  for (const [m, text] of [['interdit', 'droit manque'], ['illisible', 'JSON'], ['hors-contrat', 'contrat']] as const) { mode = m; const r = await refusal(lead.post('/consultants/synchronisation')); expect(r.status, m).toBe(502); expect(r.message, m).toContain(text); }
   expect(await count()).toBe(3); mode = 'ok';
 });

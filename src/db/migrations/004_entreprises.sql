@@ -7,7 +7,9 @@ do $$
 begin
   begin create role app_entreprise nologin; exception when duplicate_object or unique_violation then null; end;
   begin create role app_plateforme nologin; exception when duplicate_object or unique_violation then null; end;
-  begin execute format('grant app_entreprise, app_plateforme to %I', current_user); exception when others then null; end;
+  -- Depuis PostgreSQL 16, créer un rôle ne suffit plus pour le prendre : l'option se demande explicitement.
+  begin execute format('grant app_entreprise, app_plateforme to %I with inherit false, set true', current_user);
+  exception when others then begin execute format('grant app_entreprise, app_plateforme to %I', current_user); exception when others then null; end; end;
 end $$;
 grant usage on schema public to app_entreprise, app_plateforme;
 
@@ -260,6 +262,7 @@ create table usage_counters (
 
 -- Cloisonnement -----------------------------------------------------------------------------------
 -- Rattache une table à l'entreprise courante : colonne, unicité (entreprise, identifiant), politique d'accès, droits.
+-- Le compte propriétaire des tables n'est pas borné : il ne sert qu'aux migrations et aux contrôles. Toute demande tourne sous « app_entreprise » ou « app_plateforme ».
 create function app_cloisonner(t regclass) returns void language plpgsql as $$
 declare has_id boolean; nom text := (select relname from pg_class where oid = t);
 begin
@@ -270,7 +273,6 @@ begin
   if has_id then execute format('alter table %s add constraint %I unique (tenant_id, id)', t, nom || '_entreprise');
   else execute format('create index %I on %s (tenant_id)', nom || '_entreprise', t); end if;
   execute format('alter table %s enable row level security', t);
-  execute format('alter table %s force row level security', t);
   execute format('create policy cloison on %s to app_entreprise using (tenant_id = current_setting(''app.tenant'', true)) with check (tenant_id = current_setting(''app.tenant'', true))', t);
   execute format('grant select, insert, update, delete on %s to app_entreprise', t);
 end $$;

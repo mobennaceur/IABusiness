@@ -1,16 +1,19 @@
 /** File des courriels : un envoi n'est jamais fait dans la requête qui le demande. Sans serveur d'envoi configuré, le message reste lisible en administration avec son lien. */
 import { BRAND } from '@shared/brand.ts';
-import type { Core, Host } from './core.ts';
+import type { Core, Host, Mailer } from './core.ts';
 import { newId } from './crypto.ts';
 import type { Db } from './db.ts';
 import { enqueue } from './jobs.ts';
 
 export interface Letter { to: string; userId?: string | null; kind: 'invitation' | 'reinitialisation' | 'avis' | 'synthese' | 'facturation' | 'alerte'; subject: string; body: string; link?: string | null }
+/** Boîte propre à une entreprise, ouverte par le module des connecteurs. Elle passe avant le serveur d'envoi commun. */
+export const tenantMail: { ready?(db: Db): Promise<boolean>; open?(host: Host): Promise<Mailer | null> } = {};
+export const canMail = async (core: Pick<Core, 'mail'>, db: Db): Promise<boolean> => core.mail.ready || !!(await tenantMail.ready?.(db));
 export async function postMail(core: Pick<Core, 'mail'>, db: Db, l: Letter): Promise<{ id: string; sent: boolean }> {
-  const id = newId('msg');
-  await db.insert('outbox', { id, recipient: l.to, userId: l.userId ?? null, kind: l.kind, subject: l.subject, body: l.body, link: l.link ?? null, status: core.mail.ready ? 'en_attente' : 'sans_envoi' });
-  if (core.mail.ready) await enqueue(db, 'courriel', { id }, { maxAttempts: 5 });
-  return { id, sent: core.mail.ready };
+  const id = newId('msg'), ready = await canMail(core, db);
+  await db.insert('outbox', { id, recipient: l.to, userId: l.userId ?? null, kind: l.kind, subject: l.subject, body: l.body, link: l.link ?? null, status: ready ? 'en_attente' : 'sans_envoi' });
+  if (ready) await enqueue(db, 'courriel', { id }, { maxAttempts: 5 });
+  return { id, sent: ready };
 }
 const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 /** Mise en page sobre, lisible sans images et dans un client ancien. */
@@ -22,7 +25,7 @@ export async function sendLetter(host: Host, id: string): Promise<void> {
   const m = await host.db.one<any>(`select * from outbox where id = $1 and status in ('en_attente', 'echec')`, [id]);
   if (!m) return;
   try {
-    await host.mail.send({ to: m.recipient, subject: m.subject, text: `${m.body}${m.link ? `\n\n${m.link}` : ''}`, html: letterHtml(m.subject, m.body, m.link, host.tenant.name) });
+    await ((await tenantMail.open?.(host)) ?? host.mail).send({ to: m.recipient, subject: m.subject, text: `${m.body}${m.link ? `\n\n${m.link}` : ''}`, html: letterHtml(m.subject, m.body, m.link, host.tenant.name) });
     await host.db.q(`update outbox set status = 'envoye', sent_at = now(), attempts = attempts + 1, error = null where id = $1`, [id]);
   } catch (e: any) {
     await host.db.q(`update outbox set status = 'echec', attempts = attempts + 1, error = $2 where id = $1`, [id, String(e?.message ?? e).slice(0, 400)]);

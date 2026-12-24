@@ -53,10 +53,9 @@ it('ne permet pas de prendre un compte plus puissant que le sien', async () => {
   expect((await refusal(clerk.post(`/admin/utilisateurs/${chief.id}/mot-de-passe`))).status).toBe(403);
 });
 it('oublie le jeton d’une intégration dont l’adresse change, et refuse les adresses internes', async () => {
-  const admin = await b.as('Noël'), url = '/admin/integrations/competences', read = async () => (await admin.get<any[]>('/admin/integrations')).find((x) => x.key === 'competences');
-  await admin.patch(url, { baseUrl: 'https://competences.exemple.fr/api', secret: 'jeton-de-test' }); expect((await read()).hasSecret).toBe(true);
-  await admin.patch(url, { baseUrl: 'https://autre.exemple.fr/api' }); expect((await read()).hasSecret).toBe(false);
-  for (const bad of ['http://localhost.attaquant.exemple', 'http://localhost@attaquant.exemple', 'https://169.254.169.254', 'https://qui:quoi@competences.exemple.fr']) expect((await refusal(admin.patch(url, { baseUrl: bad }))).status, bad).toBe(400);
+  const admin = await b.as('Noël'), { id } = await admin.post<any>('/connecteurs', { kind: 'competences', settings: { adresse: 'https://competences.exemple.fr/api' }, secrets: { secret: 'jeton-de-test' } }), url = `/connecteurs/${id}`, held = async () => (await admin.get<any>('/connecteurs')).connections.find((x: any) => x.id === id).secrets;
+  expect(await held()).toEqual(['secret']); await admin.patch(url, { settings: { adresse: 'https://autre.exemple.fr/api' } }); expect(await held()).toEqual([]);
+  for (const bad of ['http://localhost.attaquant.exemple', 'http://localhost@attaquant.exemple', 'https://169.254.169.254', 'https://qui:quoi@competences.exemple.fr']) expect((await refusal(admin.patch(url, { settings: { adresse: bad } }))).status, bad).toBe(400);
 });
 it('n’accepte ni connexion postée par un formulaire étranger, ni logo porteur de code, ni site web en javascript:', async () => {
   const r = await b.api.request('http://adjugo.local/api/session', { method: 'POST', headers: { 'content-type': 'text/plain', origin: 'https://ailleurs.exemple' }, body: '{"email":"a@b.fr","password":"x"}' }); expect(r.status).toBe(415);

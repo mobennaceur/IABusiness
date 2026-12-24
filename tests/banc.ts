@@ -10,8 +10,11 @@ import { createCore, type Core, type Host } from '../src/api/kernel/core.ts';
 import { installPlatform, provisionTenant } from '../src/api/modules/platform/provision.ts';
 import { SHOWCASE } from '../src/hosts/install.ts';
 import { AiGateway } from '../src/api/modules/ai/gateway.ts';
+import { openVault } from '../src/api/kernel/vault.ts';
 import { asset, IMAGE, migrations, PG, TEMPLATE } from './socle.ts';
 
+/** Clé de coffre des tests, sans valeur ailleurs. */
+const TEST_KEY = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 export interface Bench { core: Core; root: Db; db: Db; host: Host; api: Hono; people: any[]; as(lastName: string): Promise<Client>; anonymous: Client; affair(end: string): Promise<any>; idle(): Promise<void>; close(): Promise<void> }
 export async function bench(o: { ai?: AiGateway; mode?: Host['mode']; empty?: boolean; core?: Partial<Pick<Core, 'mail' | 'vault' | 'net' | 'origin'>> } = {}): Promise<Bench> {
   const name = `adjugo_t_${process.pid}_${Math.random().toString(36).slice(2, 8)}`, root = PG ? await openPostgres(PG) : null;
@@ -20,7 +23,7 @@ export async function bench(o: { ai?: AiGateway; mode?: Host['mode']; empty?: bo
   const all = await Db.open(driver);
   let core: Core;
   const runner = createRunner(() => core);
-  core = createCore({ mode: o.mode ?? 'serveur', version: 'test', root: all, blobs: databaseBlobs, ai: o.ai ?? new AiGateway(null, false), kick: runner.kick, asset, showcase: !o.empty, ...o.core });
+  core = createCore({ mode: o.mode ?? 'serveur', version: 'test', root: all, blobs: databaseBlobs, ai: o.ai ?? new AiGateway(null, false), kick: runner.kick, asset, showcase: !o.empty, ...(o.mode === 'navigateur' ? {} : { vault: await openVault(TEST_KEY) }), ...o.core });
   if (o.empty) { await migrate(all, await migrations()); await installPlatform(core); await provisionTenant(core, { id: 'org_essai', name: 'Cabinet d’essai', slug: 'essai', status: 'active' }); } else await all.loadCatalog();
   const host = await core.at(o.empty ? 'org_essai' : SHOWCASE), db = host.db;
   const api = createApi(core), tokens = new Map<string, Client>(), anonymous = client(api);

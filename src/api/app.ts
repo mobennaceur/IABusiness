@@ -15,6 +15,10 @@ import { affairRoutes } from './modules/affairs.ts';
 import { analysisJobs, analysisRoutes } from './modules/analysis.ts';
 import { approvalRoutes } from './modules/approvals.ts';
 import { clientRoutes } from './modules/clients.ts';
+import { drainEvents } from './modules/connectors/events.ts';
+import { intakeRoutes } from './modules/connectors/intake.ts';
+import { connectorRoutes } from './modules/connectors/routes.ts';
+import { connectorJobs } from './modules/connectors/runner.ts';
 import { deckJobs, deckRoutes } from './modules/decks.ts';
 import { documentJobs, documentRoutes } from './modules/documents.ts';
 import { insightRoutes } from './modules/insights.ts';
@@ -27,15 +31,16 @@ import { reportingRoutes } from './modules/reporting.ts';
 import { drainIndex, searchRoutes } from './modules/search.ts';
 import { sessionRoutes } from './modules/session.ts';
 import { skillRoutes } from './modules/skills.ts';
+import { ssoRoutes } from './modules/sso.ts';
 import { staffingRoutes } from './modules/staffing.ts';
 import { subscriptionRoutes } from './modules/subscription.ts';
 import { taskJobs, taskRoutes } from './modules/tasks.ts';
 import { autoAdvance, chaseLate } from './modules/workflow-engine.ts';
 import { workflowRoutes } from './modules/workflows.ts';
 
-export const ROUTES: Route[] = [...sessionRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...subscriptionRoutes, ...platformRoutes, ...adminRoutes];
-export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await trimSteps(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
-const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel', agent: 'La mission d’un agent', offres: 'La recherche d’offres' };
+export const ROUTES: Route[] = [...sessionRoutes, ...ssoRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...skillRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...workflowRoutes, ...offerRoutes, ...searchRoutes, ...insightRoutes, ...agentRoutes, ...aiRoutes, ...connectorRoutes, ...intakeRoutes, ...subscriptionRoutes, ...platformRoutes, ...adminRoutes];
+export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, ...offerJobs, ...agentJobs, ...connectorJobs, alertes: async (host) => { await sendAlerts(host.db); await chaseLate(host, host.db); await trimSteps(host); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
+const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel', agent: 'La mission d’un agent', synchronisation: 'Une synchronisation', livraison: 'L’envoi d’un événement', offres: 'La recherche d’offres' };
 catalogue.routes = ROUTES;
 
 // Une étape automatique se franchit dès que l'écriture qui la complète est faite, qu'elle vienne d'une personne ou d'un travail de fond.
@@ -48,7 +53,7 @@ export function createRunner(getCore: () => Core, loops = 1): { kick(): void; id
   let running: Promise<void> | null = null, again = false, stopped = false;
   const onFailure = async (host: Host, job: { type: string; createdBy: string | null; affairId: string | null }, message: string) => { await notify(host.db, [job.createdBy], { kind: 'echec', title: `${JOB_NAMES[job.type] ?? 'Un travail'} a échoué`, body: message, link: job.affairId ? `/affaires/${job.affairId}` : undefined, affairId: job.affairId }); };
   const handlers = Object.fromEntries(Object.entries(JOBS).map(([type, run]): [string, JobHandler] => [type, async (host, job, report) => { await run(host, job, report); if (job.affairId && (await host.db.one<{ auto: boolean }>(`select auto_step as auto from affairs where id = $1`, [job.affairId]))?.auto) await host.db.tx((t) => autoAdvance(host, t, job.affairId!)); }]));
-  const drain = async () => { while (!stopped && ((await runNext(getCore(), handlers, onFailure)) || (await drainIndex(getCore())))); };
+  const drain = async () => { while (!stopped && ((await runNext(getCore(), handlers, onFailure)) || (await drainEvents(getCore())) || (await drainIndex(getCore())))); };
   const loop = async () => { do { again = false; await Promise.all(Array.from({ length: loops }, drain)); } while (again && !stopped); };
   const kick = () => { if (stopped) return; if (running) { again = true; return; } running = loop().catch((e) => console.error('[travaux]', e)).finally(() => { running = null; if (again) kick(); }); };
   const timer = setInterval(kick, 15_000);

@@ -11,7 +11,7 @@ export interface JournalEntry {
   summary: string;
   details?: unknown;
 }
-type Actor = Pick<Principal, 'id' | 'firstName' | 'lastName'> | { id: null; label: string };
+export type Actor = Pick<Principal, 'id' | 'firstName' | 'lastName'> | { id: null; label: string };
 export const SYSTEM: Actor = { id: null, label: BRAND.name };
 
 const canonical = (v: unknown): string => {

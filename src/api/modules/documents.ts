@@ -12,7 +12,7 @@ import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
-import { journal } from '../kernel/journal.ts';
+import { journal, type Actor } from '../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
 
@@ -59,6 +59,19 @@ const opens = (c: Ctx, d: { kind: string }): boolean => (ARCHIVED[d.kind] ?? [])
 const guard = (c: Ctx, d: { kind: string; confidentiality: string }) => { if (d.confidentiality === 'restreinte' && c.reach === 'contribution') throw forbidden('Ce document est réservé à l’équipe de l’affaire.'); if (!opens(c, d)) throw forbidden('Ce document contient des prix : il demande une permission spécifique.'); };
 const docOf = async (c: Ctx, id: string) => { const d = await c.db.one<any>(`select * from documents where id = $1 and affair_id = $2 and deleted_at is null`, [id, c.affair.id]); if (!d) throw notFound('Document'); guard(c, d); return d; };
 
+/** Ajoute un document à une affaire, ou une version à un document. Un contenu déjà présent est refusé, d'où qu'il vienne. */
+export async function addDocument(host: Pick<Host, 'blobs'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; kind?: string; replaces?: { id: string; currentVersion: number } | null; from?: string }, requestId?: string): Promise<{ id: string; name: string; version: number }> {
+  try { checkSignature(o.fileName, o.bytes); } catch (e: any) { throw invalid(`${o.fileName} : ${e.message}`); }
+  const sha = await sha256(o.bytes), twin = await db.one<any>(`select d.name from document_versions v join documents d on d.id = v.document_id where d.affair_id = $1 and d.deleted_at is null and v.sha256 = $2 and v.version = d.current_version`, [o.affairId, sha]);
+  if (twin) throw conflict(`« ${o.fileName} » est identique au document « ${twin.name} » déjà présent.`);
+  const id = o.replaces?.id ?? newId('doc'), version = (o.replaces?.currentVersion ?? 0) + 1;
+  if (o.replaces) await db.update('documents', id, { currentVersion: version });
+  else await db.insert('documents', { id, scope: 'affaire', affairId: o.affairId, kind: o.kind && o.kind in DOC_KINDS ? o.kind : guessKind(o.fileName), name: o.fileName.replace(/\.[^.]+$/, '').replace(/_/g, ' '), createdBy: actor.id });
+  const versionId = await storeVersion({ db, host, userId: actor.id }, { documentId: id, version, fileName: o.fileName, bytes: o.bytes });
+  if (PARSED.has(extension(o.fileName))) await enqueue(db, 'document.lire', { versionId }, { affairId: o.affairId, userId: actor.id, maxAttempts: 1 });
+  await journal(db, actor, { action: 'importer', objectType: 'document', objectId: id, affairId: o.affairId, summary: `${version > 1 ? `Version ${version} de` : 'Document importé :'} ${o.fileName}${o.from ? `, depuis ${o.from}` : ''}`, details: { sha256: sha, taille: o.bytes.length } }, requestId);
+  return { id, name: o.fileName, version };
+}
 async function filesOf(request: Request): Promise<{ form: FormData; files: File[] }> {
   const form = await request.formData().catch(() => { throw invalid('Envoi illisible : un formulaire multipart est attendu.'); }), files = form.getAll('fichiers').filter((f): f is File => f instanceof File && f.size > 0);
   if (!files.length) throw invalid('Aucun fichier reçu.');
@@ -100,23 +113,14 @@ export const documentRoutes: Route[] = [
       if (target && files.length > 1) throw invalid('Une nouvelle version correspond à un seul fichier.');
       if (ARCHIVED[kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application.');
       for (const f of files) {
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        try { checkSignature(f.name, bytes); } catch (e: any) { throw invalid(`${f.name} : ${e.message}`); }
-        const sha = await sha256(bytes), twin = await c.db.one<any>(`select d.name from document_versions v join documents d on d.id = v.document_id where d.affair_id = $1 and d.deleted_at is null and v.sha256 = $2 and v.version = d.current_version`, [c.affair.id, sha]);
-        if (twin) throw conflict(`« ${f.name} » est identique au document « ${twin.name} » déjà présent.`);
-        let id: string, version = 1;
+        let replaces: any = null;
         if (typeof target === 'string' && target) {
-          const d = await docOf(c, target);
-          if (ARCHIVED[d.kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application : leur contenu ne se remplace pas.');
+          replaces = await docOf(c, target);
+          if (ARCHIVED[replaces.kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application : leur contenu ne se remplace pas.');
           // La nature annoncée ne dit rien du document visé : un contributeur ne remplace que les livrables qu'il a lui-même déposés.
-          if (!c.can('document.importer') && (d.kind !== 'livrable' || d.createdBy !== c.user.id)) throw forbidden('Vous pouvez seulement remplacer vos propres livrables.');
-          id = d.id; version = d.currentVersion + 1; await c.db.update('documents', id, { currentVersion: version });
+          if (!c.can('document.importer') && (replaces.kind !== 'livrable' || replaces.createdBy !== c.user.id)) throw forbidden('Vous pouvez seulement remplacer vos propres livrables.');
         }
-        else { id = newId('doc'); await c.db.insert('documents', { id, scope: 'affaire', affairId: c.affair.id, kind: kind in DOC_KINDS ? kind : guessKind(f.name), name: f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' '), createdBy: c.user.id }); }
-        const versionId = await storeVersion({ db: c.db, host: c.host, userId: c.user.id }, { documentId: id, version, fileName: f.name, bytes });
-        if (PARSED.has(extension(f.name))) await enqueue(c.db, 'document.lire', { versionId }, { affairId: c.affair.id, userId: c.user.id, maxAttempts: 1 });
-        await journal(c.db, c.user, { action: 'importer', objectType: 'document', objectId: id, affairId: c.affair.id, summary: `${version > 1 ? `Version ${version} de` : 'Document importé :'} ${f.name}`, details: { sha256: sha, taille: bytes.length } }, c.requestId);
-        out.push({ id, name: f.name, version });
+        out.push(await addDocument(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: new Uint8Array(await f.arrayBuffer()), kind, replaces }, c.requestId));
       }
       return out;
     },

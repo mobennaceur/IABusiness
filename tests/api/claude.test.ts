@@ -70,7 +70,7 @@ it('coupe Claude quand le budget du mois est atteint ou quand l’administration
 });
 it('ne renvoie jamais la clé et ne donne à Claude aucune prise sur les droits ni sur les validations', async () => {
   await start(() => ({ status: 401 })); const admin = await b.as('Noël'); await refusal(admin.post('/admin/ia/essai'));
-  for (const p of ['/admin/ia', '/ia/etat', '/admin/reglages', '/admin/journal', '/admin/integrations']) expect(JSON.stringify(await admin.get(p)), p).not.toContain(KEY);
+  for (const p of ['/admin/ia', '/ia/etat', '/admin/reglages', '/admin/journal', '/connecteurs']) expect(JSON.stringify(await admin.get(p)), p).not.toContain(KEY);
   expect(JSON.stringify(await b.db.q('select * from ai_calls'))).not.toContain(KEY);
   expect((await refusal(admin.put('/ia/cle', { key: 'sk-ant-autre' }))).status).toBe(409);
   for (const m of ['src/api/modules/approvals.ts', 'src/api/kernel/access.ts', 'src/api/modules/lifecycle.ts', 'src/api/modules/admin.ts']) expect((await readFile(m, 'utf8')).split('/admin/ia/essai')[0], m).not.toMatch(/ai\.run\(/);

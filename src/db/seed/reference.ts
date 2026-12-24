@@ -82,13 +82,6 @@ export const POLICIES: PolicySeed[] = [
   { name: 'Proposition à remettre', objectType: 'proposition', conditions: {}, steps: [{ label: 'Accord du directeur de division', resolver: 'directeur_division' }] },
 ];
 
-export const INTEGRATIONS = [
-  { key: 'competences', name: 'Plateforme de dossiers de compétences', description: 'Profils, expériences et disponibilités des consultants. Contrat d’interface décrit dans la documentation, en attente des accès.' },
-  { key: 'annuaire', name: 'Annuaire d’entreprise (OpenID Connect)', description: 'Connexion unique et synchronisation des comptes. Nécessite un enregistrement d’application dans l’annuaire.' },
-  { key: 'messagerie', name: 'Messagerie', description: 'Envoi des notifications par courriel. Nécessite un compte de service et un serveur d’envoi.' },
-  { key: 'crm', name: 'CRM', description: 'Synchronisation des clients et des opportunités.' },
-];
-
 export const DEFAULT_SETTINGS = {
   cabinet: { name: 'Cabinet Orvelane', tagline: 'Conseil et ingénierie informatique' },
   seuils: { revalidationPct: 5, minMarginRate: 0.25, alertDays: 5, bufferDays: 2, approvalReminderDays: 2, billableDaysPerMonth: 18 },
