@@ -1,219 +1,214 @@
-/** Facturation des licences : périodes, proratas, factures, avoirs, règlements, relances, suspension, reprise et fin d'abonnement. Montants en centimes, tout en portée d'exploitation. */
+/** Vie de l'abonnement : essai, périodes, licences ajoutées, factures à émettre, relances, suspension, reprise, fin et suppression des données. Tout en portée d'exploitation. */
 import { addDays, addMonths, dayOf, diffDays, formatDay, maxDay, monthsBetween, today, type Day } from '@shared/dates.ts';
 import { cents, listFr, plural } from '@shared/format.ts';
-import type { BillingRules, Issuer, PaymentMethod } from '@shared/saas.ts';
+import type { BillingRules, Issuer } from '@shared/saas.ts';
 import type { Core } from '../../kernel/core.ts';
-import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
-import { conflict, invalid, notFound } from '../../kernel/errors.ts';
 import { recordError } from '../../kernel/incidents.ts';
 import { platformJournal, SYSTEM } from '../../kernel/journal.ts';
-import { postMail, type Letter } from '../../kernel/mail.ts';
-import { notify } from '../../kernel/notify.ts';
 import { emptyTenant } from '../../kernel/tables.ts';
-import { chargeInvoice } from './payments.ts';
+import { announce, balance, carryOver, draftInvoice, missingBuyer, missingIssuer, scheduleCharge, sendInvoice, setting, type Line, type Message } from './invoices.ts';
 
-export const setting = async <T>(db: Db, key: string): Promise<T> => (await db.one<{ value: T }>(`select value from platform_settings where key = $1`, [key]))!.value;
-export const UNPAID = 'Facture impayée';
-/** Numéro de TVA intracommunautaire d'une entreprise française, déduit de son SIREN. */
-export const frenchVat = (siren: string): string => { const n = siren.replace(/\D/g, '').slice(0, 9); return n.length === 9 ? `FR${String((12 + 3 * (Number(n) % 97)) % 97).padStart(2, '0')}${n}` : ''; };
-/** Union européenne : au sein de l'Union, un client professionnel identifié à la TVA la règle lui-même dans son pays. */
-const EU = new Set('AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' '));
-export function vatFor(seller: string, buyer: string, vatNumber: string | null, rate: number): { rate: number; note: string | null } {
-  if (buyer === seller) return { rate, note: rate ? null : 'TVA non applicable, article 293 B du Code général des impôts.' };
-  if (!EU.has(buyer)) return { rate: 0, note: 'TVA non applicable, article 259-1 du Code général des impôts.' };
-  return vatNumber ? { rate: 0, note: 'Autoliquidation de la TVA par le preneur, article 283-2 du Code général des impôts.' } : { rate, note: null };
-}
+export const UNPAID = 'Facture impayée', INCOMPLETE = 'Coordonnées de facturation incomplètes';
 
 /* ---------- Périodes ---------- */
 /** Période mensuelle qui commence un jour donné, calée sur le quantième du premier jour payé. */
 export function periodFrom(anchor: Day, start: Day): { start: Day; end: Day } { return { start, end: addDays(addMonths(anchor, monthsBetween(anchor, start) + 1), -1) }; }
 const seatsOf = async (db: Db, tenant: string): Promise<number> => (await db.one<{ n: number }>(`select count(*)::int as n from users where tenant_id = $1 and active and licensed`, [tenant]))!.n;
-
-export interface Line { label: string; detail?: string | null; quantity: number; unitCents: number }
 /** Places ajoutées en cours de période et pas encore facturées, regroupées par jour. */
 async function prorataLines(db: Db, tenant: string): Promise<{ lines: Line[]; ids: string[] }> {
   const rows = await db.q<any>(`select on_day, billable_days, period_days, unit_amount_cents, count(*)::int as n, array_agg(id) as ids from seat_events where tenant_id = $1 and billable_days > 0 and invoiced_id is null group by 1, 2, 3, 4 order by 1`, [tenant]);
   return { ids: rows.flatMap((r) => r.ids), lines: rows.map((r) => ({ label: `Licences ajoutées le ${formatDay(r.onDay, 'plein')}`, detail: `Prorata de ${plural(r.billableDays, 'jour')} sur ${r.periodDays}`, quantity: r.n, unitCents: Math.round((r.unitAmountCents * r.billableDays) / r.periodDays) })) };
 }
 const licenceLine = (seats: number, unit: number, p: { start: Day; end: Day }): Line => ({ label: 'Licences Adjugo', detail: `Du ${formatDay(p.start, 'plein')} au ${formatDay(p.end, 'plein')}`, quantity: seats, unitCents: unit });
+/** Licences ouvertes au soir du premier jour. Celles d'après portent chacune leur prorata. */
+const openingSeats = async (db: Db, sub: any): Promise<number> => sub.paidSeats - (await db.one<{ n: number }>(`select count(*)::int as n from seat_events where tenant_id = $1 and billable_days > 0 and invoiced_id is null`, [sub.tenantId]))!.n;
 
-/* ---------- Factures ---------- */
-export async function draftInvoice(db: Db, o: { tenant: string; lines: Line[]; period?: { start: Day; end: Day }; kind?: 'facture' | 'avoir'; corrects?: string; reason?: string }): Promise<string | null> {
-  const lines = o.lines.filter((l) => l.quantity > 0 && l.unitCents !== 0), net = lines.reduce((a, l) => a + Math.round(l.quantity * l.unitCents), 0);
-  if (!lines.length) return null;
-  const id = newId('fac'), rules = await setting<BillingRules>(db, 'facturation'), issuer = await setting<Issuer>(db, 'emetteur'), buyer = (await db.one<any>(`select country, vat_number from billing_profiles where tenant_id = $1`, [o.tenant]))!, vat = vatFor(issuer.country || 'FR', buyer.country, buyer.vatNumber, rules.vatRate), vatCents = Math.round((net * vat.rate) / 100);
-  await db.insert('invoices', { id, tenantId: o.tenant, kind: o.kind ?? 'facture', correctsId: o.corrects ?? null, reason: o.reason ?? null, periodStart: o.period?.start ?? null, periodEnd: o.period?.end ?? null, netCents: net, vatRate: vat.rate, vatCents, totalCents: net + vatCents, vatNote: vat.note });
-  await db.insert('invoice_lines', lines.map((l, position) => ({ id: newId('fln'), invoiceId: id, tenantId: o.tenant, position, label: l.label, detail: l.detail ?? null, quantity: l.quantity, unitCents: l.unitCents, netCents: Math.round(l.quantity * l.unitCents) })));
-  return id;
+/* ---------- Une entreprise, un jour ---------- */
+interface Turn { core: Core; t: Db; day: Day; sub: any; org: any; rules: BillingRules; notes: string[]; letters: Message[]; link: string }
+const setSub = async (x: Turn, values: Record<string, unknown>) => { Object.assign(x.sub, values); await x.t.update('subscriptions', x.sub.id, { ...values, updatedAt: new Date().toISOString() }); };
+const setOrg = async (x: Turn, status: string, reason: string | null = null, more: Record<string, unknown> = {}) => { if (x.org.status === status && x.org.statusReason === reason) return; Object.assign(x.org, { status, statusReason: reason }, more); await x.t.update('tenants', x.org.id, { status, statusReason: reason, statusSince: new Date().toISOString(), ...more }); };
+async function turnOf(core: Core, t: Db, tenant: string, day: Day): Promise<Turn | null> {
+  const sub = await t.one<any>(`select * from subscriptions where tenant_id = $1 for update`, [tenant]), org = await t.one<any>(`select * from tenants where id = $1`, [tenant]);
+  return sub && org ? { core, t, day, sub, org, rules: await setting<BillingRules>(t, 'facturation'), notes: [], letters: [], link: `${core.origin}/#/abonnement` } : null;
 }
-/** Mentions sans lesquelles une facture ne peut pas partir. */
-export const missingIssuer = (s: Issuer): string[] => ([['legalName', 'la raison sociale'], ['registration', 'le SIREN'], ['addressLine1', 'l’adresse'], ['postalCode', 'le code postal'], ['city', 'la ville']] as const).filter(([k]) => !s[k]?.trim()).map(([, l]) => l);
-export const missingBuyer = (b: any): string[] => ([['legalName', 'la raison sociale'], ...(b.country === 'FR' ? [['registration', 'le SIREN']] : []), ['addressLine1', 'l’adresse'], ['postalCode', 'le code postal'], ['city', 'la ville']] as [string, string][]).filter(([k]) => !b[k]?.trim()).map(([, l]) => l);
-/** Émet une facture : numéro suivant de la suite, mentions figées, échéance. Elle ne se modifie plus ensuite. */
-export async function issueInvoice(db: Db, id: string, day: Day = today()): Promise<{ number: string }> {
-  const inv = await db.one<any>(`select * from invoices where id = $1 for update`, [id]);
-  if (!inv) throw notFound('Facture');
-  if (inv.number) throw conflict('Cette facture est déjà émise.');
-  const issuer = await setting<Issuer>(db, 'emetteur'), rules = await setting<BillingRules>(db, 'facturation'), buyer = await db.one<any>(`select b.*, t.name from billing_profiles b join tenants t on t.id = b.tenant_id where b.tenant_id = $1`, [inv.tenantId]), a = missingIssuer(issuer), b = missingBuyer(buyer);
-  if (a.length) throw conflict(`Facture non émise : l’identité de l’émetteur est incomplète. Il manque ${listFr(a)}.`);
-  if (b.length) throw conflict(`Facture non émise : l’identité de facturation du client est incomplète. Il manque ${listFr(b)}.`);
-  // Une suite sans trou : le numéro n'est attribué qu'à l'émission, une facture à la fois.
-  await db.q(`select pg_advisory_xact_lock(712028)`);
-  const series = `${inv.kind === 'avoir' ? 'A' : rules.numberPrefix || 'F'}${day.slice(0, 4)}-`, last = (await db.one<{ n: number | null }>(`select max(substring(number from '[0-9]+$')::int) as n from invoices where number like $1`, [`${series}%`]))!.n ?? 0, number = `${series}${String(last + 1).padStart(5, '0')}`;
-  const { tenantId: _t, provider: _p, providerCustomer: _c, providerMethod: _m, updatedAt: _u, ...who } = buyer;
-  await db.update('invoices', id, { number, status: inv.kind === 'avoir' || Number(inv.totalCents) === 0 ? 'payee' : 'emise', issuedOn: day, dueOn: inv.kind === 'avoir' ? day : addDays(day, rules.paymentDays), seller: { ...issuer, vatNumber: issuer.vatNumber?.trim() || (Number(inv.vatRate) > 0 && issuer.country === 'FR' ? frenchVat(issuer.registration) : ''), lateRate: rules.lateRate, paymentDays: rules.paymentDays }, buyer: who });
-  return { number };
+const say = (x: Turn, subject: string, ...body: string[]) => x.letters.push({ kind: 'facturation', subject, body: ['Bonjour,', ...body].join('\n\n'), link: x.link });
+/** Prépare les factures d'une nouvelle période et la rend courante. */
+async function openPeriod(x: Turn, period: { start: Day; end: Day }, seats: number, more: { lines: Line[]; ids: string[] } = { lines: [], ids: [] }): Promise<void> {
+  const unit = x.sub.unitAmountCents;
+  await bill(x, [licenceLine(seats, unit, period), ...more.lines], period, more.ids);
+  await setSub(x, { periodStart: period.start, periodEnd: period.end, periodAmountCents: unit, billedUntil: period.end, paidSeats: seats });
 }
-export const balance = (i: any): number => Number(i.totalCents) - Number(i.paidCents) - Number(i.creditedCents);
-/** Après un règlement ou un avoir : la facture se solde d'elle-même quand il ne reste rien à payer. */
-async function settle(db: Db, id: string): Promise<void> {
-  const i = (await db.one<any>(`select * from invoices where id = $1`, [id]))!;
-  if (balance(i) <= 0 && i.status === 'emise') await db.update('invoices', id, { status: Number(i.paidCents) > 0 ? 'payee' : 'annulee', paidAt: new Date().toISOString() });
-  else if (balance(i) > 0 && i.status === 'payee') await db.update('invoices', id, { status: 'emise', paidAt: null });
+async function bill(x: Turn, lines: Line[], period?: { start: Day; end: Day }, events: string[] = []): Promise<void> {
+  const id = await draftInvoice(x.t, { tenant: x.org.id, lines, period, day: x.day });
+  if (id && events.length) await x.t.q(`update seat_events set invoiced_id = $1 where id = any($2::text[])`, [id, events]);
 }
-export interface Receipt { invoiceId: string; amountCents: number; method: PaymentMethod; reference?: string | null; receivedOn?: Day; note?: string | null; provider?: string; providerRef?: string; status?: 'recu' | 'en_cours' | 'refuse' | 'rembourse'; by?: string | null }
-export async function recordPayment(db: Db, r: Receipt): Promise<{ id: string; settled: boolean }> {
-  const inv = await db.one<any>(`select * from invoices where id = $1 for update`, [r.invoiceId]), status = r.status ?? 'recu';
-  if (!inv?.number || inv.kind !== 'facture') throw notFound('Facture émise');
-  // Un prestataire annonce parfois deux fois le même règlement : la référence le reconnaît.
-  const known = r.providerRef ? await db.one<any>(`select id, status, amount_cents from payments where provider = $1 and provider_ref = $2`, [r.provider, r.providerRef]) : undefined;
-  if (known?.status === status) return { id: known.id, settled: balance(inv) <= 0 };
-  if (!r.provider && r.amountCents > balance(inv)) throw invalid(`Le règlement dépasse le reste dû, ${cents(balance(inv))}.`);
-  const id = known?.id ?? newId('reg');
-  if (known) await db.update('payments', id, { status, note: r.note ?? null }); else await db.insert('payments', { id, tenantId: inv.tenantId, invoiceId: inv.id, receivedOn: r.receivedOn ?? today(), amountCents: r.amountCents, method: r.method, reference: r.reference ?? null, provider: r.provider ?? null, providerRef: r.providerRef ?? null, status, note: r.note ?? null, createdBy: r.by ?? null });
-  await db.q(`update invoices set paid_cents = (select coalesce(sum(case status when 'recu' then amount_cents else 0 end), 0) from payments where invoice_id = $1) where id = $1`, [inv.id]);
-  await settle(db, inv.id);
-  const after = (await db.one<any>(`select * from invoices where id = $1`, [inv.id]))!;
-  return { id, settled: balance(after) <= 0 };
+/** Fin d'abonnement : ce qui restait à facturer l'est, l'accès se ferme, les données attendent leur suppression. */
+async function finish(x: Turn, endedOn: Day, reason: string): Promise<void> {
+  const added = await prorataLines(x.t, x.org.id);
+  await bill(x, added.lines, undefined, added.ids);
+  // Même si le cycle a pris du retard, il reste deux semaines pour récupérer les données.
+  const purgeOn = maxDay(addDays(endedOn, x.rules.retentionDays), addDays(x.day, 14));
+  await setSub(x, { status: 'resiliee', endedOn });
+  await setOrg(x, 'resiliee', reason, { purgeOn });
+  x.notes.push(`Abonnement terminé le ${formatDay(endedOn)}`);
 }
-/** Avoir total ou partiel, émis aussitôt. C'est la seule façon de corriger une facture émise. */
-export async function creditInvoice(db: Db, id: string, reason: string, netCents?: number): Promise<{ id: string; number: string }> {
-  const inv = await db.one<any>(`select * from invoices where id = $1 for update`, [id]);
-  if (!inv?.number || inv.kind !== 'facture') throw notFound('Facture émise');
-  const done = (await db.one<{ n: number }>(`select coalesce(sum(-net_cents), 0)::float8 as n from invoices where corrects_id = $1 and number is not null`, [id]))!.n, left = Number(inv.netCents) - done, amount = netCents ?? left;
-  if (left <= 0) throw conflict('Cette facture a déjà été reprise en totalité.');
-  if (amount <= 0 || amount > left) throw invalid(`L’avoir doit être compris entre 0,01 € et ${cents(left)} hors taxes.`);
-  const credit = newId('fac'), vatCents = Math.round((amount * inv.vatRate) / 100);
-  await db.insert('invoices', { id: credit, tenantId: inv.tenantId, kind: 'avoir', correctsId: id, reason, periodStart: inv.periodStart, periodEnd: inv.periodEnd, netCents: -amount, vatRate: inv.vatRate, vatCents: -vatCents, totalCents: -(amount + vatCents), vatNote: inv.vatNote });
-  await db.insert('invoice_lines', { id: newId('fln'), invoiceId: credit, tenantId: inv.tenantId, position: 0, label: `Reprise sur la facture ${inv.number}`, detail: reason, quantity: 1, unitCents: -amount, netCents: -amount });
-  const { number } = await issueInvoice(db, credit);
-  await db.q(`update invoices set credited_cents = credited_cents + $2 where id = $1`, [id, amount + vatCents]);
-  await settle(db, id);
-  return { id: credit, number };
-}
+const goodbye = (x: Turn) => say(x, 'Votre abonnement Adjugo est terminé', `L’abonnement de ${x.org.name} a pris fin le ${formatDay(x.sub.endedOn, 'plein')}.`, `Vos administrateurs gardent un accès pour télécharger les données jusqu’au ${formatDay(x.org.purgeOn, 'plein')}. Elles seront supprimées ensuite.`);
 
-/* ---------- Vie de l'abonnement ---------- */
-interface Outcome { notes: string[]; letters: Omit<Letter, 'to'>[]; charge: string[]; status?: string }
-/** Fait avancer l'abonnement d'une entreprise jusqu'au jour donné. Rejouée le même jour, l'opération ne change plus rien. */
+/** Fait avancer l'abonnement d'une entreprise jusqu'au jour donné. Rejouée le même jour, l'opération ne change plus rien. Tout tient dans une transaction : une facture émise a son message et son prélèvement en file. */
 export async function advance(core: Core, tenant: string, day: Day = today()): Promise<string[]> {
-  const db = core.platform, link = `${core.origin}/#/abonnement`, out: Outcome = { notes: [], letters: [], charge: [] };
-  await db.tx(async (t) => {
-    const sub = await t.one<any>(`select * from subscriptions where tenant_id = $1 for update`, [tenant]), org = await t.one<any>(`select * from tenants where id = $1`, [tenant]), rules = await setting<BillingRules>(t, 'facturation');
-    if (!sub || !org || sub.status === 'resiliee') return;
-    const set = async (values: Record<string, unknown>) => { Object.assign(sub, values); await t.update('subscriptions', sub.id, { ...values, updatedAt: new Date().toISOString() }); };
-    const state = async (status: string, reason: string | null = null, more: Record<string, unknown> = {}) => { if (org.status === status && org.statusReason === reason) return; Object.assign(org, { status, statusReason: reason }); await t.update('tenants', tenant, { status, statusReason: reason, statusSince: new Date().toISOString(), ...more }); };
-    const invoice = async (lines: Line[], period?: { start: Day; end: Day }, events: string[] = []) => { const id = await draftInvoice(t, { tenant, lines, period }); if (!id) return; if (events.length) await t.q(`update seat_events set invoiced_id = $1 where id = any($2::text[])`, [id, events]); };
-
-    // Fin de l'essai : l'abonnement commence si l'entreprise l'a commandé. Sinon l'accès passe en lecture, sans facture.
-    if (sub.status === 'essai' && sub.activatedAt && (!org.trialEndsOn || org.trialEndsOn < day)) {
-      const start = org.trialEndsOn ? maxDay(addDays(org.trialEndsOn, 1), dayOf(sub.activatedAt)) : dayOf(sub.activatedAt), period = periodFrom(start, start), seats = await seatsOf(t, tenant);
-      await set({ status: 'active', startedOn: start, periodStart: period.start, periodEnd: period.end, paidSeats: seats });
-      await state('active');
-      await invoice([licenceLine(seats, sub.unitAmountCents, period)], period);
-      out.notes.push(`Abonnement ouvert le ${formatDay(start)} pour ${plural(seats, 'licence')}`);
-    }
-    // Échéances passées : une par une, même après un arrêt prolongé du service. Rien n'est facturé pendant une suspension.
-    while (['active', 'impayee'].includes(sub.status) && sub.periodEnd < day) {
-      const added = await prorataLines(t, tenant);
-      if (sub.cancelAtPeriodEnd) {
-        await invoice(added.lines, undefined, added.ids);
-        await set({ status: 'resiliee', endedOn: sub.periodEnd });
-        await state('resiliee', sub.cancelReason ?? 'Résiliation demandée par l’entreprise', { purgeOn: addDays(sub.periodEnd, rules.retentionDays) });
-        out.notes.push(`Abonnement terminé le ${formatDay(sub.endedOn)}`);
-        out.letters.push({ kind: 'facturation', subject: 'Votre abonnement Adjugo est terminé', body: `Bonjour,\n\nL’abonnement de ${org.name} a pris fin le ${formatDay(sub.endedOn, 'plein')}.\n\nVos administrateurs gardent un accès pour télécharger les données jusqu’au ${formatDay(addDays(sub.periodEnd, rules.retentionDays), 'plein')}. Elles seront supprimées ensuite.`, link });
-        break;
-      }
-      const period = periodFrom(sub.startedOn, addDays(sub.periodEnd, 1)), seats = await seatsOf(t, tenant);
-      await invoice([licenceLine(seats, sub.unitAmountCents, period), ...added.lines], period, added.ids);
-      await set({ periodStart: period.start, periodEnd: period.end, paidSeats: seats });
-      out.notes.push(`Période du ${formatDay(period.start)} au ${formatDay(period.end)} facturée pour ${plural(seats, 'licence')}`);
-    }
-    // Émission. Une facture dont une mention manque attend, et la console le signale.
-    const issuer = await setting<Issuer>(t, 'emetteur'), buyer = (await t.one<any>(`select * from billing_profiles where tenant_id = $1`, [tenant]))!;
-    if (!missingIssuer(issuer).length && !missingBuyer(buyer).length) for (const { id } of await t.q<{ id: string }>(`select id from invoices where tenant_id = $1 and status = 'brouillon' order by created_at, id`, [tenant])) {
-      const { number } = await issueInvoice(t, id, day), i = (await t.one<any>(`select total_cents, due_on, net_cents from invoices where id = $1`, [id]))!;
-      out.notes.push(`Facture ${number} émise : ${cents(i.netCents)} hors taxes`);
-      out.letters.push({ kind: 'facturation', subject: `Facture ${number}`, body: `Bonjour,\n\nLa facture ${number} de ${org.name} est disponible : ${cents(i.totalCents)} toutes taxes comprises, à régler avant le ${formatDay(i.dueOn, 'plein')}.`, link });
-      if (buyer.paymentMethod !== 'virement' && buyer.providerMethod) out.charge.push(id);
-    }
-    // Retards : trois relances, puis suspension. Tout règlement complet rouvre l'accès.
-    const late = await t.q<any>(`select * from invoices where tenant_id = $1 and status = 'emise' and kind = 'facture' and due_on < $2 order by due_on`, [tenant, day]);
-    for (const i of late) {
-      const days = diffDays(i.dueOn, day), level = rules.reminderDays.filter((d) => days >= d).length;
-      if (level <= i.reminderLevel) continue;
-      await t.update('invoices', i.id, { reminderLevel: level, lastReminderOn: day });
-      out.notes.push(`Relance ${level} pour la facture ${i.number}`);
-      out.letters.push({ kind: 'facturation', subject: `Facture ${i.number} en attente de règlement`, body: `Bonjour,\n\nLa facture ${i.number}, échue le ${formatDay(i.dueOn, 'plein')}, reste due pour ${cents(balance(i))}.${level >= rules.reminderDays.length ? `\n\nSans règlement avant le ${formatDay(addDays(i.dueOn, rules.suspendAfterDays), 'plein')}, l’accès passera en lecture seule. Vos données resteront consultables et exportables.` : ''}\n\nSi le règlement vient de partir, ce message est sans objet.`, link });
-    }
-    const worst = late.length ? diffDays(late[0].dueOn, day) : 0;
-    if (worst > rules.suspendAfterDays && ['active', 'impayee'].includes(sub.status)) {
-      await set({ status: 'suspendue' }); await state('suspendue', UNPAID);
-      out.notes.push(`Accès suspendu : facture ${late[0].number} impayée depuis ${plural(worst, 'jour')}`);
-      out.letters.push({ kind: 'facturation', subject: 'Accès Adjugo passé en lecture seule', body: `Bonjour,\n\nLa facture ${late[0].number} reste impayée. L’accès de ${org.name} est en lecture seule depuis aujourd’hui.\n\nIl se rouvre dès le règlement reçu.`, link });
-    } else if (late.length && sub.status === 'active') await set({ status: 'impayee' });
-    else if (!late.length && sub.status === 'impayee') await set({ status: 'active' });
-    else if (!late.length && sub.status === 'suspendue' && org.statusReason === UNPAID) { await reopen(t, tenant, day); out.notes.push('Accès rouvert après règlement'); }
+  const notes = await core.platform.tx(async (t) => {
+    const x = await turnOf(core, t, tenant, day);
+    if (!x) return [];
+    if (x.sub.status === 'essai') await trial(x);
+    if (!['essai', 'resiliee'].includes(x.sub.status)) await periods(x);
+    await emit(x);
+    await chase(x);
+    await announce(core, t, tenant, x.letters);
+    if (x.notes.length) await platformJournal(t, SYSTEM, { action: 'facturer', objectType: 'abonnement', tenant, summary: x.notes.join('. ') });
+    return x.notes;
   });
-  core.forget(tenant);
-  if (out.notes.length) await platformJournal(db, SYSTEM, { action: 'facturer', objectType: 'abonnement', tenant, summary: out.notes.join('. ') });
-  await tell(core, tenant, out.letters);
-  for (const id of out.charge) await chargeInvoice(core, id).catch((e) => recordError(core, { source: 'facturation', place: 'Prélèvement automatique', error: e, tenant }));
-  return out.notes;
+  core.forget(tenant); core.kick();
+  return notes;
 }
-/** Rouvre un accès suspendu. Si la période payée est passée, une nouvelle commence ce jour-là. */
-export async function reopen(t: Db, tenant: string, day: Day = today()): Promise<void> {
-  const sub = (await t.one<any>(`select * from subscriptions where tenant_id = $1 for update`, [tenant]))!;
-  if (sub.periodEnd < day) {
-    const period = periodFrom(day, day), seats = await seatsOf(t, tenant);
-    await t.update('subscriptions', sub.id, { status: 'active', startedOn: day, periodStart: period.start, periodEnd: period.end, paidSeats: seats, updatedAt: new Date().toISOString() });
-    await draftInvoice(t, { tenant, lines: [licenceLine(seats, sub.unitAmountCents, period)], period });
-  } else await t.update('subscriptions', sub.id, { status: 'active', updatedAt: new Date().toISOString() });
-  await t.update('tenants', tenant, { status: 'active', statusReason: null, statusSince: new Date().toISOString(), purgeOn: null });
+/** Essai : l'abonnement commence à son terme si l'entreprise l'a commandé. Sinon l'accès passe en lecture, sans facture, puis les données sont supprimées après deux avis. */
+async function trial(x: Turn): Promise<void> {
+  const { sub, org, day } = x, end: Day | null = org.trialEndsOn;
+  if (sub.activatedAt) {
+    if (end && end >= day) return;
+    const start = end ? maxDay(addDays(end, 1), dayOf(sub.activatedAt)) : dayOf(sub.activatedAt), seats = await seatsOf(x.t, org.id);
+    await openPeriod(x, periodFrom(start, start), seats);
+    await setSub(x, { status: 'active', startedOn: start }); await setOrg(x, 'active');
+    x.notes.push(`Abonnement ouvert le ${formatDay(start)} pour ${plural(seats, 'licence')}`);
+    return;
+  }
+  if (!end) return;
+  const over = addDays(end, x.rules.retentionDays), level = day > addDays(over, -14) ? 3 : day > end ? 2 : day >= addDays(end, -7) ? 1 : 0;
+  if (day > over) { await setSub(x, { status: 'resiliee', endedOn: end }); await setOrg(x, 'resiliee', 'Essai terminé sans commande', { purgeOn: day }); x.notes.push('Essai sans suite, données à supprimer'); return; }
+  if (level <= sub.noticeLevel) return;
+  await setSub(x, { noticeLevel: level });
+  if (level === 1) say(x, `Votre essai Adjugo se termine le ${formatDay(end, 'plein')}`, `L’essai de ${org.name} se termine le ${formatDay(end, 'plein')}. Pour continuer sans interruption, commandez l’abonnement depuis votre espace avant cette date.`, 'Sans commande, rien n’est facturé : l’accès passe en lecture seule.');
+  else say(x, level === 2 ? 'Votre essai Adjugo est terminé' : `Vos données seront supprimées le ${formatDay(addDays(over, 1), 'plein')}`, `L’essai de ${org.name} a pris fin le ${formatDay(end, 'plein')}. L’accès est en lecture seule, et rien n’a été facturé.`, `Vous pouvez encore commander l’abonnement ou télécharger vos données. Sans commande, elles seront supprimées le ${formatDay(addDays(over, 1), 'plein')}.`);
+  x.notes.push(['', 'Fin d’essai proche', 'Essai terminé sans commande', 'Dernier avis avant suppression'][level]!);
 }
-/** Prévient l'adresse de facturation et les administrateurs de l'abonnement, dans l'espace de leur entreprise. */
-async function tell(core: Core, tenant: string, letters: Omit<Letter, 'to'>[]): Promise<void> {
-  if (!letters.length) return;
-  const host = await core.at(tenant), { email } = (await core.platform.one<any>(`select email from billing_profiles where tenant_id = $1`, [tenant]))!;
-  const admins = await host.db.q<{ id: string; email: string }>(`select distinct u.id, u.email from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.active and 'admin.abonnement' = any(r.permissions)`);
-  await host.db.tx(async (t) => {
-    for (const l of letters) {
-      for (const to of new Set([email, ...(email ? [] : admins.map((a) => a.email))].filter(Boolean) as string[])) await postMail(core, t, { ...l, to });
-      await notify(t, admins.map((a) => a.id), { kind: 'facturation', title: l.subject, body: l.body.split('\n\n')[1], link: '/abonnement' });
-    }
-  });
+/** Échéances passées, une par une, même après un arrêt prolongé du service. Rien n'est facturé pendant une suspension, mais une résiliation demandée y prend effet. */
+async function periods(x: Turn): Promise<void> {
+  const { sub, day } = x, running = () => ['active', 'impayee'].includes(sub.status);
+  // Ouverture sans essai : la première facture part le lendemain, pour les licences ouvertes au soir du premier jour.
+  if (running() && !sub.billedUntil && sub.periodStart < day) {
+    const seats = (await openingSeats(x.t, sub)) || (await seatsOf(x.t, x.org.id)), paid = sub.paidSeats;
+    await openPeriod(x, { start: sub.periodStart, end: sub.periodEnd }, seats);
+    await setSub(x, { paidSeats: Math.max(paid, seats) });
+    x.notes.push(`Première période, du ${formatDay(sub.periodStart)} au ${formatDay(sub.periodEnd)}, facturée pour ${plural(seats, 'licence')}`);
+  }
+  while (sub.periodEnd < day && (running() || (sub.status === 'suspendue' && sub.cancelAtPeriodEnd))) {
+    if (sub.cancelAtPeriodEnd) { await finish(x, sub.periodEnd, sub.cancelReason ?? 'Résiliation demandée par l’entreprise'); goodbye(x); return; }
+    const period = periodFrom(sub.startedOn, addDays(sub.periodEnd, 1)), seats = await seatsOf(x.t, x.org.id);
+    await openPeriod(x, period, seats, await prorataLines(x.t, x.org.id));
+    x.notes.push(`Période du ${formatDay(period.start)} au ${formatDay(period.end)} facturée pour ${plural(seats, 'licence')}`);
+  }
 }
-/** Passe quotidienne : toutes les entreprises clientes, puis les suppressions arrivées à échéance. Une erreur sur l'une n'arrête pas les autres. */
-export async function runBilling(core: Core, o: { day?: Day; demo?: boolean } = {}): Promise<{ tenants: number; notes: { tenant: string; name: string; note: string }[] }> {
-  const day = o.day ?? today(), rows = await core.platform.q<any>(`select t.id, t.name from tenants t join subscriptions s on s.tenant_id = t.id where s.status <> 'resiliee' and (t.kind = 'client' or $1) order by t.created_at`, [!!o.demo]), notes: { tenant: string; name: string; note: string }[] = [];
-  for (const t of rows) try { for (const note of await advance(core, t.id, day)) notes.push({ tenant: t.id, name: t.name, note }); } catch (e) { await recordError(core, { source: 'facturation', place: 'Cycle de facturation', error: e, tenant: t.id }); notes.push({ tenant: t.id, name: t.name, note: `Échec : ${String((e as Error).message).slice(0, 200)}` }); }
-  for (const t of await core.platform.q<any>(`select id, name from tenants where status = 'resiliee' and purged_at is null and purge_on < $1`, [day])) { const n = await purge(core, t.id); notes.push({ tenant: t.id, name: t.name, note: `Données supprimées : ${plural(n, 'ligne')}` }); }
-  await core.platform.q(`insert into platform_settings (key, value) values ('cycle', $1) on conflict (key) do update set value = excluded.value, updated_at = now()`, [{ day, at: new Date().toISOString(), tenants: rows.length, notes: notes.length }]);
-  return { tenants: rows.length, notes };
+const suspend = async (x: Turn, reason: string, note: string) => { await setSub(x, { status: 'suspendue' }); await setOrg(x, 'suspendue', reason); x.notes.push(`Accès suspendu : ${note}`); };
+/** Émission. Une facture à qui il manque une mention ne part pas : le client en est averti, avec les mêmes délais que pour un retard. */
+async function emit(x: Turn): Promise<void> {
+  const { t, sub, org, rules, day } = x, issuer = await setting<Issuer>(t, 'emetteur'), buyer = (await t.one<any>(`select * from billing_profiles where tenant_id = $1`, [org.id]))!, lacking = missingBuyer(buyer);
+  const drafts = await t.q<any>(`select id, drafted_on, reminder_level from invoices where tenant_id = $1 and status = 'brouillon' and not manual order by created_at, id for update skip locked`, [org.id]);
+  if (sub.status === 'suspendue' && org.statusReason === INCOMPLETE && !lacking.length) { await resume(x); x.notes.push('Accès rouvert, coordonnées complétées'); return emit(x); }
+  if (!drafts.length || missingIssuer(issuer).length) return;
+  if (!lacking.length) { for (const { id } of drafts) x.notes.push((await sendInvoice(x.core, t, id, day)).summary); return; }
+  const first = drafts[0], waiting = diffDays(first.draftedOn, day), level = 1 + rules.reminderDays.filter((d) => waiting >= d).length;
+  if (level > first.reminderLevel) {
+    await t.update('invoices', first.id, { reminderLevel: level, lastReminderOn: day });
+    x.notes.push(`Facture en attente des coordonnées du client, rappel ${level}`);
+    say(x, 'Vos coordonnées de facturation sont incomplètes', `Une facture de ${org.name} ne peut pas être établie : il manque ${listFr(lacking)}.`, `Complétez vos coordonnées depuis votre abonnement.${level > rules.reminderDays.length ? ` Sans cela avant le ${formatDay(addDays(first.draftedOn, rules.suspendAfterDays), 'plein')}, l’accès passera en lecture seule.` : ''}`);
+  }
+  if (waiting > rules.suspendAfterDays && ['active', 'impayee'].includes(sub.status)) {
+    await suspend(x, INCOMPLETE, `coordonnées de facturation incomplètes depuis ${plural(waiting, 'jour')}`);
+    say(x, 'Accès Adjugo passé en lecture seule', `Les coordonnées de facturation de ${org.name} restent incomplètes. L’accès est en lecture seule depuis aujourd’hui.`, 'Il se rouvre dès que vous les avez complétées.');
+  }
 }
-/** Supprime le contenu d'une entreprise partie. Ses factures restent : la loi demande de les garder dix ans. */
+/** Retards : relances, puis suspension. Tout règlement complet rouvre l'accès. Après la fin de l'abonnement, les factures dues se relancent encore. */
+async function chase(x: Turn): Promise<void> {
+  const { t, sub, org, rules, day } = x, ended = sub.status === 'resiliee';
+  const moved = await carryOver(t, org.id, day);
+  if (moved) x.notes.push(`Trop-perçu de ${cents(moved)} reporté sur une facture due`);
+  for (const i of await t.q<any>(`select i.id from invoices i join billing_profiles b on b.tenant_id = i.tenant_id where i.tenant_id = $1 and i.status = 'emise' and i.next_charge_on <= $2 and b.payment_method <> 'virement' and b.provider_method is not null and not exists (select 1 from payments p where p.invoice_id = i.id and p.status = 'en_cours')`, [org.id, day])) await scheduleCharge(t, org.id, i.id, day);
+  const late = await t.q<any>(`select * from invoices where tenant_id = $1 and status = 'emise' and kind = 'facture' and due_on < $2 order by due_on`, [org.id, day]);
+  for (const i of late) {
+    const days = diffDays(i.dueOn, day), level = rules.reminderDays.filter((d) => days >= d).length;
+    if (level <= i.reminderLevel) continue;
+    await t.update('invoices', i.id, { reminderLevel: level, lastReminderOn: day });
+    x.notes.push(`Relance ${level} pour la facture ${i.number}`);
+    say(x, `Facture ${i.number} en attente de règlement`, `La facture ${i.number}, échue le ${formatDay(i.dueOn, 'plein')}, reste due pour ${cents(balance(i))}.${level >= rules.reminderDays.length && !ended ? `\n\nSans règlement avant le ${formatDay(addDays(i.dueOn, rules.suspendAfterDays), 'plein')}, l’accès passera en lecture seule. Vos données resteront consultables et exportables.` : ''}`, 'Si le règlement vient de partir, ce message est sans objet.');
+  }
+  const worst = late.length ? diffDays(late[0].dueOn, day) : 0;
+  if (worst > rules.suspendAfterDays && ['active', 'impayee'].includes(sub.status)) {
+    await suspend(x, UNPAID, `facture ${late[0].number} impayée depuis ${plural(worst, 'jour')}`);
+    say(x, 'Accès Adjugo passé en lecture seule', `La facture ${late[0].number} reste impayée. L’accès de ${org.name} est en lecture seule depuis aujourd’hui.`, 'Il se rouvre dès le règlement reçu.');
+  } else if (late.length && sub.status === 'active') await setSub(x, { status: 'impayee' });
+  else if (!late.length && sub.status === 'impayee') await setSub(x, { status: 'active' });
+  else if (!late.length && sub.status === 'suspendue' && org.statusReason === UNPAID) { await resume(x); x.notes.push(x.sub.status === 'resiliee' ? 'Résiliation appliquée après règlement' : 'Accès rouvert après règlement'); await emit(x); }
+}
+/** Rend l'accès. Une entreprise qui n'a jamais commandé retrouve son essai ; une résiliation échue s'applique ; une période passée laisse place à une nouvelle, facturée ce jour-là. */
+async function resume(x: Turn): Promise<void> {
+  const { sub, org, day } = x, open = { statusReason: null, purgeOn: null };
+  if (!sub.activatedAt) { await setSub(x, { status: 'essai', endedOn: null, cancelAtPeriodEnd: false, cancelReason: null }); await setOrg(x, 'essai', null, open); return; }
+  if (sub.cancelAtPeriodEnd && sub.periodEnd < day) { await finish(x, sub.periodEnd, sub.cancelReason ?? 'Résiliation demandée par l’entreprise'); goodbye(x); return; }
+  if (sub.periodEnd < day) { const period = periodFrom(day, day); await setSub(x, { startedOn: day }); await openPeriod(x, period, await seatsOf(x.t, org.id), await prorataLines(x.t, org.id)); }
+  await setSub(x, { status: 'active', endedOn: null });
+  await setOrg(x, 'active', null, open);
+}
+/** Décision de l'exploitant : enregistrer une commande, rouvrir, suspendre ou résilier. Les factures qui en découlent partent aussitôt. */
+export async function decide(core: Core, db: Db, tenant: string, to: 'active' | 'suspendue' | 'resiliee', reason: string, day: Day = today()): Promise<string[]> {
+  const x = (await turnOf(core, db, tenant, day))!, { sub, org } = x;
+  if (to === 'active') {
+    if (sub.status === 'essai') { await setSub(x, { activatedAt: new Date().toISOString() }); await trial(x); }
+    else { if (org.status === 'resiliee') await setSub(x, { cancelAtPeriodEnd: false, cancelReason: null, cancelRequestedAt: null }); await resume(x); }
+  } else if (to === 'suspendue') { await setSub(x, { status: 'suspendue' }); await setOrg(x, 'suspendue', reason); }
+  else { await setSub(x, { cancelReason: reason }); await finish(x, day, reason); goodbye(x); }
+  await emit(x);
+  await announce(core, db, tenant, x.letters);
+  return x.notes;
+}
+export type Notes = { tenant: string; name: string; note: string }[];
+/**
+ * Passe quotidienne : les entreprises abonnées, celles qui sont parties en laissant une facture due, puis les suppressions arrivées à échéance.
+ * Une erreur sur l'une n'arrête pas les autres. Interrompue, la passe reste ouverte et reprend : chaque entreprise se rejoue sans effet double.
+ */
+export async function runBilling(core: Core, o: { day?: Day; demo?: boolean; /** Vrai quand le service s'arrête. */ stopping?(): boolean } = {}): Promise<{ tenants: number; notes: Notes; done: boolean }> {
+  const day = o.day ?? today(), db = core.platform, notes: Notes = [], startedAt = new Date().toISOString(), failed = async (t: any, place: string, e: unknown) => { await recordError(core, { source: 'facturation', place, error: e, tenant: t.id }); notes.push({ tenant: t.id, name: t.name, note: `Échec : ${String((e as Error).message).slice(0, 200)}` }); };
+  const mark = (value: object) => db.q(`insert into platform_settings (key, value) values ('cycle', $1) on conflict (key) do update set value = excluded.value, updated_at = now()`, [{ day, startedAt, ...value }]);
+  const rows = await db.q<any>(`select t.id, t.name from tenants t join subscriptions s on s.tenant_id = t.id where t.purged_at is null and (s.status <> 'resiliee' or exists (select 1 from invoices i where i.tenant_id = t.id and (i.status = 'emise' or (i.status = 'brouillon' and not i.manual)))) and (t.kind = 'client' or $1) order by t.created_at`, [!!o.demo]);
+  let n = 0;
+  for (const t of rows) {
+    if (o.stopping?.()) return { tenants: n, notes, done: false };
+    try { for (const note of await advance(core, t.id, day)) notes.push({ tenant: t.id, name: t.name, note }); } catch (e) { await failed(t, 'Cycle de facturation', e); }
+    if (++n % 10 === 0) await mark({ finishedAt: null, tenants: n, notes: notes.length });
+  }
+  for (const t of await db.q<any>(`select id, name from tenants where status = 'resiliee' and purged_at is null and purge_on < $1`, [day])) {
+    if (o.stopping?.()) return { tenants: n, notes, done: false };
+    try { notes.push({ tenant: t.id, name: t.name, note: `Données supprimées : ${plural(await purge(core, t.id), 'ligne')}` }); } catch (e) { await failed(t, 'Suppression des données d’une entreprise', e); }
+  }
+  await mark({ finishedAt: new Date().toISOString(), at: new Date().toISOString(), tenants: n, notes: notes.length });
+  return { tenants: n, notes, done: true };
+}
+/** Supprime le contenu d'une entreprise partie. Ses factures restent : la loi demande de les garder dix ans. Les mouvements de licences restent aussi, sans les noms. */
 export async function purge(core: Core, tenant: string): Promise<number> {
   const host = await core.at(tenant);
-  await host.blobs.clear(host.db);
   const n = await emptyTenant(core.root, tenant);
+  await host.blobs.clear(host.db);
+  await core.platform.q(`update seat_events set user_id = null, user_label = null where tenant_id = $1`, [tenant]);
   await core.platform.update('tenants', tenant, { purgedAt: new Date().toISOString() });
   await platformJournal(core.platform, SYSTEM, { action: 'supprimer', objectType: 'entreprise', objectId: tenant, tenant, summary: `Contenu supprimé au terme du délai de conservation : ${plural(n, 'ligne')}` });
   core.forget(tenant);
   return n;
 }
-/** Ce que l'entreprise paiera, tel qu'elle est aujourd'hui. */
-export async function forecast(db: Db, tenant: string, extra = 0): Promise<{ seats: number; unitCents: number; monthlyCents: number; paidSeats: number; nextOn: Day; next: { lines: Line[]; netCents: number }; add: { days: number; periodDays: number; netCents: number } | null }> {
-  const sub = (await db.one<any>(`select * from subscriptions where tenant_id = $1`, [tenant]))!, org = (await db.one<any>(`select trial_ends_on from tenants where id = $1`, [tenant]))!, seats = await seatsOf(db, tenant), trial = sub.status === 'essai', nextOn = trial ? addDays(org.trialEndsOn ?? today(), 1) : addDays(sub.periodEnd, 1), period = periodFrom(trial ? nextOn : sub.startedOn, nextOn), added = await prorataLines(db, tenant), lines = [licenceLine(seats, sub.unitAmountCents, period), ...added.lines].filter((l) => l.quantity > 0);
-  const days = Math.max(diffDays(today(), sub.periodEnd) + 1, 0), periodDays = diffDays(sub.periodStart, sub.periodEnd) + 1, over = Math.max(seats + extra - Math.max(sub.paidSeats, seats), 0);
-  return { seats, unitCents: sub.unitAmountCents, monthlyCents: seats * sub.unitAmountCents, paidSeats: sub.paidSeats, nextOn, next: { lines, netCents: lines.reduce((a, l) => a + Math.round(l.quantity * l.unitCents), 0) }, add: extra ? { days: trial ? 0 : days, periodDays, netCents: trial ? 0 : over * Math.round((sub.unitAmountCents * days) / periodDays) } : null };
+/** Ce que l'entreprise paiera, telle qu'elle est aujourd'hui. */
+export interface Forecast { seats: number; unitCents: number; monthlyCents: number; paidSeats: number; nextOn: Day; /** Dernière facture avant la fin de l'abonnement. */ last: boolean; next: { lines: Line[]; netCents: number }; add: { days: number; periodDays: number; netCents: number } | null }
+export async function forecast(db: Db, tenant: string, extra = 0): Promise<Forecast> {
+  const sub = (await db.one<any>(`select * from subscriptions where tenant_id = $1`, [tenant]))!, org = (await db.one<any>(`select trial_ends_on from tenants where id = $1`, [tenant]))!, now = today(), seats = await seatsOf(db, tenant), onTrial = sub.status === 'essai', unbilled = !onTrial && !sub.billedUntil, added = await prorataLines(db, tenant), last = !onTrial && sub.cancelAtPeriodEnd;
+  const nextOn = onTrial ? addDays(org.trialEndsOn ?? now, 1) : unbilled ? maxDay(addDays(sub.periodStart, 1), now) : addDays(sub.periodEnd, 1), unit = sub.unitAmountCents;
+  const lines = (unbilled ? [licenceLine((await openingSeats(db, sub)) || seats, unit, { start: sub.periodStart, end: sub.periodEnd })] : last ? added.lines : [licenceLine(seats, unit, periodFrom(onTrial ? nextOn : sub.startedOn, nextOn)), ...added.lines]).filter((l) => l.quantity > 0);
+  const opening = unbilled && now <= sub.periodStart, days = Math.max(diffDays(now, sub.periodEnd) + 1, 0), periodDays = diffDays(sub.periodStart, sub.periodEnd) + 1, over = Math.max(seats + extra - Math.max(sub.paidSeats, seats), 0);
+  return { seats, unitCents: unit, monthlyCents: seats * unit, paidSeats: sub.paidSeats, nextOn, last, next: { lines, netCents: lines.reduce((a, l) => a + Math.round(l.quantity * l.unitCents), 0) }, add: extra ? { days: onTrial ? 0 : days, periodDays, netCents: onTrial ? 0 : opening ? over * unit : over * Math.round(((sub.periodAmountCents ?? unit) * days) / periodDays) } : null };
 }

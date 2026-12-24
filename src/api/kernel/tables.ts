@@ -34,7 +34,7 @@ export async function dropShowcase(root: Db, tenant: string): Promise<void> {
   await emptyTenant(root, tenant);
   await root.tx(async (t) => {
     await t.q(`select set_config('app.reprise', 'oui', true)`);
-    for (const x of ['payments', 'invoice_lines', 'invoices']) await t.q(`delete from ${x} where tenant_id = $1 and exists (select 1 from tenants where id = $1 and kind = 'demonstration')`, [tenant]);
+    for (const x of ['invoice_files', 'payments', 'invoice_lines', 'invoices']) await t.q(`delete from ${x} where tenant_id = $1 and exists (select 1 from tenants where id = $1 and kind = 'demonstration')`, [tenant]);
     await t.q(`delete from tenants where id = $1 and kind = 'demonstration'`, [tenant]);
   });
 }

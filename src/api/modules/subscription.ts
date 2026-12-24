@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { BRAND } from '@shared/brand.ts';
 import { addDays, formatDay, today } from '@shared/dates.ts';
-import { cents, plural } from '@shared/format.ts';
+import { cents, listFr, plural } from '@shared/format.ts';
 import type { BillingRules } from '@shared/saas.ts';
 import type { Core } from '../kernel/core.ts';
 import { hashPassword, newId, newToken, sha256 } from '../kernel/crypto.ts';
@@ -12,10 +12,10 @@ import { journal, platformJournal, SYSTEM } from '../kernel/journal.ts';
 import { letterHtml } from '../kernel/mail.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { usedThisMonth } from '../kernel/tenancy.ts';
-import { advance, forecast, missingBuyer, setting } from './platform/billing.ts';
-import { invoicePdf } from './platform/invoice-pdf.ts';
+import { advance, forecast } from './platform/billing.ts';
+import { invoicePdf, missingBuyer, setting } from './platform/invoices.ts';
 import { openProvider, payOnline } from './platform/payments.ts';
-import { provisionTenant } from './platform/provision.ts';
+import { discardTenant, provisionTenant } from './platform/provision.ts';
 import { freeSlug, invoicesOf } from './platform/routes.ts';
 import { signIn, weakness } from './session.ts';
 
@@ -46,12 +46,17 @@ export const subscriptionRoutes: Route[] = [
     },
   }),
   route({ method: 'GET', path: '/abonnement/estimation', tag, summary: 'Coût d’une ou plusieurs licences de plus', access: { profil: ['admin.abonnement', 'admin.utilisateurs'] }, query: z.object({ licences: z.coerce.number().int().min(1).max(500).default(1) }), handler: (c) => forecast(c.core.platform, c.host.tenant.id, c.query.licences) }),
-  route({ method: 'PATCH', path: '/abonnement/facturation', tag, summary: 'Modifier les coordonnées de facturation', access, always: true, body: profile, async handler(c) {
-    const b = patchOf(c), now = (await onPlatform(c, (p) => p.one<any>(`select * from billing_profiles where tenant_id = $1`, [c.host.tenant.id])))!, next = { ...now, ...b };
-    if (next.country === 'FR' && next.registration && !validSiren(next.registration.slice(0, 9))) throw invalid('Le SIREN saisi est incorrect : sa clé de contrôle ne correspond pas.');
-    if (b.paymentMethod && b.paymentMethod !== 'virement' && !(await onPlatform(c, (p) => openProvider({ ...c.core, platform: p })))) throw conflict('Le paiement en ligne n’est pas activé : seul le virement est possible.');
-    await onPlatform(c, (p) => p.q(`update billing_profiles set ${Object.keys(b).map((k, i) => `${k.replace(/[A-Z1]/g, (x) => (x === '1' ? '1' : `_${x.toLowerCase()}`))} = $${i + 2}`).join(', ')}, updated_at = now() where tenant_id = $1`, [c.host.tenant.id, ...Object.values(b)]));
-    await both(c, 'modifier', 'Coordonnées de facturation modifiées');
+  route({ method: 'PATCH', path: '/abonnement/facturation', tag, summary: 'Modifier les coordonnées de facturation', access, always: true, external: true, body: profile, async handler(c) {
+    const b = patchOf(c), id = c.host.tenant.id, now = (await c.core.platform.one<any>(`select b.*, s.activated_at from billing_profiles b join subscriptions s on s.tenant_id = b.tenant_id where b.tenant_id = $1`, [id]))!, next = { ...now, ...b }, french = next.country === 'FR', number = (next.registration ?? '').replace(/\s/g, '');
+    if (french && number && (!/^\d{9}(\d{5})?$/.test(number) || !validSiren(number.slice(0, 9)))) throw invalid('Le SIREN saisi est incorrect : neuf chiffres, dont le dernier est une clé de contrôle. Un SIRET en compte quatorze.');
+    if (french && next.vatNumber && !(/^FR[0-9A-Z]{2}\d{9}$/.test(next.vatNumber) && next.vatNumber.endsWith(number.slice(0, 9)))) throw invalid('Le numéro de TVA ne correspond pas au SIREN saisi : FR, une clé de deux caractères, puis le SIREN.');
+    // Une entreprise abonnée doit rester facturable : une mention obligatoire se remplace, elle ne s'efface pas.
+    const lost = missingBuyer(next).filter((m) => !missingBuyer(now).includes(m));
+    if (now.activatedAt && lost.length) throw invalid(`Votre abonnement est en cours : ces coordonnées figurent sur vos factures et ne peuvent pas rester vides. Il manquerait ${listFr(lost)}.`);
+    if (b.paymentMethod && b.paymentMethod !== 'virement' && !(await openProvider(c.core))) throw conflict('Le paiement en ligne n’est pas activé : seul le virement est possible.');
+    await c.db.tx(async (t) => { await t.under(PLATEFORME, (p) => p.update('billing_profiles', { tenantId: id }, { ...b, updatedAt: new Date().toISOString() })); await both({ ...c, db: t }, 'modifier', 'Coordonnées de facturation modifiées'); });
+    // Une facture qui attendait ces coordonnées part maintenant.
+    if (now.activatedAt) await advance(c.core, id);
   } }),
   route({ method: 'PATCH', path: '/abonnement/plafond', tag, summary: 'Fixer un plafond de licences', access, always: true, body: z.object({ seatLimit: z.number().int().min(1).nullable() }), async handler(c) { const { seats } = await onPlatform(c, (p) => forecast(p, c.host.tenant.id)); if (c.body.seatLimit !== null && c.body.seatLimit < seats) throw invalid(`Vous utilisez ${plural(seats, 'licence')}. Retirez-en avant de baisser le plafond.`); await onPlatform(c, (p) => p.q(`update subscriptions set seat_limit = $2, updated_at = now() where tenant_id = $1`, [c.host.tenant.id, c.body.seatLimit])); await both(c, 'modifier', c.body.seatLimit === null ? 'Plafond de licences retiré' : `Plafond fixé à ${plural(c.body.seatLimit, 'licence')}`); } }),
   route({
@@ -70,7 +75,13 @@ export const subscriptionRoutes: Route[] = [
   route({ method: 'POST', path: '/abonnement/resiliation', tag, summary: 'Demander la résiliation à l’échéance', access, always: true, body: z.object({ reason: z.string().trim().max(500).nullish() }), async handler(c) {
     const id = c.host.tenant.id, sub = (await onPlatform(c, (p) => p.one<any>(`select * from subscriptions where tenant_id = $1`, [id])))!;
     if (sub.status === 'resiliee') throw conflict('L’abonnement est déjà résilié.');
-    if (sub.status === 'essai') throw conflict('Aucun abonnement n’est en cours : l’essai s’arrête de lui-même, sans facture.');
+    if (sub.status === 'essai') {
+      if (!sub.activatedAt) throw conflict('Aucun abonnement n’est commandé : l’essai s’arrête de lui-même, sans facture.');
+      // La commande n'a pas encore pris effet : l'annuler ne coûte rien.
+      await onPlatform(c, (p) => p.q(`update subscriptions set activated_at = null, updated_at = now() where tenant_id = $1`, [id]));
+      await both(c, 'annuler', 'Commande de l’abonnement annulée avant la fin de l’essai');
+      return { endsOn: c.host.tenant.trialEndsOn, cancelled: true };
+    }
     await onPlatform(c, (p) => p.q(`update subscriptions set cancel_at_period_end = true, cancel_requested_at = now(), cancel_reason = $2, updated_at = now() where tenant_id = $1`, [id, c.body.reason || null]));
     await both(c, 'resilier', `Résiliation demandée, effective le ${formatDay(sub.periodEnd, 'plein')}`);
     return { endsOn: sub.periodEnd };
@@ -98,12 +109,14 @@ export const subscriptionRoutes: Route[] = [
     const s = await signupOf(c.core, c.params.jeton!), b = s.request, weak = weakness(c.body.password, s.email), db = c.core.platform;
     if (weak) throw invalid(weak);
     if (!(await db.one(`update signups set used_at = now() where id = $1 and used_at is null returning id`, [s.id]))) throw new AppError(410, 'lien', 'Ce lien a déjà servi.');
+    let made: string | null = null;
     try {
-      const { host, base } = await provisionTenant(c.core, { name: b.company, slug: await freeSlug(db, b.company), sector: b.sector, sizeLabel: b.sizeLabel }), user = { id: newId('usr'), email: s.email, firstName: b.firstName, lastName: b.lastName };
-      await platformJournal(db, SYSTEM, { action: 'inscrire', objectType: 'entreprise', objectId: host.tenant.id, tenant: host.tenant.id, summary: `Essai ouvert en ligne par ${b.company}, jusqu’au ${formatDay(host.tenant.trialEndsOn ?? today())}` });
-      const passwordHash = await hashPassword(c.body.password);
-      return await host.db.tx(async (t) => { await t.insert('users', { ...user, jobTitle: 'Administrateur', passwordHash }); await t.insert('user_roles', { userId: user.id, roleId: base.roles.administrateur }); return signIn(host, t, c.request, user, 'Première connexion, espace d’essai ouvert', 'invitation'); });
-    } catch (e) { await db.q(`update signups set used_at = null where id = $1`, [s.id]); throw e; }
+      const { host, base } = await provisionTenant(c.core, { name: b.company, slug: await freeSlug(db, b.company), sector: b.sector, sizeLabel: b.sizeLabel }), user = { id: newId('usr'), email: s.email, firstName: b.firstName, lastName: b.lastName }, passwordHash = await hashPassword(c.body.password);
+      made = host.tenant.id;
+      const entry = await host.db.tx(async (t) => { await t.insert('users', { ...user, jobTitle: 'Administrateur', passwordHash }); await t.insert('user_roles', { userId: user.id, roleId: base.roles.administrateur }); return signIn(host, t, c.request, user, 'Première connexion, espace d’essai ouvert', 'invitation'); });
+      await platformJournal(db, SYSTEM, { action: 'inscrire', objectType: 'entreprise', objectId: made, tenant: made, summary: `Essai ouvert en ligne par ${b.company}, jusqu’au ${formatDay(host.tenant.trialEndsOn ?? today())}` });
+      return entry;
+    } catch (e) { if (made) await discardTenant(c.core, made); await db.q(`update signups set used_at = null where id = $1`, [s.id]); throw e; }
   } }),
 ];
 /** Demande encore valable. Le jeton reçu par courriel prouve l'adresse. */

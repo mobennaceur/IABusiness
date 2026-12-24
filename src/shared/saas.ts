@@ -39,8 +39,10 @@ export type SubscriptionStatus = 'essai' | 'active' | 'impayee' | 'suspendue' | 
 export const SUBSCRIPTION_STATUSES: Record<SubscriptionStatus, string> = { essai: 'Période d’essai', active: 'En cours', impayee: 'Facture en retard', suspendue: 'Suspendu', resiliee: 'Résilié' };
 export type InvoiceStatus = 'brouillon' | 'emise' | 'payee' | 'annulee';
 export const INVOICE_STATUSES: Record<InvoiceStatus, string> = { brouillon: 'Brouillon', emise: 'À régler', payee: 'Réglée', annulee: 'Annulée par avoir' };
-export type PaymentMethod = 'virement' | 'carte' | 'prelevement' | 'cheque' | 'autre';
-export const PAYMENT_METHODS: Record<PaymentMethod, string> = { virement: 'Virement', carte: 'Carte', prelevement: 'Prélèvement SEPA', cheque: 'Chèque', autre: 'Autre' };
+export type PaymentMethod = 'virement' | 'carte' | 'prelevement' | 'cheque' | 'autre' | 'report';
+export const PAYMENT_METHODS: Record<PaymentMethod, string> = { virement: 'Virement', carte: 'Carte', prelevement: 'Prélèvement SEPA', cheque: 'Chèque', autre: 'Autre', report: 'Report de trop-perçu' };
+/** Moyens qu'une personne peut saisir : un report se calcule. */
+export const ENTERED_METHODS = ['virement', 'carte', 'prelevement', 'cheque', 'autre'] as const;
 /** Identité de l'émetteur des factures, saisie par l'exploitant. */
 export interface Issuer { legalName: string; legalForm: string; capital: string; registration: string; registry: string; vatNumber: string; addressLine1: string; postalCode: string; city: string; country: string; email: string; iban: string; bic: string }
 /** Règles de facturation, réglables par l'exploitant. */

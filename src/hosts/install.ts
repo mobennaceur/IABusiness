@@ -66,11 +66,12 @@ export async function scheduleAlerts(core: Core): Promise<void> {
   for (const t of due) await enqueue((await core.at(t.id)).db, 'alertes', {});
   core.kick();
 }
-/** Cycle de facturation, une fois par jour. Les comptes de démonstration n'y passent pas d'eux-mêmes : leur histoire reste telle qu'on la présente. */
-export async function scheduleBilling(core: Core): Promise<void> {
-  const last = (await core.platform.one<{ value: { day: string } }>(`select value from platform_settings where key = 'cycle'`))?.value.day;
-  if (last === today()) return;
-  // Deux processus sur la même base : un seul prend le cycle du jour.
-  const mine = await core.platform.one(`insert into platform_settings (key, value) values ('cycle', $1) on conflict (key) do update set value = excluded.value, updated_at = now() where platform_settings.value->>'day' is distinct from $2 returning key`, [{ day: today(), at: new Date().toISOString(), tenants: 0, notes: 0 }, today()]);
-  if (mine) await runBilling(core);
+/**
+ * Cycle de facturation, une fois par jour. Les comptes de démonstration n'y passent pas d'eux-mêmes : leur histoire reste telle qu'on la présente.
+ * Le repère du jour distingue un cycle commencé d'un cycle fini : celui qu'un arrêt a coupé reprend, au démarrage suivant ou après dix minutes de silence.
+ */
+export async function scheduleBilling(core: Core, o: { /** Aucun autre processus ne travaille sur cette base. */ alone?: boolean; stopping?(): boolean } = {}): Promise<void> {
+  const day = today(), mine = await core.platform.one(`insert into platform_settings (key, value) values ('cycle', $1) on conflict (key) do update set value = excluded.value, updated_at = now()
+    where platform_settings.value->>'day' is distinct from $2 or (platform_settings.value->>'finishedAt' is null and (platform_settings.updated_at < now() - interval '10 minutes' or $3)) returning key`, [{ day, startedAt: new Date().toISOString(), finishedAt: null, tenants: 0, notes: 0 }, day, !!o.alone]);
+  if (mine) await runBilling(core, { stopping: o.stopping });
 }

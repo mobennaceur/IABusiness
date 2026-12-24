@@ -5,7 +5,8 @@ import { client } from '../../src/api/client.ts';
 import type { Host } from '../../src/api/kernel/core.ts';
 import { hashPassword, newId } from '../../src/api/kernel/crypto.ts';
 import { openVault } from '../../src/api/kernel/vault.ts';
-import { advance, periodFrom, runBilling, frenchVat, vatFor } from '../../src/api/modules/platform/billing.ts';
+import { advance, periodFrom, runBilling } from '../../src/api/modules/platform/billing.ts';
+import { frenchVat, vatFor } from '../../src/api/modules/platform/invoices.ts';
 import { hmac } from '../../src/api/modules/platform/payments.ts';
 import { validSiren } from '../../src/api/modules/subscription.ts';
 import { totpAt } from '../../src/api/kernel/totp.ts';
@@ -113,7 +114,7 @@ it('relance, suspend, puis rouvre l’accès au règlement', async () => {
   await q(`update subscriptions set period_end = $2 where tenant_id = $1`, [id, addDays(due, 60)]);
   expect(await notes(4)).toContain('Relance 1'); expect(await notes(4)).toBe(''); expect((await sub()).status).toBe('impayee'); expect(await notes(21)).toContain('Relance 3'); expect(await notes(31)).toContain('Accès suspendu');
   expect(await refusal(boss.post('/clients', { name: 'Refusé' }))).toMatchObject({ status: 402 }); expect((await boss.get<any>('/abonnement')).subscription).toMatchObject({ status: 'suspendue', access: 'suspendue' });
-  const mails = await host.db.q<any>(`select recipient, subject from outbox where kind = 'facturation'`); expect(new Set(mails.map((m) => m.recipient))).toEqual(new Set(['compta@ferrand.exemple'])); expect(mails.some((m) => /lecture seule/.test(m.subject))).toBe(true);
+  const mails = await host.db.q<any>(`select recipient, subject from outbox where kind = 'facturation'`); expect(new Set(mails.filter((m) => !/essai/.test(m.subject)).map((m) => m.recipient))).toEqual(new Set(['compta@ferrand.exemple'])); expect(mails.some((m) => /lecture seule/.test(m.subject))).toBe(true);
   expect((await refusal(desk.post(`/plateforme/factures/${f.id}/reglements`, { amountCents: 99999999, method: 'virement' }))).message).toContain('dépasse');
   await desk.post(`/plateforme/factures/${f.id}/reglements`, { amountCents: 10000, method: 'virement', reference: 'VIR 1' }); expect((await bills())[0]).toMatchObject({ status: 'emise', paidCents: 10000 });
   await desk.post(`/plateforme/factures/${f.id}/reglements`, { amountCents: 26000, method: 'cheque' }); expect((await bills())[0]).toMatchObject({ status: 'payee', paidCents: 36000 });
@@ -128,15 +129,15 @@ it('encaisse en ligne : clé vérifiée, page de paiement, événement signé et
   expect((await refusal(desk.put('/plateforme/paiement/stripe', { secret: 'sk_test_mauvaise', webhook: 'whsec_abc' }))).message).toContain('refuse la clé');
   expect(await desk.put<any>('/plateforme/paiement/stripe', { secret: 'sk_test_bonne', webhook: 'whsec_abc' })).toEqual({ account: 'Compte d’essai', live: false });
   const stored = JSON.stringify(await q(`select value from platform_settings where key = 'paiement'`)); expect(stored).not.toContain('sk_test_bonne'); expect(JSON.stringify(await desk.get('/plateforme/reglages'))).not.toMatch(/sk_test|whsec|v1:/);
-  await desk.post(`/plateforme/organisations/${id}/factures`, { lines: [{ label: 'Accompagnement au démarrage', quantity: 1, unitCents: 50000 }] }); await advance(b.core, id); const f = (await bills()).at(-1); expect(f.status).toBe('emise');
-  expect((await boss.post<any>(`/abonnement/factures/${f.id}/paiement`)).url).toContain('checkout.stripe.com'); expect(new URLSearchParams(calls.at(-1)!.body).get('line_items[0][price_data][unit_amount]')).toBe('60000');
-  const event = JSON.stringify({ id: 'evt_1', type: 'payment_intent.succeeded', data: { object: { id: 'pi_1', status: 'succeeded', amount: 60000, amount_received: 60000, customer: 'cus_1', payment_method: 'pm_1', metadata: { invoice: f.id } } } }), t = Math.floor(Date.now() / 1000), post = (sig: string) => b.api.request('/api/paiement/stripe', { method: 'POST', body: event, headers: { 'stripe-signature': sig } });
+  await desk.post(`/plateforme/organisations/${id}/factures`, { lines: [{ label: 'Accompagnement au démarrage', quantity: 1, unitCents: 50000 }] }); await desk.post(`/plateforme/factures/${(await bills()).at(-1).id}/emission`); const f = (await bills()).at(-1), due = Number(f.totalCents) - Number(f.paidCents); expect(f.status).toBe('emise');
+  expect((await boss.post<any>(`/abonnement/factures/${f.id}/paiement`)).url).toContain('checkout.stripe.com'); expect(new URLSearchParams(calls.at(-1)!.body).get('line_items[0][price_data][unit_amount]')).toBe(String(due)); expect(due, 'l’avoir sur une facture déjà réglée vient en déduction').toBeLessThan(60000);
+  const event = JSON.stringify({ id: 'evt_1', type: 'payment_intent.succeeded', data: { object: { id: 'pi_1', status: 'succeeded', amount: due, amount_received: due, customer: 'cus_1', payment_method: 'pm_1', metadata: { invoice: f.id } } } }), t = Math.floor(Date.now() / 1000), post = (sig: string) => b.api.request('/api/paiement/stripe', { method: 'POST', body: event, headers: { 'stripe-signature': sig } });
   expect((await post(`t=${t},v1=${await hmac('whsec_autre', `${t}.${event}`)}`)).status).toBe(400); expect((await post(`t=${t - 4000},v1=${await hmac('whsec_abc', `${t - 4000}.${event}`)}`)).status).toBe(400);
   const good = `t=${t},v1=${await hmac('whsec_abc', `${t}.${event}`)}`; expect(await (await post(good)).json()).toMatchObject({ resultat: 'Règlement reçu' }); expect(await (await post(good)).json()).toMatchObject({ resultat: 'Déjà traité' });
-  expect((await bills()).find((x) => x.id === f.id)).toMatchObject({ status: 'payee', paidCents: 60000 }); expect(await q(`select count(*)::int as n from payments where invoice_id = $1`, [f.id])).toEqual([{ n: 1 }]);
+  expect((await bills()).find((x) => x.id === f.id)).toMatchObject({ status: 'payee', paidCents: 60000 }); expect(await q(`select count(*)::int as n from payments where invoice_id = $1 and provider = 'stripe'`, [f.id])).toEqual([{ n: 1 }]);
 });
 it('prélève ensuite avec le moyen de paiement enregistré', async () => {
-  await boss.patch('/abonnement/facturation', { paymentMethod: 'carte' }); await desk.post(`/plateforme/organisations/${id}/factures`, { lines: [{ label: 'Formation', quantity: 2, unitCents: 10000 }] }); await advance(b.core, id);
+  await boss.patch('/abonnement/facturation', { paymentMethod: 'carte' }); await desk.post(`/plateforme/organisations/${id}/factures`, { lines: [{ label: 'Formation', quantity: 2, unitCents: 10000 }] }); await desk.post(`/plateforme/factures/${(await bills()).at(-1).id}/emission`); await b.idle();
   const f = (await bills()).at(-1); expect(f).toMatchObject({ status: 'payee', totalCents: 24000, paidCents: 24000 }); const sent = new URLSearchParams(calls.at(-1)!.body); expect([sent.get('customer'), sent.get('payment_method'), sent.get('off_session')]).toEqual(['cus_1', 'pm_1', 'true']);
 });
 it('résilie à l’échéance, garde les factures et supprime les données au terme du délai', async () => {

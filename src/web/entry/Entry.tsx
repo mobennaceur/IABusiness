@@ -7,7 +7,7 @@ import { DemoEntry } from './Demo.tsx';
 import { Choose, Forgot, SignIn } from './SignIn.tsx';
 import { ConfirmSignup, Signup } from './Signup.tsx';
 
-export interface PublicState { mode: 'navigateur' | 'serveur'; version: string; showcase: boolean; signup: boolean; initialised: boolean; licenceCents: number | null; mail: boolean; accounts: any[] }
+export interface PublicState { mode: 'navigateur' | 'serveur'; version: string; showcase: boolean; signup: boolean; initialised: boolean; licenceCents: number | null; trialDays: number | null; mail: boolean; accounts: any[] }
 export function Entry({ state, onDone }: { state: PublicState; onDone(): void }) {
   const local = state.mode === 'navigateur';
   return <Routes>

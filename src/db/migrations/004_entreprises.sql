@@ -154,6 +154,8 @@ create table subscriptions (
   started_on date not null,
   period_start date not null,
   period_end date not null, -- dernier jour inclus
+  period_amount_cents int, -- prix de la période en cours : un nouveau tarif attend la suivante
+  billed_until date, -- dernier jour facturé ; vide tant que la première période ne l'est pas
   paid_seats int not null default 0, -- licences déjà facturées sur la période en cours
   seat_limit int, -- plafond choisi par l'entreprise ; vide : pas de plafond
   activated_at timestamptz, -- commande confirmée par l'entreprise ; pendant l'essai, elle prend effet à son terme
@@ -161,6 +163,7 @@ create table subscriptions (
   cancel_requested_at timestamptz,
   cancel_reason text,
   ended_on date,
+  notice_level int not null default 0, -- avis de fin d'essai déjà envoyés
   updated_at timestamptz not null default now(),
   check (period_start <= period_end)
 );
@@ -207,6 +210,10 @@ create table invoices (
   provider_ref text,
   reminder_level int not null default 0,
   last_reminder_on date,
+  manual boolean not null default false, -- préparée par l'exploitant : le cycle ne l'émet pas à sa place
+  drafted_on date not null default current_date,
+  charge_attempts int not null default 0, -- prélèvements refusés
+  next_charge_on date, -- prochain prélèvement prévu
   created_at timestamptz not null default now(),
   paid_at timestamptz
 );
@@ -228,7 +235,8 @@ create table payments (
   invoice_id text references invoices(id),
   received_on date not null,
   amount_cents bigint not null check (amount_cents <> 0),
-  method text not null check (method in ('virement', 'carte', 'prelevement', 'cheque', 'autre')),
+  refunded_cents bigint not null default 0 check (refunded_cents = 0 or refunded_cents between 0 and amount_cents),
+  method text not null check (method in ('virement', 'carte', 'prelevement', 'cheque', 'autre', 'report')), -- report : trop-perçu passé d'une facture à une autre
   reference text,
   provider text,
   provider_ref text,
@@ -238,6 +246,16 @@ create table payments (
   created_at timestamptz not null default now()
 );
 create unique index payments_provider on payments(provider, provider_ref) where provider_ref is not null;
+create index payments_invoice on payments(invoice_id);
+-- Le document remis au client, tel qu'il est parti : il se relit, il ne se recalcule pas.
+create table invoice_files (
+  invoice_id text primary key references invoices(id),
+  tenant_id text not null references tenants(id),
+  name text not null,
+  sha256 text not null,
+  bytes bytea not null,
+  created_at timestamptz not null default now()
+);
 create table provider_events (
   id text primary key, -- identifiant du prestataire : un événement reçu deux fois n'est traité qu'une fois
   provider text not null,
@@ -249,19 +267,48 @@ create table provider_events (
   payload jsonb not null
 );
 -- Une facture émise ne se modifie plus : seuls son règlement, ses relances et son lien de paiement évoluent.
+create function hors_reprise() returns boolean language sql stable as $$ select coalesce(current_setting('app.reprise', true), '') <> 'oui' $$;
 create function invoices_figees() returns trigger language plpgsql as $$
 begin
   if tg_op = 'DELETE' then
-    if old.number is not null and coalesce(current_setting('app.reprise', true), '') <> 'oui' then raise exception 'Une facture émise ne se supprime pas : elle se corrige par un avoir.' using errcode = 'insufficient_privilege'; end if;
+    if old.number is not null and hors_reprise() then raise exception 'Une facture émise ne se supprime pas : elle se corrige par un avoir.' using errcode = 'insufficient_privilege'; end if;
     return old;
   end if;
-  if old.number is not null and coalesce(current_setting('app.reprise', true), '') <> 'oui' and
-    (new.number, new.kind, new.tenant_id, new.issued_on, new.due_on, new.period_start, new.period_end, new.net_cents, new.vat_rate, new.vat_cents, new.total_cents, new.seller, new.buyer, new.currency)
-      is distinct from (old.number, old.kind, old.tenant_id, old.issued_on, old.due_on, old.period_start, old.period_end, old.net_cents, old.vat_rate, old.vat_cents, old.total_cents, old.seller, old.buyer, old.currency)
+  if old.number is null or not hors_reprise() then return new; end if;
+  if (new.number, new.kind, new.tenant_id, new.corrects_id, new.reason, new.issued_on, new.due_on, new.period_start, new.period_end, new.net_cents, new.vat_rate, new.vat_cents, new.total_cents, new.vat_note, new.seller, new.buyer, new.currency)
+    is distinct from (old.number, old.kind, old.tenant_id, old.corrects_id, old.reason, old.issued_on, old.due_on, old.period_start, old.period_end, old.net_cents, old.vat_rate, old.vat_cents, old.total_cents, old.vat_note, old.seller, old.buyer, old.currency)
   then raise exception 'Une facture émise ne se modifie pas : elle se corrige par un avoir.' using errcode = 'insufficient_privilege'; end if;
+  -- Le montant réglé et le montant repris se déduisent des règlements et des avoirs : ils ne se saisissent pas.
+  if new.paid_cents <> old.paid_cents and new.paid_cents <> (select coalesce(sum(amount_cents - refunded_cents), 0) from payments where invoice_id = new.id and status in ('recu', 'rembourse')) then raise exception 'Le montant réglé ne correspond pas aux règlements enregistrés.' using errcode = 'insufficient_privilege'; end if;
+  if new.credited_cents <> old.credited_cents and new.credited_cents <> (select coalesce(-sum(total_cents), 0) from invoices where corrects_id = new.id and number is not null) then raise exception 'Le montant repris ne correspond pas aux avoirs émis.' using errcode = 'insufficient_privilege'; end if;
   return new;
 end $$;
 create trigger invoices_figees before update or delete on invoices for each row execute function invoices_figees();
+create function invoice_lines_figees() returns trigger language plpgsql as $$
+begin
+  if hors_reprise() and exists (select 1 from invoices where id in (case when tg_op <> 'INSERT' then old.invoice_id end, case when tg_op <> 'DELETE' then new.invoice_id end) and number is not null) then
+    raise exception 'Les lignes d’une facture émise ne changent pas : elle se corrige par un avoir.' using errcode = 'insufficient_privilege';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+create trigger invoice_lines_figees before insert or update or delete on invoice_lines for each row execute function invoice_lines_figees();
+-- Un règlement reçu ne change plus que par un remboursement ; une tentative en cours ou refusée peut encore aboutir.
+create function payments_figes() returns trigger language plpgsql as $$
+begin
+  if not hors_reprise() then return case when tg_op = 'DELETE' then old else new end; end if;
+  if tg_op = 'DELETE' then raise exception 'Un règlement enregistré ne se supprime pas.' using errcode = 'insufficient_privilege'; end if;
+  if (new.id, new.tenant_id, new.invoice_id, new.method, new.provider, new.provider_ref) is distinct from (old.id, old.tenant_id, old.invoice_id, old.method, old.provider, old.provider_ref)
+    or (old.status in ('recu', 'rembourse') and ((new.amount_cents, new.received_on) is distinct from (old.amount_cents, old.received_on) or new.status not in ('recu', 'rembourse') or new.refunded_cents < old.refunded_cents))
+  then raise exception 'Un règlement reçu ne se modifie pas : il se rembourse.' using errcode = 'insufficient_privilege'; end if;
+  return new;
+end $$;
+create trigger payments_figes before update or delete on payments for each row execute function payments_figes();
+create function invoice_files_figes() returns trigger language plpgsql as $$
+begin
+  if hors_reprise() then raise exception 'Le document d’une facture émise ne change pas.' using errcode = 'insufficient_privilege'; end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+create trigger invoice_files_figes before update or delete on invoice_files for each row execute function invoice_files_figes();
 
 -- Mesure de l'usage : un compteur par jour, tenu au fil des actions ---------------------------------
 create table usage_counters (
@@ -338,7 +385,7 @@ select set_config('app.tenant', 'org_initiale', true) where exists (select 1 fro
 do $$
 declare t text;
 begin
-  for t in select tablename from pg_tables where schemaname = 'public' and tablename not in ('schema_migrations', 'tenants', 'platform_users', 'platform_sessions', 'platform_settings', 'platform_log', 'error_events', 'plans', 'billing_profiles', 'subscriptions', 'seat_events', 'invoices', 'invoice_lines', 'payments', 'provider_events', 'usage_counters', 'signups') order by tablename loop
+  for t in select tablename from pg_tables where schemaname = 'public' and tablename not in ('schema_migrations', 'tenants', 'platform_users', 'platform_sessions', 'platform_settings', 'platform_log', 'error_events', 'plans', 'billing_profiles', 'subscriptions', 'seat_events', 'invoices', 'invoice_lines', 'invoice_files', 'payments', 'provider_events', 'usage_counters', 'signups') order by tablename loop
     perform app_cloisonner(t::regclass);
   end loop;
 end $$;
@@ -398,7 +445,7 @@ alter table users
 alter table sessions add column method text not null default 'mot_de_passe';
 
 -- Droits de l'exploitant : les compteurs et l'état des comptes, jamais le contenu -------------------
-grant select, insert, update, delete on tenants, platform_users, platform_sessions, platform_settings, error_events, plans, billing_profiles, subscriptions, seat_events, invoices, invoice_lines, payments, provider_events, usage_counters, signups to app_plateforme;
+grant select, insert, update, delete on tenants, platform_users, platform_sessions, platform_settings, error_events, plans, billing_profiles, subscriptions, seat_events, invoices, invoice_lines, invoice_files, payments, provider_events, usage_counters, signups to app_plateforme;
 grant select, insert on platform_log to app_plateforme;
 create policy exploitation on users for select to app_plateforme using (true);
 grant select (id, tenant_id, email, first_name, last_name, job_title, active, licensed, last_login_at, created_at, sso_subject) on users to app_plateforme;
@@ -423,7 +470,7 @@ grant select on user_roles to app_plateforme;
 do $$
 declare t text;
 begin
-  foreach t in array array['billing_profiles', 'subscriptions', 'seat_events', 'invoices', 'invoice_lines', 'payments', 'usage_counters'] loop
+  foreach t in array array['billing_profiles', 'subscriptions', 'seat_events', 'invoices', 'invoice_lines', 'invoice_files', 'payments', 'usage_counters'] loop
     execute format('alter table %I enable row level security', t);
     execute format('create policy lecture on %I for select to app_entreprise using (tenant_id = current_setting(''app.tenant'', true))', t);
     execute format('create policy exploitation on %I to app_plateforme using (true) with check (true)', t);
@@ -444,7 +491,7 @@ grant select on plans to app_entreprise;
 -- Une place ajoutée au-delà de celles déjà facturées se paie au prorata des jours restants ; une place libérée se réutilise sans frais jusqu'à l'échéance.
 create function licences_suivre() returns trigger language plpgsql security definer set search_path = public as $$
 declare
-  avant boolean := false; apres boolean := false; entreprise text; abo record; places int; jours int := 0; duree int := 0; jour date := (now() at time zone 'Europe/Paris')::date; plafond int; qui record;
+  avant boolean := false; apres boolean := false; entreprise text; abo record; places int; jours int := 0; duree int := 0; jour date := (now() at time zone 'Europe/Paris')::date; plafond int; qui record; ouverture boolean;
 begin
   if tg_op <> 'INSERT' then avant := old.active and old.licensed; entreprise := old.tenant_id; qui := old; end if;
   if tg_op <> 'DELETE' then apres := new.active and new.licensed; entreprise := new.tenant_id; qui := new; end if;
@@ -453,17 +500,20 @@ begin
   select * into abo from subscriptions where tenant_id = entreprise for update;
   if not found then return null; end if;
   select count(*) into places from users where tenant_id = entreprise and active and licensed;
+  -- Le premier jour, les licences ouvertes entrent dans la première facture : elles se comptent en fin de journée, sans prorata.
+  ouverture := abo.billed_until is null and abo.status in ('active', 'impayee') and jour <= abo.period_start;
+  if ouverture then update subscriptions set paid_seats = places, updated_at = now() where id = abo.id; end if;
   if apres then
     select least(abo.seat_limit, coalesce((t.quotas->>'licences')::int, (select (value->>'licences')::int from platform_settings where key = 'quotas'))) into plafond from tenants t where t.id = entreprise;
     if plafond is not null and places > plafond then raise exception 'Plafond de % licences atteint.', plafond using errcode = 'P0402'; end if;
-    if abo.status in ('active', 'impayee') and places > abo.paid_seats then
+    if abo.status in ('active', 'impayee') and places > abo.paid_seats and not ouverture then
       jours := greatest(abo.period_end - jour + 1, 0); duree := abo.period_end - abo.period_start + 1;
       -- Une place par ligne : une création groupée passe ici une fois pour chaque compte, et chacun se paie.
       update subscriptions set paid_seats = abo.paid_seats + 1, updated_at = now() where id = abo.id;
     end if;
   end if;
   insert into seat_events (id, tenant_id, on_day, user_id, user_label, delta, seats_after, billable_days, period_days, unit_amount_cents, reason)
-  values ('lic_' || replace(gen_random_uuid()::text, '-', ''), entreprise, jour, qui.id, qui.first_name || ' ' || qui.last_name, case when apres then 1 else -1 end, places, jours, duree, abo.unit_amount_cents,
+  values ('lic_' || replace(gen_random_uuid()::text, '-', ''), entreprise, jour, qui.id, qui.first_name || ' ' || qui.last_name, case when apres then 1 else -1 end, places, jours, duree, coalesce(abo.period_amount_cents, abo.unit_amount_cents),
     case when tg_op = 'INSERT' then 'Compte créé' when tg_op = 'DELETE' then 'Compte supprimé' when old.active <> new.active and new.active then 'Compte réactivé' when old.active <> new.active then 'Compte désactivé' when new.licensed then 'Licence attribuée' else 'Licence retirée' end);
   return null;
 end $$;

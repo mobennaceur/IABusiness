@@ -6,7 +6,8 @@ import { addDays, addMonths, diffDays, isBusinessDay, nextBusinessDay, today, ty
 import { normalize } from '@engine/text.ts';
 import type { Core, Host } from '../../api/kernel/core.ts';
 import { newId } from '../../api/kernel/crypto.ts';
-import { advance, recordPayment } from '../../api/modules/platform/billing.ts';
+import { advance } from '../../api/modules/platform/billing.ts';
+import { recordPayment } from '../../api/modules/platform/invoices.ts';
 import { provisionTenant } from '../../api/modules/platform/provision.ts';
 
 const FIRST = 'Adèle Basile Capucine Denis Elsa Fabrice Gaëlle Henri Iris Jonas Karine Léon Maëlle Nathan Odile Pascal Quentin Rose Simon Tessa Ugo Violette William Xavier Yaël Zoé'.split(' '), LAST = 'Arvieu Blandin Cordelle Dervaux Estève Frémont Guivarch Hallier Imbert Jacquemin Kerbrat Lanoë Marsac Nivelle Orsini Pradel Quemener Rivoal Sauvage Tardieu Urvoy Valette Wagner Yvon Zeller'.split(' ');
@@ -26,7 +27,7 @@ interface Step { day: Day; /** Le même jour, une place s'ajoute avant l'échéa
 async function story(core: Core, tenant: string, start: Day, o: { unpaid?: number; method?: Org['method']; added?: { day: Day; people: { firstName: string; lastName: string; email: string }[] } }): Promise<Step[]> {
   const db = core.platform, now = today(), steps: Step[] = [], days: Day[] = [];
   await db.q(`update tenants set status = 'essai', trial_ends_on = $2, created_at = $3, status_since = $3 where id = $1`, [tenant, addDays(start, -1), `${addDays(start, -30)}T08:00:00Z`]);
-  await db.q(`update subscriptions set status = 'essai', activated_at = $2 where tenant_id = $1`, [tenant, `${addDays(start, -4)}T09:00:00Z`]);
+  await db.q(`update subscriptions set status = 'essai', activated_at = $2, billed_until = null, paid_seats = 0, notice_level = 3 where tenant_id = $1`, [tenant, `${addDays(start, -4)}T09:00:00Z`]);
   await db.q(`update seat_events set at = $2, on_day = $3, billable_days = 0 where tenant_id = $1`, [tenant, `${addDays(start, -28)}T09:00:00Z`, addDays(start, -28)]);
   for (let i = 0; addMonths(start, i) <= now; i++) days.push(addMonths(start, i));
   const pass = (day: Day): Step => ({ day, rank: 1, async run() { await advance(core, tenant, day); await db.q(`update tenants set status_since = $2 where id = $1 and status_since > now() - interval '1 hour'`, [tenant, `${day}T05:00:00Z`]); } });
@@ -69,7 +70,7 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
   }
   for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) await x.run();
   await db.insert('usage_counters', counters);
-  await db.q(`insert into platform_settings (key, value) values ('cycle', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ day: now, at: new Date().toISOString(), tenants: ORGS.length + 1, notes: steps.length })]);
+  await db.q(`insert into platform_settings (key, value) values ('cycle', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ day: now, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), tenants: ORGS.length + 1, notes: steps.length })]);
   const refs = new Map((await db.q<any>(`select id, slug from tenants`)).map((t) => [t.slug as string, t.id as string]));
   await db.insert('error_events', [
     { id: newId('err'), fingerprint: 'demo-1', tenantRef: refs.get('ondarra'), source: 'connecteur', place: 'Synchronisation des fichiers SharePoint', message: 'Microsoft Graph a refusé le secret de l’application : il a expiré.', detail: 'Exemple livré avec la démonstration. Le code d’origine serait AADSTS7000222.', occurrences: 4, firstAt: `${addDays(now, -2)}T07:12:00Z`, lastAt: `${addDays(now, -1)}T16:40:00Z` },

@@ -138,7 +138,9 @@ Object.assign(server, { keepAliveTimeout: 75_000, headersTimeout: 80_000 });
 const alerts = setInterval(() => { scheduleAlerts(core).catch((e) => console.error('[alertes]', e)); }, 15 * 60_000);
 scheduleAlerts(core).catch((e) => console.error('[alertes]', e));
 const syncs = setInterval(() => { scheduleSyncs(core).catch((e) => console.error('[connecteurs]', e)); }, 60_000);
-const billing = setInterval(() => { scheduleBilling(core).catch((e) => console.error('[facturation]', e)); }, 30 * 60_000);
-scheduleBilling(core).catch((e) => console.error('[facturation]', e));
-let closing = false;
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(syncs); clearInterval(billing); runner.stop(); server.close(() => { runner.idle().then(() => { reader.close(); return core.root.close(); }).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });
+let closing = false, cycle: Promise<void> = Promise.resolve();
+const bill = (alone = false) => { cycle = scheduleBilling(core, { alone, stopping: () => closing }).catch((e) => console.error('[facturation]', e)); };
+const billing = setInterval(bill, 30 * 60_000);
+// Seul sur sa base, le service reprend aussitôt un cycle coupé par l'arrêt précédent.
+bill(!env.DATABASE_URL);
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(syncs); clearInterval(billing); runner.stop(); server.close(() => { Promise.all([runner.idle(), cycle]).then(() => { reader.close(); return core.root.close(); }).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });

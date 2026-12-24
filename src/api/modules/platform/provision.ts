@@ -1,13 +1,15 @@
 /** Ouverture d'une entreprise cliente : sa fiche, son abonnement, ses référentiels, son premier administrateur. */
 import { addDays, today } from '@shared/dates.ts';
 import { DEFAULT_ROLES, type Permission, type RoleKey } from '@shared/permissions.ts';
-import { DEFAULT_QUOTAS, FEATURES, LICENCE_CENTS, TRIAL_DAYS, VAT_RATE, type TenantKind, type TenantStatus } from '@shared/saas.ts';
+import { DEFAULT_QUOTAS, FEATURES, LICENCE_CENTS, TRIAL_DAYS, VAT_RATE, type BillingRules, type TenantKind, type TenantStatus } from '@shared/saas.ts';
 import { installBase, type BaseIds } from '../../../db/seed/base.ts';
 import type { Core, Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
 import { conflict } from '../../kernel/errors.ts';
 import { platformJournal, SYSTEM } from '../../kernel/journal.ts';
+import { emptyTenant } from '../../kernel/tables.ts';
 import { periodFrom } from './billing.ts';
+import { setting } from './invoices.ts';
 
 /** Réglages de la plateforme posés au premier démarrage. L'émetteur des factures reste vide : son identité légale se saisit, elle ne se devine pas. */
 export async function installPlatform(core: Core): Promise<void> {
@@ -37,7 +39,7 @@ export async function adoptTenants(core: Core): Promise<number> {
   const plan = (await db.one<{ id: string; unitAmountCents: number }>(`select id, unit_amount_cents from plans where active order by position limit 1`))!;
   for (const t of rows) await db.tx(async (x) => {
     await x.q(`insert into billing_profiles (tenant_id, legal_name, country) values ($1, $2, $3) on conflict (tenant_id) do nothing`, [t.id, t.name, t.country]);
-    await x.insert('subscriptions', { id: newId('abo'), tenantId: t.id, planId: plan.id, status: 'active', unitAmountCents: plan.unitAmountCents, startedOn: now, periodStart: now, periodEnd: periodFrom(now, now).end, paidSeats: t.seats });
+    await x.insert('subscriptions', { id: newId('abo'), tenantId: t.id, planId: plan.id, status: 'active', unitAmountCents: plan.unitAmountCents, startedOn: now, periodStart: now, periodEnd: periodFrom(now, now).end, periodAmountCents: plan.unitAmountCents, billedUntil: periodFrom(now, now).end, activatedAt: new Date().toISOString(), paidSeats: t.seats });
     await platformJournal(x, SYSTEM, { action: 'reprendre', objectType: 'entreprise', objectId: t.id, tenant: t.id, summary: `Abonnement ouvert pour « ${t.name} », reprise de la version précédente` });
   }).then(async () => {
     const { db: own } = await core.at(t.id);
@@ -53,12 +55,19 @@ export const slugOf = (name: string): string => name.normalize('NFD').replace(/[
 export async function provisionTenant(core: Core, n: NewTenant): Promise<{ host: Host; base: BaseIds }> {
   const id = n.id ?? newId('org'), status = n.status ?? 'essai', db = core.platform, now = today();
   if (await db.one(`select 1 from tenants where slug = $1`, [n.slug])) throw conflict(`L’identifiant « ${n.slug} » est déjà pris par une autre entreprise.`);
-  const plan = (await db.one<{ id: string; unitAmountCents: number; trialDays: number }>(`select id, unit_amount_cents, trial_days from plans where active order by position limit 1`))!, trialEndsOn = status === 'essai' ? addDays(now, n.trialDays ?? plan.trialDays) : null;
-  await db.tx(async (t) => {
+  const plan = (await db.one<{ id: string; unitAmountCents: number }>(`select id, unit_amount_cents from plans where active order by position limit 1`))!, trialEndsOn = status === 'essai' ? addDays(now, n.trialDays ?? (await setting<BillingRules>(db, 'facturation')).trialDays) : null, template = await core.asset('modeles/adjugo-reference.pptx');
+  // Une seule transaction : une ouverture qui échoue ne laisse pas une entreprise sans rôles, dont l'identifiant resterait pris.
+  const base = await db.tx(async (t) => {
     await t.insert('tenants', { id, slug: n.slug, name: n.name, kind: n.kind ?? 'client', status, sector: n.sector ?? null, sizeLabel: n.sizeLabel ?? null, country: n.country ?? 'FR', trialEndsOn, createdBy: n.createdBy ?? null });
     await t.insert('billing_profiles', { tenantId: id, legalName: n.name, country: n.country ?? 'FR' });
-    await t.insert('subscriptions', { id: newId('abo'), tenantId: id, planId: plan.id, status: status === 'essai' ? 'essai' : 'active', unitAmountCents: plan.unitAmountCents, startedOn: now, periodStart: now, periodEnd: trialEndsOn ?? periodFrom(now, now).end });
+    await t.insert('subscriptions', { id: newId('abo'), tenantId: id, planId: plan.id, status: status === 'essai' ? 'essai' : 'active', unitAmountCents: plan.unitAmountCents, periodAmountCents: plan.unitAmountCents, startedOn: now, periodStart: now, periodEnd: trialEndsOn ?? periodFrom(now, now).end, activatedAt: status === 'essai' ? null : new Date().toISOString() });
+    return t.under({ kind: 'entreprise', tenant: id }, (own) => installBase(own, template, n.name));
   });
-  const host = await core.at(id), base = await installBase(host.db, await core.asset('modeles/adjugo-reference.pptx'), n.name);
-  return { host, base };
+  return { host: await core.at(id), base };
+}
+/** Efface une entreprise dont l'ouverture n'a pas abouti. Réservé à ce cas : elle n'a encore ni facture ni contenu. */
+export async function discardTenant(core: Core, id: string): Promise<void> {
+  await emptyTenant(core.root, id);
+  await core.platform.q(`delete from tenants where id = $1 and not exists (select 1 from invoices where tenant_id = $1)`, [id]);
+  core.forget(id);
 }
