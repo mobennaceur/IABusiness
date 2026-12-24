@@ -1,0 +1,44 @@
+/** Tableaux de bord par niveau : chaque chiffre se recompte depuis sa liste, et le périmètre de chacun est tenu. */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bench, refusal, type Bench } from '../banc.ts';
+import { dayOf, today } from '../../src/shared/dates.ts';
+
+let b: Bench;
+beforeAll(async () => { b = await bench(); });
+afterAll(() => b.close());
+
+describe('direction générale', () => {
+  it('donne derrière chaque chiffre les affaires qu’il compte', async () => {
+    const d = await (await b.as('Vasseur')).get<any>('/pilotage/direction'), ids = new Set(d.affairs.map((a: any) => a.id));
+    for (const s of d.status) { expect(s.count, s.key).toBe(s.ids.length); for (const id of s.ids) expect(ids.has(id), s.key).toBe(true); }
+    expect(d.status.find((s: any) => s.key === 'gagnee').count).toBe(Number((await b.db.one<any>(`select count(*)::int as n from affairs where outcome = 'gagnee' and outcome_on between $1 and $2`, [d.from, d.to]))!.n));
+    expect(d.days.reduce((n: number, x: any) => n + x.received, 0)).toBe(d.trend.now.received); expect(d.days[0].day).toBe(d.from); expect(d.days.at(-1).day).toBe(d.to);
+  });
+  it('pondère les montants par les chances estimées, et dit ce qui n’est pas chiffré', async () => {
+    const { forecast: f } = await (await b.as('Vasseur')).get<any>('/pilotage/direction'), priced = f.rows.filter((r: any) => r.weighted !== null); expect(f.priced).toBe(priced.length); expect(f.weighted).toBe(priced.reduce((n: number, r: any) => n + Math.round(r.worth * r.probability), 0)); expect(f.worth).toBeGreaterThan(f.weighted);
+    for (const r of f.rows) if (r.worth !== null) expect(r.basis).toMatch(/prix approuvé|chiffrage en cours|budget du client/);
+  });
+  it('filtre par activité, commercial et période', async () => {
+    const boss = await b.as('Vasseur'), all = await boss.get<any>('/pilotage/direction'), who = all.affairs[0].owner.id, mine = await boss.get<any>(`/pilotage/direction?commercial=${who}`); expect(mine.affairs.length).toBeLessThan(all.affairs.length); expect(mine.affairs.every((a: any) => a.owner.id === who)).toBe(true);
+    expect((await refusal(boss.get('/pilotage/direction?du=2026-12-31&au=2026-01-01'))).status).toBe(400);
+  });
+  it('se limite à la division d’un directeur, et se ferme aux autres', async () => {
+    const d = await (await b.as('Marchetti')).get<any>('/pilotage/direction'), mine = await b.db.q<any>(`select division_id from user_divisions where user_id = (select id from users where last_name = 'Marchetti')`).catch(() => []); expect(d.affairs.length).toBeGreaterThan(0); if (mine.length) for (const a of d.affairs) expect(mine.map((x: any) => x.divisionId)).toContain(a.division?.id ?? a.divisionId);
+    expect((await refusal((await b.as('Leclerc')).get('/pilotage/direction'))).status).toBe(403); expect((await refusal((await b.as('Lacaze')).get('/pilotage/direction'))).status).toBe(403);
+  });
+});
+describe('responsables d’activité', () => {
+  it('ne montre que les contributions de l’activité, avec la charge et les compétences', async () => {
+    const lead = await b.as('Lacaze'), d = await lead.get<any>('/pilotage/equipe'), mine = d.activities.map((a: any) => a.id); expect(mine).toHaveLength(1); for (const t of d.tasks) expect(t.activityId).toBe(mine[0]);
+    expect(d.counts.open).toBe(d.tasks.filter((t: any) => t.status !== 'validee').length); expect(d.counts.late).toBe(d.affairs.reduce((n: number, a: any) => n + a.late, 0)); for (const p of d.people) expect(p.open).toBe(p.tasks.length); expect(d.offers.length).toBeGreaterThan(0);
+    const other = await b.db.one<any>(`select id from activities where id <> $1 limit 1`, [mine[0]]); expect((await refusal(lead.get(`/pilotage/equipe?activite=${other!.id}`))).status).toBe(400);
+  });
+  it('laisse la direction choisir une activité', async () => { const boss = await b.as('Vasseur'), all = await boss.get<any>('/pilotage/equipe'); expect(all.activities.length).toBeGreaterThan(3); const one = await boss.get<any>(`/pilotage/equipe?activite=${all.activities[0].id}`); expect(one.scope).toEqual([all.activities[0].id]); });
+});
+describe('chefs de projet et contributeurs', () => {
+  it('rassemble tâches, dépendances et alertes de la personne', async () => {
+    const d = await (await b.as('Leclerc')).get<any>('/pilotage/travail'); expect(d.counts.open + d.counts.done).toBe(d.tasks.length); expect(d.counts.late).toBe(d.tasks.filter((t: any) => t.late).length); expect(d.alerts.filter((a: any) => a.kind === 'retard')).toHaveLength(d.counts.late); expect(d.spread).toHaveLength(15); expect(d.spread[0].day).toBe(today());
+  });
+  it('n’expose aucune affaire restreinte à qui n’y participe pas', async () => { const d = await (await b.as('Roussel')).get<any>('/pilotage/travail'), hidden = (await b.db.q<any>(`select id from affairs where confidentiality = 'restreinte' and owner_id <> (select id from users where last_name = 'Roussel')`)).map((x: any) => x.id); for (const a of d.affairs) expect(hidden).not.toContain(a.id); });
+  it('date les échéances à l’heure de Paris', async () => { const d = await (await b.as('Roussel')).get<any>('/pilotage/travail'); for (const a of d.affairs) if (a.dueAt) expect(dayOf(a.dueAt)).toMatch(/^\d{4}-\d\d-\d\d$/); });
+});

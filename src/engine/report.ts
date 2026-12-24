@@ -1,6 +1,10 @@
 /** Rapports : un même contenu, écrit une fois, rendu en PDF, en Word ou en classeur. Les graphiques sont tracés, pas photographiés. */
 import { formatDay, type Day } from '@shared/dates.ts';
 import { num } from '@shared/format.ts';
+import { compose, type PlacedSlide } from './deck/layout.ts';
+import type { SlideContent } from './deck/model.ts';
+import { writeDeck } from './deck/pptx.ts';
+import type { TemplateAnalysis } from './deck/template.ts';
 import { writeDocx, type Block as DocxBlock } from './documents/docx-writer.ts';
 import { A4, Pdf, type Fonts, type Picture, type Weight } from './pdf.ts';
 import { writeWorkbook, type Cell as SheetCell, type Sheet } from './xlsx.ts';
@@ -10,8 +14,8 @@ export type Block =
   | { t: 'h1' | 'h2' | 'h3' | 'p' | 'note'; text: string }
   | { t: 'list'; items: string[]; ordered?: boolean }
   | { t: 'facts'; items: { label: string; value: string; hint?: string }[] }
-  | { t: 'table'; title?: string; head: string[]; rows: Cell[][]; widths?: number[]; right?: number[]; /** Dernière ligne en total. */ total?: boolean; /** Format des nombres d'une colonne. */ formats?: Record<number, 'euro' | 'pct' | 'jours'> }
-  | { t: 'bars'; title?: string; items: { label: string; value: number; text?: string; color?: string }[]; max?: number }
+  | { t: 'table'; title?: string; head: string[]; rows: Cell[][]; widths?: number[]; right?: number[]; /** Colonnes gardées dans une présentation, six au plus. */ slide?: number[]; /** Ce qu'une présentation retient du tableau : son titre et ses lignes. Sans ligne, le tableau reste au rapport. */ pick?: { title: string; rows: Cell[][] }; /** Dernière ligne en total. */ total?: boolean; /** Format des nombres d'une colonne. */ formats?: Record<number, 'euro' | 'pct' | 'jours'> }
+  | { t: 'bars'; title?: string; items: { label: string; value: number; text?: string; color?: string; /** Série à laquelle la barre appartient. */ group?: string }[]; max?: number }
   | { t: 'columns' | 'lines'; title?: string; labels: string[]; series: { name: string; color: string; values: (number | null)[] }[]; unit?: string }
   | { t: 'ring'; title?: string; items: { label: string; value: number; color: string }[]; center?: string }
   | { t: 'steps'; items: { title: string; text: string }[] }
@@ -43,12 +47,19 @@ export class Flow {
     }
   }
   title(text: string, level: 1 | 2 | 3): void {
-    const size = [17, 13, 11][level - 1]!, lines = this.d.wrap(text, this.w, size, 'bold'); this.need(size * 1.3 * lines.length + 56); this.y += [22, 14, 8][level - 1]!;
+    const size = [17, 13, 11][level - 1]!, lines = this.d.wrap(text, this.w, size, 'bold'); this.need(size * 1.3 * lines.length + [120, 84, 56][level - 1]!); this.y += [22, 14, 8][level - 1]!;
     if (level < 3) this.d.mark(text, this.y - 4, level - 1);
     for (const l of lines) { this.y += size * 1.25; this.d.text(this.x, this.y, l, { size, weight: 'bold', color: level === 1 ? INDIGO : INK }); } this.y += [9, 6, 4][level - 1]!;
   }
+  /** Aucune colonne n'est plus étroite que son plus long mot : une date ou un montant ne se coupe pas. L'espace manquant se prend sur les colonnes larges. */
+  private columns(want: number[], b: Extract<Block, { t: 'table' }>, size: number, pad: number): number[] {
+    const token = (t: string, weight: Weight) => Math.max(0, ...t.split(/[ \n]+/).map((x) => this.d.width(x, size, weight))), least = b.head.map((h, i) => Math.min(this.w * 0.4, Math.max(token(h, 'medium'), ...b.rows.slice(0, 300).map((r) => token(show(r[i] ?? null, b.formats?.[i]), 'regular'))) + pad * 2 + 1)), floor = least.reduce((a, x) => a + x, 0);
+    if (floor >= this.w) return least.map((x) => (x / floor) * this.w);
+    const w = want.map((x, i) => Math.max(x, least[i]!)), over = w.reduce((a, x) => a + x, 0) - this.w, slack = w.reduce((a, x, i) => a + x - least[i]!, 0);
+    return over > 0 ? w.map((x, i) => x - ((x - least[i]!) / slack) * over) : w.map((x) => x - over / w.length);
+  }
   table(b: Extract<Block, { t: 'table' }>): void {
-    const { d } = this, size = 8.6, pad = 6, total = (b.widths ?? b.head.map(() => 1)).reduce((a, x) => a + x, 0), w = (b.widths ?? b.head.map(() => 1)).map((x) => (x / total) * this.w), right = new Set(b.right ?? b.head.flatMap((_, i) => (b.rows.length && b.rows.every((r) => r[i] === null || typeof r[i] === 'number') ? [i] : [])));
+    const { d } = this, size = 8.6, pad = 6, total = (b.widths ?? b.head.map(() => 1)).reduce((a, x) => a + x, 0), w = this.columns((b.widths ?? b.head.map(() => 1)).map((x) => (x / total) * this.w), b, size, pad), right = new Set(b.right ?? b.head.flatMap((_, i) => (b.rows.length && b.rows.every((r) => r[i] === null || typeof r[i] === 'number') ? [i] : [])));
     if (b.title) { this.need(60); this.y += 15; d.text(this.x, this.y, b.title, { size: 10.5, weight: 'bold' }); this.y += 5; }
     const row = (cells: Cell[], o: { head?: boolean; strong?: boolean } = {}) => {
       const text = cells.map((c, i) => d.wrap(show(c, b.formats?.[i]), w[i]! - pad * 2, size, o.head || o.strong ? 'medium' : 'regular')), h = Math.max(...text.map((t) => t.length)) * size * 1.38 + pad * 1.5;
@@ -71,8 +82,8 @@ export class Flow {
   chart(b: Extract<Block, { t: 'columns' | 'lines' }>): void {
     const { d } = this, h = 130, x0 = this.x + 34, w = this.w - 40; this.need(h + 60); if (b.title) { this.y += 15; d.text(this.x, this.y, b.title, { size: 10.5, weight: 'bold' }); } this.y += 14;
     let lx = this.x; if (b.series.length > 1) { for (const s of b.series) { d.circle(lx + 3, this.y - 3, 3, { fill: s.color }); d.text(lx + 10, this.y, s.name, { size: 8.4, color: SOFT }); lx += 22 + d.width(s.name, 8.4); } this.y += 10; }
-    const top = Math.max(...b.series.flatMap((s) => s.values.map((v) => v ?? 0)), 1), unit = 10 ** Math.floor(Math.log10(top)), max = [1, 2, 2.5, 5, 10].map((k) => k * unit).find((k) => k >= top)!, at = (v: number) => this.y + h - (v / max) * h, step = w / b.labels.length;
-    for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; d.line(x0, at(v), x0 + w, at(v), i ? RULE : SLATE, 0.5); d.text(x0 - 5, at(v) + 3, num(Math.round(v * 10) / 10), { size: 7.6, color: SOFT, align: 'right' }); }
+    const top = Math.max(...b.series.flatMap((s) => s.values.map((v) => v ?? 0)), 1), unit = 10 ** Math.floor(Math.log10(top)), whole = b.series.every((s) => s.values.every((v) => v === null || Number.isInteger(v))), max = (whole && top <= 10 ? [1, 2, 4, 5, 8, 10] : [1, 2, 2.5, 5, 10].map((k) => k * unit)).find((k) => k >= top)!, ticks = whole && max <= 10 ? (max > 5 ? max / 2 : max) : 4, at = (v: number) => this.y + h - (v / max) * h, step = w / b.labels.length;
+    for (let i = 0; i <= ticks; i++) { const v = (max / ticks) * i; d.line(x0, at(v), x0 + w, at(v), i ? RULE : SLATE, 0.5); d.text(x0 - 5, at(v) + 3, num(Math.round(v * 10) / 10), { size: 7.6, color: SOFT, align: 'right' }); }
     if (b.t === 'columns') { const n = b.series.length, bw = Math.min((step * 0.62) / n, 22); b.series.forEach((s, k) => s.values.forEach((v, i) => { if (v) d.rect(x0 + step * i + (step - bw * n) / 2 + k * bw, at(v), bw - 1.5, this.y + h - at(v), { fill: s.color, radius: 2 }); })); }
     else for (const s of b.series) { let run: [number, number][] = []; const flush = () => { if (run.length > 1) d.path(run, { stroke: s.color, width: 1.8 }); else if (run.length) d.circle(run[0]![0], run[0]![1], 2, { fill: s.color }); run = []; }; s.values.forEach((v, i) => { if (v === null) flush(); else run.push([x0 + step * (i + 0.5), at(v)]); }); flush(); }
     const skip = Math.ceil(b.labels.length / 14); b.labels.forEach((l, i) => { if (i % skip === 0) d.text(x0 + step * (i + 0.5), this.y + h + 12, l, { size: 7.6, color: SOFT, align: 'center', max: step * skip }); }); this.y += h + 26;
@@ -80,7 +91,7 @@ export class Flow {
   ring(b: Extract<Block, { t: 'ring' }>): void {
     const { d } = this, total = b.items.reduce((n, i) => n + i.value, 0) || 1, h = Math.max(112, b.items.length * 17 + 20); this.need(h + 34); if (b.title) { this.y += 15; d.text(this.x, this.y, b.title, { size: 10.5, weight: 'bold' }); this.y += 6; }
     const cx = this.x + 56, cy = this.y + h / 2; let from = 0; d.ring(cx, cy, 46, 33, 0, 1, PALE); for (const i of b.items) { const share = i.value / total; d.ring(cx, cy, 46, 33, from, from + share, i.color); from += share; } if (b.center) d.text(cx, cy + 6, b.center, { size: 17, weight: 'bold', align: 'center' });
-    b.items.forEach((i, k) => { const y = this.y + h / 2 - (b.items.length - 1) * 8.5 + k * 17; d.circle(this.x + 134, y - 3, 3.5, { fill: i.color }); d.text(this.x + 144, y, i.label, { size: 9.2, max: this.w - 240 }); d.text(this.x + this.w, y, `${num(i.value)}, ${num(Math.round((i.value / total) * 100))} %`, { size: 9.2, weight: 'medium', align: 'right' }); }); this.y += h + 12;
+    b.items.forEach((i, k) => { const y = this.y + h / 2 - (b.items.length - 1) * 8.5 + k * 17; d.circle(this.x + 134, y - 3, 3.5, { fill: i.color }); d.text(this.x + 144, y, i.label, { size: 9.2, max: this.w - 240 }); d.text(this.x + this.w, y, `${num(i.value)} (${num(Math.round((i.value / total) * 100))} %)`, { size: 9.2, weight: 'medium', align: 'right' }); }); this.y += h + 12;
   }
   steps(items: { title: string; text: string }[]): void { items.forEach((s, i) => { this.need(46); const top = this.y; this.d.circle(this.x + 10, top + 14, 10, { fill: INDIGO }); this.d.text(this.x + 10, top + 17.5, String(i + 1), { size: 9.5, weight: 'bold', color: '#ffffff', align: 'center' }); this.y = top + 4; this.prose(s.title, { weight: 'bold', x: this.x + 30, size: 10.5, after: 0 }); if (s.text) this.prose(s.text, { x: this.x + 30, size: 9.6, after: 6 }); else this.y += 6; }); }
   list(items: string[], ordered = false): void { items.forEach((t, i) => { this.need(16); const y = this.y; if (ordered) this.d.text(this.x + 12, y + 15, `${i + 1}.`, { size: 10, weight: 'medium', align: 'right', color: INDIGO }); else this.d.circle(this.x + 8, y + 11.6, 1.7, { fill: INDIGO }); this.prose(t, { x: this.x + 19, after: 2.5 }); }); this.y += 6; }
@@ -119,4 +130,36 @@ export function reportXlsx(r: Report): Promise<Uint8Array> {
   for (const b of r.blocks) { if (b.t === 'h1' || b.t === 'h2') section = b.text; else if (b.t === 'table') put(b.title ?? section, b.head, b.rows, b.widths, b.total); else if (b.t === 'facts') put(`${section}, chiffres`, ['Indicateur', 'Valeur', 'Précision'], b.items.map((i) => [i.label, i.value, i.hint ?? null]), [2, 1, 2]); else if (b.t === 'bars') put(b.title ?? section, ['Élément', 'Valeur'], b.items.map((i) => [i.label, i.value]), [3, 1]); else if (b.t === 'ring') put(b.title ?? section, ['Élément', 'Nombre'], b.items.map((i) => [i.label, i.value]), [3, 1]); else if (b.t === 'columns' || b.t === 'lines') put(b.title ?? section, ['Période', ...b.series.map((s) => s.name)], b.labels.map((l, i) => [l, ...b.series.map((s) => s.values[i] ?? null)])); }
   if (!sheets.length) put(r.title, ['Contenu'], r.blocks.flatMap((b) => ('text' in b ? [[b.text]] : [])), [1]);
   return writeWorkbook(sheets, { title: r.title, author: r.author });
+}
+
+/* ---------- CSV ---------- */
+const csvCell = (c: Cell): string => { const s = c === null ? '' : typeof c === 'number' ? String(c).replace('.', ',') : /^[=+\-@\t]/.test(c) ? `'${c}` : c; return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+/** Séparateur point-virgule et marque d'encodage : le fichier s'ouvre tel quel dans un tableur français. Une cellule qui commence comme une formule est neutralisée. */
+export const csvOf = (rows: Cell[][]): Uint8Array => new TextEncoder().encode(`\ufeff${rows.map((r) => r.map(csvCell).join(';')).join('\r\n')}\r\n`);
+/** Le plus grand tableau du rapport : c'est lui qu'on ouvre en CSV. */
+export function reportCsv(r: Report): Uint8Array {
+  const tables = r.blocks.filter((b): b is Extract<Block, { t: 'table' }> => b.t === 'table').sort((a, b) => b.rows.length - a.rows.length), t = tables[0];
+  return csvOf(t ? [t.head, ...t.rows] : [[r.title]]);
+}
+
+/* ---------- Présentation ---------- */
+/** Les mêmes données en diapositives : un message par diapositive, chiffres, graphiques et tableaux ; les paragraphes restent au rapport. */
+export async function reportPptx(r: Report, o: { template: Uint8Array; analysis: TemplateAnalysis }): Promise<Uint8Array> {
+  const slides: PlacedSlide[] = [{ section: null, title: r.title, content: { kind: 'couverture', subtitle: r.subtitle?.slice(0, 200) ?? r.firm, date: formatDay(r.date, 'plein') } }], cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+  let section = 'Synthèse', title = 'Synthèse', prose: string[] = [], filled = true;
+  const add = (t: string, content: SlideContent) => { slides.push({ section, title: cut(t, 60), content }); filled = true; }, flush = () => { if (!filled && prose.length) add(title, { kind: 'points', items: prose.slice(0, 8).map((x) => ({ text: cut(x.replace(/\*\*/g, ''), 160) })) }); prose = []; };
+  for (const b of r.blocks) {
+    if (b.t === 'h1' || b.t === 'h2' || b.t === 'h3') { flush(); if (b.t === 'h1') section = cut(b.text, 60); title = b.text; filled = false; }
+    else if (b.t === 'p') prose.push(b.text);
+    else if (b.t === 'list') add(title, { kind: 'points', items: b.items.slice(0, 24).map((x) => ({ text: cut(x.replace(/\*\*/g, ''), 160) })) });
+    else if (b.t === 'facts') for (let i = 0; i < b.items.length; i += 6) add(title, { kind: 'chiffres', items: b.items.slice(i, i + 6).map((x) => ({ value: cut(x.value, 24), label: cut([x.label, x.hint].filter(Boolean).join(', '), 160) })) });
+    else if (b.t === 'table' && (b.pick?.rows ?? b.rows).length) { const keep = (b.slide ?? b.head.map((_, i) => i)).slice(0, 6); add(b.pick?.title ?? b.title ?? title, { kind: 'tableau', columns: keep.map((i) => cut(b.head[i]!, 60)), rows: (b.pick?.rows ?? b.rows).slice(0, 60).map((x) => keep.map((i) => cut(show(x[i] ?? null, b.formats?.[i]), 400))), total: b.total }); }
+    else if ((b.t === 'bars' || b.t === 'ring') && b.items.length) { const items = b.items.slice(0, 24) as { label: string; value: number; text?: string; group?: string }[], groups = [...new Set(items.map((i) => i.group ?? b.title ?? title))].slice(0, 3); add(b.title ?? title, { kind: 'graphique', form: 'barres', labels: items.map((i) => cut(i.label, 80)), series: groups.map((g) => ({ name: cut(g, 60), values: items.map((i) => ((i.group ?? b.title ?? title) === g ? i.value : null)) })), ...(items.some((i) => i.text) ? { texts: items.map((i) => cut(i.text ?? num(i.value), 24)) } : {}) }); }
+    else if ((b.t === 'columns' || b.t === 'lines') && b.labels.length) add(b.title ?? title, { kind: 'graphique', form: 'colonnes', labels: b.labels.slice(-24), series: b.series.slice(0, 3).map((x) => ({ name: cut(x.name, 60), values: x.values.slice(-24) })), unit: b.unit });
+    else if (b.t === 'steps' && b.items.length > 1 && b.items.length <= 4) add(title, { kind: 'colonnes', columns: b.items.map((x) => ({ title: cut(x.title, 80), items: x.text.split(', ').slice(0, 12).map((y) => cut(y, 260)) })) });
+    else if (b.t === 'steps' && b.items.length > 4) add(title, { kind: 'etapes', steps: b.items.slice(0, 8).map((x) => ({ title: cut(x.title, 80), items: [cut(x.text, 200)] })) });
+  }
+  flush();
+  if (new Set(slides.map((x) => x.section).filter(Boolean)).size > 2) slides.splice(1, 0, { section: null, title: 'Sommaire', content: { kind: 'sommaire' } });
+  return writeDeck({ template: o.template, analysis: o.analysis, scenes: compose(slides, o.analysis.frame, {}), images: {}, meta: { title: r.title, author: r.author, footer: [r.firm, r.confidentiality].filter(Boolean).join(', ') } });
 }

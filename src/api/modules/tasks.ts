@@ -147,7 +147,7 @@ async function setDependencies(c: Ctx, taskId: string, dependsOn: string[]): Pro
   try { topological(all.map((x) => x.id), edges); } catch (e) { if (e instanceof CycleError) { const names = await c.db.q<any>(`select code from tasks where id = any($1::text[]) order by code`, [e.ids]); throw conflict(`Ces dépendances forment une boucle entre ${names.map((x) => x.code).join(', ')}.`); } throw e; }
 }
 
-const DELIV = `coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'title', d.title, 'section', d.section, 'status', d.status, 'required', d.required, 'currentVersion', d.current_version, 'validatedVersion', d.validated_version) order by d.position) from deliverables d where d.task_id = t.id), '[]') as deliverables`;
+export const DELIV = `coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'title', d.title, 'section', d.section, 'status', d.status, 'required', d.required, 'currentVersion', d.current_version, 'validatedVersion', d.validated_version) order by d.position) from deliverables d where d.task_id = t.id), '[]') as deliverables`;
 /** Les échanges sur un prix ou une proposition citent des montants : ils suivent le droit de l'objet commenté. */
 const DISCUSS: Record<string, Permission[]> = { audit: ['audit.lancer', 'audit.decider', 'chiffrage.valider'], chiffrage: ['chiffrage.voir'], proposition: ['chiffrage.voir'] };
 async function mayDiscuss(c: Ctx<any, any>, type: string, id: string): Promise<void> {

@@ -1,6 +1,6 @@
 /** Mise en page. Chaque texte est mesuré avant d'être posé : on répartit sur plusieurs diapositives plutôt que de réduire sous le plancher de lisibilité. */
 import { addDays, diffDays, formatDay } from '@shared/dates.ts';
-import { euros } from '@shared/format.ts';
+import { euros, num } from '@shared/format.ts';
 import { fontScale, textWidth, wrap } from './metrics.ts';
 import type { Color, Element, Para, Scene, SlideContent } from './model.ts';
 
@@ -195,6 +195,19 @@ function price(c: Extract<SlideContent, { kind: 'prix' }>, f: Frame, m: Measure)
   return t.map((pg, i) => ({ dense: pg.dense || (i === 0 && !r.ok), elements: i ? pg.elements : [...pg.elements, text('Conditions', X, f.y, nw, Math.min(f.h, r.h + 6), r.paras)] }));
 }
 
+const FILLS: Color[] = [{ c: 'accent' }, { c: 'strong' }, { c: 'soft', tint: 0.1 }];
+/** Graphique en formes natives : chaque barre se sélectionne et se modifie dans PowerPoint. Les valeurs sont écrites, l'axe devient inutile. */
+function chart(c: Extract<SlideContent, { kind: 'graphique' }>, f: Frame, m: Measure): Page[] {
+  const values = c.series.flatMap((s) => s.values.map((v) => Math.abs(v ?? 0))), top = Math.max(...values, 0) || 1, say = (v: number | null) => (v === null ? '' : `${num(Math.round(v * 10) / 10)}${c.unit ? ` ${c.unit}` : ''}`), legend = c.series.length > 1, head = legend ? 34 : 0;
+  const names = (): Element[] => (legend ? c.series.flatMap((s, i) => { const x = f.x + c.series.slice(0, i).reduce((a, q) => a + m.width(q.name, 14) + 46, 0); return [block(`Repère ${s.name}`, x, f.y + 5, 14, 14, { fill: FILLS[i], shape: 'rect' }), text(`Série ${s.name}`, x + 20, f.y, m.width(s.name, 14) + 12, 24, [p(s.name, 14)], 'ctr')]; }) : []);
+  if (c.form === 'barres') {
+    const per = Math.floor((f.h - head) / 34), lw = Math.min(f.w * 0.36, Math.max(...c.labels.map((l) => m.width(l, 15))) + 16), row = (i: number) => { const j = Math.max(0, c.series.findIndex((q) => q.values[i] !== null && q.values[i] !== undefined)), v = c.series[j]!.values[i] ?? null; return { j, v, said: c.texts?.[i] ?? say(v) }; }, room = f.w - lw - Math.max(...c.labels.map((_, i) => m.width(row(i).said, 15, true))) - 24;
+    return chunk(c.labels.map((label, i) => ({ label, ...row(i) })), per).map((rows) => { const rh = Math.min(50, (f.h - head) / rows.length), els = [...names(), ...rows.flatMap((r, i) => { const y = f.y + head + i * rh, w = Math.max(2, ((r.v ?? 0) / top) * room); return [text(`Libellé ${r.label}`, f.x, y, lw, rh, [p(r.label, m.width(r.label, 15) > lw - 8 ? 14 : 15)], 'ctr'), block(`Barre ${r.label}`, f.x + lw, y + rh * 0.24, w, rh * 0.52, { fill: FILLS[r.j], shape: 'rect' }), text(`Valeur ${r.label}`, f.x + lw + w + 8, y, f.w - lw - w - 8, rh, [p(r.said, 15, { bold: true, color: NAVY })], 'ctr')]; })]; return { elements: settle(els, head + rows.length * rh, f), dense: false }; });
+  }
+  const per = Math.max(4, Math.min(c.labels.length, Math.floor(f.w / (c.series.length * 26 + 30)))), base = f.y + f.h - 34, tall = f.h - head - 34 - 26;
+  return chunk(c.labels.map((label, i) => ({ label, v: c.series.map((s) => s.values[i] ?? null) })), per).map((cols) => { const cw = f.w / cols.length, bw = Math.min(46, (cw * 0.68) / c.series.length); return { dense: false, elements: [...names(), { t: 'line', name: 'Base', points: [[f.x, base], [f.x + f.w, base]], color: EDGE, sw: 1 } as Element, ...cols.flatMap((k, i) => { const cx = f.x + i * cw + cw / 2, left = cx - (bw * c.series.length) / 2; return [...k.v.flatMap((v, j) => { const h = Math.max(v ? 2 : 0, (Math.abs(v ?? 0) / top) * tall), x = left + j * bw; return v === null ? [] : [block(`Colonne ${k.label}, ${c.series[j]!.name}`, x + 1.5, base - h, bw - 3, h, { fill: FILLS[j], shape: 'rect' }), ...(!v && c.series.length > 1 ? [] : [text(`Valeur ${k.label}, ${c.series[j]!.name}`, x - 14, base - h - 24, bw + 28, 22, [p(num(Math.round(v * 10) / 10), 14, { bold: true, align: 'ctr', color: NAVY })], 'b')])]; }), text(`Libellé ${k.label}`, cx - cw / 2, base + 6, cw, 26, [p(k.label, 14, { align: 'ctr' })])]; })] }; });
+}
+
 export interface PlacedSlide { id?: string; section: string | null; title: string; content: SlideContent; /** Titre choisi par une personne : il remplace le nom de la rubrique quand la diapositive y est seule. */ own?: boolean }
 /** Compose le deck : numérotation des titres, sommaire cohérent, répartition des contenus denses. */
 export function compose(slides: PlacedSlide[], f: Frame, sections: Record<string, string>): Scene[] {
@@ -213,7 +226,7 @@ export function compose(slides: PlacedSlide[], f: Frame, sections: Record<string
       out.push({ ...base, role: 'contenu', title: s.title, dense: false, elements: order.flatMap((k, i) => { const x = f.x + Math.floor(i / per) * (cw + 40), y = f.y + 6 + (i % per) * rh; return [text(`Numéro ${i + 1}`, x, y, 46, rh, [p(String(i + 1), 26, { bold: true, color: { c: 'accent' } })], 'ctr'), text(`Section ${i + 1}`, x + 52, y, cw - 52, rh, [p(label(k), 19, { color: NAVY })], 'ctr')]; }) });
       continue;
     }
-    const pages = c.kind === 'points' ? points(c, f, m) : c.kind === 'colonnes' ? columns(c, f, m) : c.kind === 'chiffres' ? figures(c, f, m) : c.kind === 'couches' ? layers(c, f, m) : c.kind === 'etapes' ? steps(c, f, m) : c.kind === 'calendrier' ? gantt(c, f, m) : c.kind === 'gouvernance' ? governance(c, f, m) : c.kind === 'equipe' ? team(c, f, m) : c.kind === 'tableau' ? table(c, f, m) : price(c, f, m);
+    const pages = c.kind === 'points' ? points(c, f, m) : c.kind === 'colonnes' ? columns(c, f, m) : c.kind === 'chiffres' ? figures(c, f, m) : c.kind === 'couches' ? layers(c, f, m) : c.kind === 'etapes' ? steps(c, f, m) : c.kind === 'calendrier' ? gantt(c, f, m) : c.kind === 'gouvernance' ? governance(c, f, m) : c.kind === 'equipe' ? team(c, f, m) : c.kind === 'tableau' ? table(c, f, m) : c.kind === 'graphique' ? chart(c, f, m) : price(c, f, m);
     const k = (count.get(s.section ?? '') ?? 0) + 1;
     if (s.section) count.set(s.section, k);
     const alone = (size.get(s.section ?? '') ?? 1) < 2, heading = !n ? s.title : alone ? `${n} ${label(s.section!)}` : `${n}.${k} ${s.title}`;

@@ -15,11 +15,12 @@ export const slideContent = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('gouvernance'), client: z.object({ name: s(80), roles: z.array(s(90)).max(6) }), firm: z.object({ name: s(80), roles: z.array(s(90)).max(6) }), bodies: z.array(z.object({ name: s(80).min(1), frequency: s(60), purpose: s(200) })).min(1).max(5) }),
   z.object({ kind: z.literal('equipe'), members: z.array(z.object({ role: s(80).min(1), name: s(80).optional(), profile: s(240) })).min(1).max(12) }),
   z.object({ kind: z.literal('tableau'), columns: z.array(s(60)).min(1).max(6), rows: z.array(z.array(s(400))).max(60), total: z.boolean().optional() }),
+  z.object({ kind: z.literal('graphique'), form: z.enum(['barres', 'colonnes']), labels: z.array(s(80).min(1)).min(1).max(24), series: z.array(z.object({ name: s(60).min(1), values: z.array(z.number().nullable()).max(24) })).min(1).max(3), unit: s(12).optional(), /** Valeurs déjà écrites, quand le nombre seul ne suffit pas. */ texts: z.array(s(24)).max(24).optional() }),
   z.object({ kind: z.literal('prix'), lines: z.array(z.object({ label: s(140).min(1), detail: s(200).optional(), amount: z.number() })).min(1).max(20), total: z.number(), totalLabel: s(80), notes: z.array(s(240)).max(6) }),
   z.object({ kind: z.literal('cloture'), subtitle: s(200).optional() }),
 ]);
-/** Formes que l'application pose seule : l'ossature du document et le prix, qui vient du chiffrage approuvé. */
-export const RESERVED_KINDS = ['couverture', 'sommaire', 'intercalaire', 'prix', 'cloture'] as const;
+/** Formes que l'application pose seule : l'ossature du document, les graphiques tirés des données et le prix, qui vient du chiffrage approuvé. */
+export const RESERVED_KINDS = ['couverture', 'sommaire', 'intercalaire', 'graphique', 'prix', 'cloture'] as const;
 const isReserved = (k: string): boolean => (RESERVED_KINDS as readonly string[]).includes(k);
 /** Contenu demandé à Claude : il ne peut ni poser une couverture, ni écrire un prix. */
 export const writtenContent = z.discriminatedUnion('kind', slideContent.options.filter((o) => !isReserved(o.shape.kind.value)) as unknown as [(typeof slideContent.options)[3], ...(typeof slideContent.options)[number][]]);
@@ -27,7 +28,7 @@ export type SlideContent = z.infer<typeof slideContent>;
 export type SlideKind = SlideContent['kind'];
 export const SLIDE_KINDS: Record<SlideKind, string> = {
   couverture: 'Couverture', sommaire: 'Sommaire', intercalaire: 'Intercalaire', points: 'Points clés', colonnes: 'Colonnes', chiffres: 'Chiffres clés', couches: 'Architecture en couches', etapes: 'Étapes',
-  calendrier: 'Calendrier', gouvernance: 'Gouvernance', equipe: 'Équipe', tableau: 'Tableau', prix: 'Prix', cloture: 'Clôture',
+  calendrier: 'Calendrier', gouvernance: 'Gouvernance', equipe: 'Équipe', tableau: 'Tableau', graphique: 'Graphique', prix: 'Prix', cloture: 'Clôture',
 };
 export interface SlideDraft { kind: SlideKind; section: string | null; title: string; content: SlideContent; sources: { type: string; id: string; label: string }[]; notes?: string | null }
 

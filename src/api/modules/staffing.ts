@@ -83,7 +83,7 @@ function rowsToConsultants(rows: CellValue[][]): { people: any[]; errors: string
 }
 /** Une disponibilité importée est une déclaration. Seule une personne habilitée la confirme. */
 /** Une disponibilité reçue d'ailleurs reste « supposée », même annoncée confirmée : seule une personne identifiée dans l'application la confirme. */
-async function upsertConsultants(db: Db, source: string, people: any[]): Promise<{ created: number; updated: number }> {
+export async function upsertConsultants(db: Db, source: string, people: any[]): Promise<{ created: number; updated: number }> {
   let created = 0, updated = 0;
   for (const p of people) {
     const old = await db.one<any>(`select id, availability, available_from from consultants where source = $1 and external_ref = $2`, [source, p.externalRef]), row = { ...p, source, searchText: search(p), updatedAt: new Date().toISOString(), availability: p.availability === 'inconnue' || (!p.availability && !p.availableFrom) ? 'inconnue' : 'declaree', availabilityBy: null, availabilityAt: null, ...(p.availability === 'confirmee' ? { availabilityNote: `Annoncée confirmée par la source${p.availabilityNote ? ` : ${p.availabilityNote}` : ''}` } : {}) } as Record<string, unknown>;

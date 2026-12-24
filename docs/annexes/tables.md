@@ -2,7 +2,7 @@
 
 > Page produite par `npm run docs:api` à partir du code. Ne pas la modifier à la main.
 
-55 tables. Les schémas de relations et les règles de gestion sont dans [modele-de-donnees.md](../modele-de-donnees.md).
+101 tables. Les schémas de relations et les règles de gestion sont dans [modele-de-donnees.md](../modele-de-donnees.md).
 
 ## settings
 
@@ -12,6 +12,7 @@
 | `value` | jsonb | oui |  |
 | `updated_at` | timestamptz | oui |  |
 | `updated_by` | text |  |  |
+| `tenant_id` | text | oui | clé primaire ; → tenants, supprimé avec elle |
 
 ## divisions
 
@@ -20,11 +21,12 @@
 | `id` | text | oui | clé primaire |
 | `code` | text | oui |  |
 | `name` | text | oui |  |
-| `director_id` | text |  | → users, vidé à sa suppression |
+| `director_id` | text |  |  |
 | `active` | boolean | oui |  |
 | `position` | integer | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (code).
+Unicité : (tenant_id, code) ; (tenant_id, id).
 
 ## activities
 
@@ -33,14 +35,15 @@ Unicité : (code).
 | `id` | text | oui | clé primaire |
 | `key` | text | oui |  |
 | `name` | text | oui |  |
-| `division_id` | text |  | → divisions |
-| `lead_id` | text |  | → users, vidé à sa suppression |
+| `division_id` | text |  |  |
+| `lead_id` | text |  |  |
 | `color` | integer | oui |  |
 | `description` | text |  |  |
 | `active` | boolean | oui |  |
 | `position` | integer | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (key).
+Unicité : (tenant_id, id) ; (tenant_id, key).
 
 ## users
 
@@ -51,8 +54,8 @@ Unicité : (key).
 | `first_name` | text | oui |  |
 | `last_name` | text | oui |  |
 | `job_title` | text |  |  |
-| `division_id` | text |  | → divisions |
-| `activity_id` | text |  | → activities |
+| `division_id` | text |  |  |
+| `activity_id` | text |  |  |
 | `active` | boolean | oui |  |
 | `password_hash` | text |  |  |
 | `failed_logins` | integer | oui |  |
@@ -60,8 +63,22 @@ Unicité : (key).
 | `last_login_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
 | `must_change_password` | boolean | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `licensed` | boolean | oui |  |
+| `phone` | text |  |  |
+| `photo_key` | text |  |  |
+| `presence` | text | oui | `disponible`, `occupe`, `absent` |
+| `presence_note` | text |  |  |
+| `away_from` | date |  |  |
+| `away_until` | date |  |  |
+| `totp_secret` | text |  |  |
+| `totp_confirmed_at` | timestamptz |  |  |
+| `recovery_codes` | jsonb | oui |  |
+| `sso_subject` | text |  |  |
+| `preferences` | jsonb | oui |  |
+| `anonymised_at` | timestamptz |  |  |
 
-Unicité : (email).
+Unicité : (tenant_id, id).
 
 ## roles
 
@@ -73,28 +90,34 @@ Unicité : (email).
 | `description` | text |  |  |
 | `system` | boolean | oui |  |
 | `permissions` | text[] | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (key).
+Unicité : (tenant_id, id) ; (tenant_id, key).
 
 ## user_roles
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
-| `user_id` | text | oui | clé primaire ; → users, supprimé avec elle |
-| `role_id` | text | oui | clé primaire ; → roles, supprimé avec elle |
+| `user_id` | text | oui | clé primaire |
+| `role_id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## sessions
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `user_id` | text | oui | → users, supprimé avec elle |
+| `user_id` | text | oui |  |
 | `created_at` | timestamptz | oui |  |
 | `last_seen_at` | timestamptz | oui |  |
 | `expires_at` | timestamptz | oui |  |
 | `revoked_at` | timestamptz |  |  |
 | `user_agent` | text |  |  |
 | `ip` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `method` | text | oui |  |
+
+Unicité : (tenant_id, id).
 
 ## api_keys
 
@@ -104,14 +127,15 @@ Unicité : (key).
 | `name` | text | oui |  |
 | `prefix` | text | oui |  |
 | `key_hash` | text | oui |  |
-| `user_id` | text | oui | → users, supprimé avec elle |
-| `created_by` | text |  | → users |
+| `user_id` | text | oui |  |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `expires_at` | timestamptz |  |  |
 | `last_used_at` | timestamptz |  |  |
 | `revoked_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (key_hash).
+Unicité : (tenant_id, id) ; (key_hash).
 
 ## clients
 
@@ -128,23 +152,29 @@ Unicité : (key_hash).
 | `logo_document_id` | text |  |  |
 | `logo_source` | text |  |  |
 | `logo_status` | text | oui | `absent`, `a_valider`, `valide` |
-| `logo_validated_by` | text |  | → users |
+| `logo_validated_by` | text |  |  |
 | `logo_validated_at` | timestamptz |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## client_contacts
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `client_id` | text | oui | → clients, supprimé avec elle |
+| `client_id` | text | oui |  |
 | `name` | text | oui |  |
 | `role` | text |  |  |
 | `email` | text |  |  |
 | `phone` | text |  |  |
 | `notes` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## affairs
 
@@ -153,12 +183,12 @@ Unicité : (key_hash).
 | `id` | text | oui | clé primaire |
 | `reference` | text | oui |  |
 | `name` | text | oui |  |
-| `client_id` | text | oui | → clients |
+| `client_id` | text | oui |  |
 | `consultation_ref` | text |  |  |
 | `consultation_type` | text | oui | `RFI`, `RFP`, `RFQ` |
 | `service_type` | text | oui | `forfait`, `regie`, `mco`, `hybride` |
-| `owner_id` | text | oui | → users |
-| `division_id` | text |  | → divisions |
+| `owner_id` | text | oui |  |
+| `division_id` | text |  |  |
 | `estimated_budget` | double |  |  |
 | `published_on` | date |  |  |
 | `received_on` | date |  |  |
@@ -173,7 +203,7 @@ Unicité : (key_hash).
 | `state` | text | oui | `active`, `suspendue`, `abandonnee` |
 | `go_decision` | text |  | `go`, `no_go` |
 | `go_reason` | text |  |  |
-| `go_by` | text |  | → users |
+| `go_by` | text |  |  |
 | `go_at` | timestamptz |  |  |
 | `submitted_at` | timestamptz |  |  |
 | `submission_channel` | text |  |  |
@@ -183,32 +213,47 @@ Unicité : (key_hash).
 | `awarded_amount` | double |  |  |
 | `closed_at` | timestamptz |  |  |
 | `summary` | text |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `workflow_version_id` | text |  |  |
+| `step` | text |  |  |
+| `step_due_on` | date |  |  |
+| `step_late_at` | timestamptz |  |  |
+| `auto_step` | boolean | oui |  |
+| `step_checks` | jsonb | oui |  |
+| `signals` | jsonb | oui |  |
 
-Unicité : (reference).
+Unicité : (tenant_id, id) ; (tenant_id, reference).
 
 ## affair_members
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
-| `affair_id` | text | oui | clé primaire ; → affairs, supprimé avec elle |
-| `user_id` | text | oui | clé primaire ; → users, supprimé avec elle |
+| `affair_id` | text | oui | clé primaire |
+| `user_id` | text | oui | clé primaire |
 | `added_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## stage_history
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `from_stage` | text |  |  |
 | `to_stage` | text | oui |  |
 | `reason` | text |  |  |
 | `waived` | jsonb | oui |  |
-| `actor_id` | text |  | → users |
+| `actor_id` | text |  |  |
 | `at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `from_step` | text |  |  |
+| `to_step` | text |  |  |
+| `step_label` | text |  |  |
+
+Unicité : (tenant_id, id).
 
 ## blobs
 
@@ -217,6 +262,7 @@ Unicité : (reference).
 | `key` | text | oui | clé primaire |
 | `bytes` | bytea | oui |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## documents
 
@@ -224,22 +270,25 @@ Unicité : (reference).
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
 | `scope` | text | oui | `affaire`, `client`, `modele` |
-| `affair_id` | text |  | → affairs, supprimé avec elle |
-| `client_id` | text |  | → clients, supprimé avec elle |
+| `affair_id` | text |  |  |
+| `client_id` | text |  |  |
 | `kind` | text | oui |  |
 | `name` | text | oui |  |
 | `current_version` | integer | oui |  |
 | `confidentiality` | text | oui | `standard`, `restreinte` |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `deleted_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## document_versions
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `document_id` | text | oui | → documents, supprimé avec elle |
+| `document_id` | text | oui |  |
 | `version` | integer | oui |  |
 | `file_name` | text | oui |  |
 | `mime` | text | oui |  |
@@ -250,18 +299,19 @@ Unicité : (reference).
 | `parse_error` | text |  |  |
 | `page_count` | integer |  |  |
 | `char_count` | integer |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (document_id, version).
+Unicité : (document_id, version) ; (tenant_id, id).
 
 ## passages
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `version_id` | text | oui | → document_versions, supprimé avec elle |
-| `affair_id` | text |  | → affairs, supprimé avec elle |
+| `version_id` | text | oui |  |
+| `affair_id` | text |  |  |
 | `ordinal` | integer | oui |  |
 | `page` | integer |  |  |
 | `section` | text |  |  |
@@ -269,13 +319,16 @@ Unicité : (document_id, version).
 | `text` | text | oui |  |
 | `search_text` | text | oui |  |
 | `tsv` | tsvector |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## analysis_runs
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `engine` | text | oui |  |
 | `model` | text |  |  |
 | `status` | text | oui | `en_attente`, `en_cours`, `terminee`, `echec` |
@@ -283,17 +336,20 @@ Unicité : (document_id, version).
 | `step` | text |  |  |
 | `stats` | jsonb | oui |  |
 | `error` | text |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `finished_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## findings
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
-| `run_id` | text |  | → analysis_runs, vidé à sa suppression |
+| `affair_id` | text | oui |  |
+| `run_id` | text |  |  |
 | `code` | text | oui |  |
 | `category` | text | oui |  |
 | `nature` | text | oui |  |
@@ -307,8 +363,8 @@ Unicité : (document_id, version).
 | `confidence` | text | oui |  |
 | `status` | text | oui | `propose`, `accepte`, `corrige`, `rejete` |
 | `origin` | text | oui |  |
-| `source_version_id` | text |  | → document_versions, vidé à sa suppression |
-| `source_passage_id` | text |  | → passages, vidé à sa suppression |
+| `source_version_id` | text |  |  |
+| `source_passage_id` | text |  |  |
 | `source_document` | text |  |  |
 | `source_page` | integer |  |  |
 | `source_section` | text |  |  |
@@ -316,52 +372,57 @@ Unicité : (document_id, version).
 | `source_verified` | boolean | oui |  |
 | `original` | jsonb |  |  |
 | `review_note` | text |  |  |
-| `reviewed_by` | text |  | → users |
+| `reviewed_by` | text |  |  |
 | `reviewed_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
 | `updated_at` | timestamptz | oui |  |
 | `superseded` | jsonb |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (affair_id, code).
+Unicité : (affair_id, code) ; (tenant_id, id).
 
 ## briefs
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `version` | integer | oui |  |
 | `origin` | text | oui |  |
 | `content` | jsonb | oui |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (affair_id, version).
+Unicité : (affair_id, version) ; (tenant_id, id).
 
 ## client_questions
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
-| `finding_id` | text |  | → findings, vidé à sa suppression |
+| `affair_id` | text | oui |  |
+| `finding_id` | text |  |  |
 | `text` | text | oui |  |
 | `status` | text | oui | `a_poser`, `posee`, `repondue`, `abandonnee` |
 | `answer` | text |  |  |
 | `origin` | text | oui |  |
 | `asked_on` | date |  |  |
 | `answered_on` | date |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## tasks
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `code` | text | oui |  |
-| `parent_id` | text |  | → tasks, supprimé avec elle |
+| `parent_id` | text |  |  |
 | `kind` | text | oui | `tache`, `sous_tache`, `jalon` |
 | `phase` | text | oui |  |
 | `family` | text |  |  |
@@ -369,8 +430,8 @@ Unicité : (affair_id, version).
 | `title` | text | oui |  |
 | `description` | text | oui |  |
 | `rationale` | text | oui |  |
-| `activity_id` | text |  | → activities |
-| `assignee_id` | text |  | → users |
+| `activity_id` | text |  |  |
+| `assignee_id` | text |  |  |
 | `status` | text | oui | `a_faire`, `en_cours`, `bloquee`, `a_valider`, `validee`, `annulee` |
 | `priority` | text | oui |  |
 | `start_on` | date |  |  |
@@ -384,91 +445,104 @@ Unicité : (affair_id, version).
 | `position` | integer | oui |  |
 | `blocked_reason` | text |  |  |
 | `completed_at` | timestamptz |  |  |
-| `validated_by` | text |  | → users |
+| `validated_by` | text |  |  |
 | `validated_at` | timestamptz |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `skills` | text[] | oui |  |
+| `review` | text |  | `a_revoir`, `revue` |
 
-Unicité : (affair_id, code).
+Unicité : (affair_id, code) ; (tenant_id, id).
 
 ## task_dependencies
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
-| `task_id` | text | oui | clé primaire ; → tasks, supprimé avec elle |
-| `depends_on_id` | text | oui | clé primaire ; → tasks, supprimé avec elle |
+| `task_id` | text | oui | clé primaire |
+| `depends_on_id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## task_findings
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
-| `task_id` | text | oui | clé primaire ; → tasks, supprimé avec elle |
-| `finding_id` | text | oui | clé primaire ; → findings, supprimé avec elle |
+| `task_id` | text | oui | clé primaire |
+| `finding_id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## task_contributors
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
-| `task_id` | text | oui | clé primaire ; → tasks, supprimé avec elle |
-| `user_id` | text | oui | clé primaire ; → users, supprimé avec elle |
+| `task_id` | text | oui | clé primaire |
+| `user_id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## deliverables
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
-| `task_id` | text | oui | → tasks, supprimé avec elle |
+| `affair_id` | text | oui |  |
+| `task_id` | text | oui |  |
 | `title` | text | oui |  |
 | `section` | text |  |  |
 | `required` | boolean | oui |  |
 | `status` | text | oui | `attendu`, `brouillon`, `soumis`, `valide`, `rejete` |
 | `current_version` | integer | oui |  |
 | `validated_version` | integer |  |  |
-| `validated_by` | text |  | → users |
+| `validated_by` | text |  |  |
 | `validated_at` | timestamptz |  |  |
 | `position` | integer | oui |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## deliverable_versions
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `deliverable_id` | text | oui | → deliverables, supprimé avec elle |
+| `deliverable_id` | text | oui |  |
 | `version` | integer | oui |  |
 | `content` | text | oui |  |
-| `document_id` | text |  | → documents, vidé à sa suppression |
+| `document_id` | text |  |  |
 | `status` | text | oui | `brouillon`, `soumis`, `valide`, `rejete` |
 | `origin` | text | oui |  |
 | `note` | text |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
-| `decided_by` | text |  | → users |
+| `decided_by` | text |  |  |
 | `decided_at` | timestamptz |  |  |
 | `decision_note` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (deliverable_id, version).
+Unicité : (deliverable_id, version) ; (tenant_id, id).
 
 ## comments
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `object_type` | text | oui |  |
 | `object_id` | text | oui |  |
 | `body` | text | oui |  |
-| `author_id` | text |  | → users |
+| `author_id` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## quality_audits
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `number` | integer | oui |  |
 | `engine` | text | oui |  |
 | `model` | text |  |  |
@@ -477,21 +551,22 @@ Unicité : (deliverable_id, version).
 | `axes` | jsonb | oui |  |
 | `stats` | jsonb | oui |  |
 | `error` | text |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `finished_at` | timestamptz |  |  |
 | `closed_at` | timestamptz |  |  |
-| `closed_by` | text |  | → users |
+| `closed_by` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (affair_id, number).
+Unicité : (affair_id, number) ; (tenant_id, id).
 
 ## quality_findings
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `audit_id` | text | oui | → quality_audits, supprimé avec elle |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `audit_id` | text | oui |  |
+| `affair_id` | text | oui |  |
 | `position` | integer | oui |  |
 | `axis` | text | oui |  |
 | `rule` | text | oui |  |
@@ -507,9 +582,12 @@ Unicité : (affair_id, number).
 | `status` | text | oui | `ouverte`, `acceptee`, `modifiee`, `refusee`, `traitee` |
 | `decision_text` | text |  |  |
 | `decision_note` | text |  |  |
-| `decided_by` | text |  | → users |
+| `decided_by` | text |  |  |
 | `decided_at` | timestamptz |  |  |
-| `task_id` | text |  | → tasks, vidé à sa suppression |
+| `task_id` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## profiles
 
@@ -518,12 +596,13 @@ Unicité : (affair_id, number).
 | `id` | text | oui | clé primaire |
 | `key` | text | oui |  |
 | `name` | text | oui |  |
-| `activity_id` | text |  | → activities |
+| `activity_id` | text |  |  |
 | `description` | text |  |  |
 | `active` | boolean | oui |  |
 | `position` | integer | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (key).
+Unicité : (tenant_id, id) ; (tenant_id, key).
 
 ## rate_cards
 
@@ -531,27 +610,31 @@ Unicité : (key).
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
 | `name` | text | oui |  |
-| `client_id` | text |  | → clients, supprimé avec elle |
-| `division_id` | text |  | → divisions |
+| `client_id` | text |  |  |
+| `division_id` | text |  |  |
 | `valid_from` | date | oui |  |
 | `valid_to` | date |  |  |
 | `source` | text | oui |  |
 | `active` | boolean | oui |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## rates
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `rate_card_id` | text | oui | → rate_cards, supprimé avec elle |
-| `profile_id` | text | oui | → profiles, supprimé avec elle |
+| `rate_card_id` | text | oui |  |
+| `profile_id` | text | oui |  |
 | `seniority` | text | oui |  |
 | `daily_rate` | double | oui |  |
 | `daily_cost` | double |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (rate_card_id, profile_id, seniority).
+Unicité : (tenant_id, id) ; (rate_card_id, profile_id, seniority).
 
 ## effort_references
 
@@ -571,8 +654,9 @@ Unicité : (rate_card_id, profile_id, seniority).
 | `source` | text | oui |  |
 | `active` | boolean | oui |  |
 | `position` | integer | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (key).
+Unicité : (tenant_id, id) ; (tenant_id, key).
 
 ## service_catalog
 
@@ -594,35 +678,39 @@ Unicité : (key).
 | `source` | text | oui |  |
 | `active` | boolean | oui |  |
 | `position` | integer | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (code).
+Unicité : (tenant_id, code) ; (tenant_id, id).
 
 ## estimates
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `label` | text | oui |  |
 | `kind` | text | oui |  |
 | `current_version` | integer | oui |  |
 | `approved_version_id` | text |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## estimate_versions
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `estimate_id` | text | oui | → estimates, supprimé avec elle |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `estimate_id` | text | oui |  |
+| `affair_id` | text | oui |  |
 | `version` | integer | oui |  |
-| `base_version_id` | text |  | → estimate_versions, vidé à sa suppression |
+| `base_version_id` | text |  |  |
 | `status` | text | oui | `brouillon`, `soumis`, `approuve`, `refuse`, `a_corriger`, `remplace` |
 | `origin` | text | oui |  |
 | `note` | text |  |  |
-| `rate_card_id` | text |  | → rate_cards |
+| `rate_card_id` | text |  |  |
 | `horizon_months` | integer | oui |  |
 | `assumptions` | jsonb | oui |  |
 | `factors` | jsonb | oui |  |
@@ -630,21 +718,22 @@ Unicité : (code).
 | `params` | jsonb | oui |  |
 | `adjustment` | jsonb |  |  |
 | `totals` | jsonb | oui |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `updated_at` | timestamptz | oui |  |
 | `submitted_at` | timestamptz |  |  |
 | `approved_at` | timestamptz |  |  |
 | `dropped` | jsonb | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (estimate_id, version).
+Unicité : (tenant_id, id) ; (estimate_id, version).
 
 ## estimate_lines
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `version_id` | text | oui | → estimate_versions, supprimé avec elle |
+| `version_id` | text | oui |  |
 | `position` | integer | oui |  |
 | `phase` | text | oui |  |
 | `lot` | text | oui |  |
@@ -652,7 +741,7 @@ Unicité : (estimate_id, version).
 | `title` | text | oui |  |
 | `description` | text | oui |  |
 | `nature` | text | oui | `ponctuel`, `recurrent`, `transition` |
-| `profile_id` | text |  | → profiles |
+| `profile_id` | text |  |  |
 | `seniority` | text | oui |  |
 | `headcount` | double | oui |  |
 | `driver` | text |  |  |
@@ -675,6 +764,9 @@ Unicité : (estimate_id, version).
 | `origin` | text | oui |  |
 | `locked` | boolean | oui |  |
 | `source_key` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## approval_policies
 
@@ -688,6 +780,9 @@ Unicité : (estimate_id, version).
 | `steps` | jsonb | oui |  |
 | `active` | boolean | oui |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## approvals
 
@@ -696,30 +791,36 @@ Unicité : (estimate_id, version).
 | `id` | text | oui | clé primaire |
 | `object_type` | text | oui |  |
 | `object_id` | text | oui |  |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
-| `policy_id` | text |  | → approval_policies, vidé à sa suppression |
+| `affair_id` | text | oui |  |
+| `policy_id` | text |  |  |
 | `policy_name` | text | oui |  |
 | `context` | jsonb | oui |  |
 | `status` | text | oui | `en_cours`, `approuve`, `refuse`, `a_corriger`, `annule` |
-| `started_by` | text |  | → users |
+| `started_by` | text |  |  |
 | `started_at` | timestamptz | oui |  |
 | `finished_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## approval_steps
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `approval_id` | text | oui | → approvals, supprimé avec elle |
+| `approval_id` | text | oui |  |
 | `position` | integer | oui |  |
 | `label` | text | oui |  |
 | `resolver` | text | oui |  |
 | `approver_ids` | text[] | oui |  |
 | `status` | text | oui | `en_attente`, `a_decider`, `approuve`, `refuse`, `a_corriger`, `sans_objet` |
 | `comment` | text |  |  |
-| `decided_by` | text |  | → users |
+| `decided_by` | text |  |  |
 | `decided_at` | timestamptz |  |  |
 | `opened_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## consultants
 
@@ -744,18 +845,21 @@ Unicité : (estimate_id, version).
 | `availability` | text | oui | `confirmee`, `declaree`, `inconnue` |
 | `available_from` | date |  |  |
 | `availability_note` | text |  |  |
-| `availability_by` | text |  | → users |
+| `availability_by` | text |  |  |
 | `availability_at` | timestamptz |  |  |
 | `active` | boolean | oui |  |
 | `search_text` | text | oui |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## missions
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `title` | text | oui |  |
 | `position` | integer | oui |  |
 | `headcount` | integer | oui |  |
@@ -776,15 +880,18 @@ Unicité : (estimate_id, version).
 | `origin` | text | oui |  |
 | `matched_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## candidacies
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `mission_id` | text | oui | → missions, supprimé avec elle |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
-| `consultant_id` | text | oui | → consultants, supprimé avec elle |
+| `mission_id` | text | oui |  |
+| `affair_id` | text | oui |  |
+| `consultant_id` | text | oui |  |
 | `score` | double | oui |  |
 | `breakdown` | jsonb | oui |  |
 | `strengths` | jsonb | oui |  |
@@ -794,8 +901,9 @@ Unicité : (estimate_id, version).
 | `note` | text |  |  |
 | `proposed_rate` | double |  |  |
 | `computed_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (mission_id, consultant_id).
+Unicité : (tenant_id, id) ; (mission_id, consultant_id).
 
 ## deck_templates
 
@@ -805,39 +913,43 @@ Unicité : (mission_id, consultant_id).
 | `name` | text | oui |  |
 | `description` | text |  |  |
 | `service_type` | text |  |  |
-| `client_id` | text |  | → clients, vidé à sa suppression |
-| `document_id` | text |  | → documents, supprimé avec elle |
+| `client_id` | text |  |  |
+| `document_id` | text |  |  |
 | `is_default` | boolean | oui |  |
 | `analysis` | jsonb | oui |  |
 | `active` | boolean | oui |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## decks
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `affair_id` | text | oui |  |
 | `version` | integer | oui |  |
-| `template_id` | text |  | → deck_templates |
+| `template_id` | text |  |  |
 | `title` | text | oui |  |
 | `status` | text | oui | `brouillon`, `soumis`, `valide`, `remplace` |
-| `estimate_version_id` | text |  | → estimate_versions, vidé à sa suppression |
+| `estimate_version_id` | text |  |  |
 | `origin` | text | oui |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
-| `validated_by` | text |  | → users |
+| `validated_by` | text |  |  |
 | `validated_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (affair_id, version).
+Unicité : (affair_id, version) ; (tenant_id, id).
 
 ## slides
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `deck_id` | text | oui | → decks, supprimé avec elle |
+| `deck_id` | text | oui |  |
 | `position` | integer | oui |  |
 | `kind` | text | oui |  |
 | `section` | text |  |  |
@@ -848,20 +960,24 @@ Unicité : (affair_id, version).
 | `origin` | text | oui |  |
 | `revision` | integer | oui |  |
 | `history` | jsonb | oui |  |
-| `updated_by` | text |  | → users |
+| `updated_by` | text |  |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## retrospectives
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
-| `affair_id` | text | oui | clé primaire ; → affairs, supprimé avec elle |
+| `affair_id` | text | oui | clé primaire |
 | `answers` | jsonb | oui |  |
 | `estimated_days` | double |  |  |
 | `actual_days` | double |  |  |
-| `completed_by` | text |  | → users |
+| `completed_by` | text |  |  |
 | `completed_at` | timestamptz |  |  |
 | `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
 ## knowledge
 
@@ -873,32 +989,36 @@ Unicité : (affair_id, version).
 | `body` | text | oui |  |
 | `tags` | text[] | oui |  |
 | `context` | jsonb | oui |  |
-| `affair_id` | text |  | → affairs, vidé à sa suppression |
+| `affair_id` | text |  |  |
 | `source_label` | text | oui |  |
-| `division_id` | text |  | → divisions |
+| `division_id` | text |  |  |
 | `confidentiality` | text | oui |  |
 | `status` | text | oui | `propose`, `publie`, `archive` |
 | `search_text` | text | oui |  |
 | `tsv` | tsvector |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## knowledge_uses
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `knowledge_id` | text | oui | → knowledge, supprimé avec elle |
-| `affair_id` | text | oui | → affairs, supprimé avec elle |
+| `knowledge_id` | text | oui |  |
+| `affair_id` | text | oui |  |
 | `score` | double | oui |  |
 | `fit` | jsonb | oui |  |
 | `decision` | text | oui | `suggeree`, `retenue`, `ecartee` |
 | `reason` | text |  |  |
-| `decided_by` | text |  | → users |
+| `decided_by` | text |  |  |
 | `decided_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-Unicité : (knowledge_id, affair_id).
+Unicité : (tenant_id, id) ; (knowledge_id, affair_id).
 
 ## audit_log
 
@@ -917,6 +1037,7 @@ Unicité : (knowledge_id, affair_id).
 | `request_id` | text |  |  |
 | `prev_hash` | text |  |  |
 | `hash` | text | oui |  |
+| `tenant_id` | text | oui | clé primaire ; → tenants, supprimé avec elle |
 
 ## ai_calls
 
@@ -924,8 +1045,8 @@ Unicité : (knowledge_id, affair_id).
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
 | `at` | timestamptz | oui |  |
-| `user_id` | text |  | → users |
-| `affair_id` | text |  | → affairs, vidé à sa suppression |
+| `user_id` | text |  |  |
+| `affair_id` | text |  |  |
 | `purpose` | text | oui |  |
 | `model` | text | oui |  |
 | `prompt_version` | text | oui |  |
@@ -937,6 +1058,11 @@ Unicité : (knowledge_id, affair_id).
 | `status` | text | oui |  |
 | `request_id` | text |  |  |
 | `error` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `run_id` | text |  |  |
+| `provider` | text |  |  |
+
+Unicité : (tenant_id, id).
 
 ## jobs
 
@@ -945,7 +1071,7 @@ Unicité : (knowledge_id, affair_id).
 | `id` | text | oui | clé primaire |
 | `type` | text | oui |  |
 | `payload` | jsonb | oui |  |
-| `affair_id` | text |  | → affairs, supprimé avec elle |
+| `affair_id` | text |  |  |
 | `status` | text | oui | `en_attente`, `en_cours`, `termine`, `echec` |
 | `attempts` | integer | oui |  |
 | `max_attempts` | integer | oui |  |
@@ -953,40 +1079,922 @@ Unicité : (knowledge_id, affair_id).
 | `progress` | integer | oui |  |
 | `step` | text |  |  |
 | `error` | text |  |  |
-| `created_by` | text |  | → users |
+| `created_by` | text |  |  |
 | `created_at` | timestamptz | oui |  |
 | `started_at` | timestamptz |  |  |
 | `finished_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
 
 ## notifications
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
-| `user_id` | text | oui | → users, supprimé avec elle |
+| `user_id` | text | oui |  |
 | `kind` | text | oui |  |
 | `title` | text | oui |  |
 | `body` | text |  |  |
 | `link` | text |  |  |
-| `affair_id` | text |  | → affairs, supprimé avec elle |
+| `affair_id` | text |  |  |
 | `dedupe` | text |  |  |
 | `read_at` | timestamptz |  |  |
 | `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
 
-## integrations
+Unicité : (tenant_id, id).
+
+## tenants
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `slug` | text | oui |  |
+| `name` | text | oui |  |
+| `kind` | text | oui | `client`, `demonstration` |
+| `status` | text | oui | `essai`, `active`, `suspendue`, `resiliee` |
+| `status_since` | timestamptz | oui |  |
+| `status_reason` | text |  |  |
+| `trial_ends_on` | date |  |  |
+| `sector` | text |  |  |
+| `size_label` | text |  |  |
+| `country` | text | oui |  |
+| `logo_key` | text |  |  |
+| `quotas` | jsonb | oui |  |
+| `features` | jsonb | oui |  |
+| `notes` | text |  |  |
+| `purge_on` | date |  |  |
+| `purged_at` | timestamptz |  |  |
+| `created_at` | timestamptz | oui |  |
+| `created_by` | text |  |  |
+
+Unicité : (slug).
+
+## platform_users
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `email` | text | oui |  |
+| `first_name` | text | oui |  |
+| `last_name` | text | oui |  |
+| `role` | text | oui | `proprietaire`, `exploitation`, `facturation`, `support` |
+| `password_hash` | text |  |  |
+| `must_change_password` | boolean | oui |  |
+| `totp_secret` | text |  |  |
+| `totp_confirmed_at` | timestamptz |  |  |
+| `active` | boolean | oui |  |
+| `failed_logins` | integer | oui |  |
+| `locked_until` | timestamptz |  |  |
+| `last_login_at` | timestamptz |  |  |
+| `created_at` | timestamptz | oui |  |
+
+## platform_sessions
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `user_id` | text | oui | → platform_users, supprimé avec elle |
+| `created_at` | timestamptz | oui |  |
+| `last_seen_at` | timestamptz | oui |  |
+| `expires_at` | timestamptz | oui |  |
+| `revoked_at` | timestamptz |  |  |
+| `user_agent` | text |  |  |
+| `ip` | text |  |  |
+
+## platform_settings
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `key` | text | oui | clé primaire |
+| `value` | jsonb | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `updated_by` | text |  |  |
+
+## platform_log
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `seq` | bigint | oui | clé primaire |
+| `at` | timestamptz | oui |  |
+| `actor_id` | text |  |  |
+| `actor_label` | text |  |  |
+| `action` | text | oui |  |
+| `object_type` | text | oui |  |
+| `object_id` | text |  |  |
+| `tenant_ref` | text |  |  |
+| `summary` | text | oui |  |
+| `details` | jsonb |  |  |
+| `request_id` | text |  |  |
+| `prev_hash` | text |  |  |
+| `hash` | text | oui |  |
+
+## error_events
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `fingerprint` | text | oui |  |
+| `tenant_ref` | text |  |  |
+| `source` | text | oui |  |
+| `place` | text | oui |  |
+| `message` | text | oui |  |
+| `detail` | text |  |  |
+| `occurrences` | integer | oui |  |
+| `first_at` | timestamptz | oui |  |
+| `last_at` | timestamptz | oui |  |
+| `resolved_at` | timestamptz |  |  |
+| `resolved_by` | text |  |  |
+
+Unicité : (fingerprint).
+
+## plans
 
 | Colonne | Type | Obligatoire | Précisions |
 |---|---|:-:|---|
 | `id` | text | oui | clé primaire |
 | `key` | text | oui |  |
 | `name` | text | oui |  |
-| `description` | text | oui |  |
-| `base_url` | text |  |  |
-| `auth_header` | text |  |  |
-| `secret` | text |  |  |
-| `status` | text | oui | `non_configuree`, `configuree`, `operationnelle`, `en_erreur` |
-| `last_check_at` | timestamptz |  |  |
-| `last_message` | text |  |  |
-| `settings` | jsonb | oui |  |
+| `description` | text |  |  |
+| `unit_amount_cents` | integer | oui |  |
+| `currency` | text | oui |  |
+| `trial_days` | integer | oui |  |
+| `quotas` | jsonb | oui |  |
+| `active` | boolean | oui |  |
+| `position` | integer | oui |  |
 
 Unicité : (key).
+
+## billing_profiles
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `tenant_id` | text | oui | clé primaire ; → tenants, supprimé avec elle |
+| `legal_name` | text |  |  |
+| `registration` | text |  |  |
+| `vat_number` | text |  |  |
+| `address_line1` | text |  |  |
+| `address_line2` | text |  |  |
+| `postal_code` | text |  |  |
+| `city` | text |  |  |
+| `country` | text | oui |  |
+| `email` | text |  |  |
+| `purchase_order` | text |  |  |
+| `payment_method` | text | oui | `virement`, `carte`, `prelevement` |
+| `provider` | text |  |  |
+| `provider_customer` | text |  |  |
+| `provider_method` | text |  |  |
+| `updated_at` | timestamptz | oui |  |
+
+## subscriptions
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `plan_id` | text | oui | → plans |
+| `status` | text | oui | `essai`, `active`, `impayee`, `suspendue`, `resiliee` |
+| `unit_amount_cents` | integer | oui |  |
+| `started_on` | date | oui |  |
+| `period_start` | date | oui |  |
+| `period_end` | date | oui |  |
+| `paid_seats` | integer | oui |  |
+| `seat_limit` | integer |  |  |
+| `activated_at` | timestamptz |  |  |
+| `cancel_at_period_end` | boolean | oui |  |
+| `cancel_requested_at` | timestamptz |  |  |
+| `cancel_reason` | text |  |  |
+| `ended_on` | date |  |  |
+| `updated_at` | timestamptz | oui |  |
+
+Unicité : (tenant_id).
+
+## seat_events
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `at` | timestamptz | oui |  |
+| `on_day` | date | oui |  |
+| `user_id` | text |  |  |
+| `user_label` | text |  |  |
+| `delta` | integer | oui |  |
+| `seats_after` | integer | oui |  |
+| `billable_days` | integer | oui |  |
+| `period_days` | integer | oui |  |
+| `unit_amount_cents` | integer | oui |  |
+| `invoiced_id` | text |  |  |
+| `reason` | text | oui |  |
+
+## invoices
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants |
+| `number` | text |  |  |
+| `kind` | text | oui | `facture`, `avoir` |
+| `status` | text | oui | `brouillon`, `emise`, `payee`, `annulee` |
+| `corrects_id` | text |  | → invoices |
+| `reason` | text |  |  |
+| `issued_on` | date |  |  |
+| `due_on` | date |  |  |
+| `period_start` | date |  |  |
+| `period_end` | date |  |  |
+| `currency` | text | oui |  |
+| `net_cents` | bigint | oui |  |
+| `vat_rate` | double | oui |  |
+| `vat_cents` | bigint | oui |  |
+| `total_cents` | bigint | oui |  |
+| `paid_cents` | bigint | oui |  |
+| `credited_cents` | bigint | oui |  |
+| `vat_note` | text |  |  |
+| `seller` | jsonb | oui |  |
+| `buyer` | jsonb | oui |  |
+| `payment_link` | text |  |  |
+| `provider` | text |  |  |
+| `provider_ref` | text |  |  |
+| `reminder_level` | integer | oui |  |
+| `last_reminder_on` | date |  |  |
+| `created_at` | timestamptz | oui |  |
+| `paid_at` | timestamptz |  |  |
+
+Unicité : (number).
+
+## invoice_lines
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `invoice_id` | text | oui | → invoices, supprimé avec elle |
+| `tenant_id` | text | oui | → tenants |
+| `position` | integer | oui |  |
+| `label` | text | oui |  |
+| `detail` | text |  |  |
+| `quantity` | double | oui |  |
+| `unit_cents` | bigint | oui |  |
+| `net_cents` | bigint | oui |  |
+
+## payments
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants |
+| `invoice_id` | text |  | → invoices |
+| `received_on` | date | oui |  |
+| `amount_cents` | bigint | oui |  |
+| `method` | text | oui | `virement`, `carte`, `prelevement`, `cheque`, `autre` |
+| `reference` | text |  |  |
+| `provider` | text |  |  |
+| `provider_ref` | text |  |  |
+| `status` | text | oui | `recu`, `en_cours`, `refuse`, `rembourse` |
+| `note` | text |  |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+
+## provider_events
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `provider` | text | oui |  |
+| `type` | text | oui |  |
+| `tenant_ref` | text |  |  |
+| `received_at` | timestamptz | oui |  |
+| `handled_at` | timestamptz |  |  |
+| `outcome` | text |  |  |
+| `payload` | jsonb | oui |  |
+
+## usage_counters
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `tenant_id` | text | oui | clé primaire ; → tenants, supprimé avec elle |
+| `day` | date | oui | clé primaire |
+| `metric` | text | oui | clé primaire |
+| `value` | double | oui |  |
+
+## account_tokens
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `user_id` | text | oui |  |
+| `kind` | text | oui | `invitation`, `reinitialisation` |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `expires_at` | timestamptz | oui |  |
+| `used_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## outbox
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `recipient` | text | oui |  |
+| `user_id` | text |  |  |
+| `kind` | text | oui |  |
+| `subject` | text | oui |  |
+| `body` | text | oui |  |
+| `link` | text |  |  |
+| `status` | text | oui | `en_attente`, `envoye`, `echec`, `sans_envoi` |
+| `attempts` | integer | oui |  |
+| `error` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `sent_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## workflows
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `name` | text | oui |  |
+| `description` | text |  |  |
+| `applies` | jsonb | oui |  |
+| `is_default` | boolean | oui |  |
+| `standard` | boolean | oui |  |
+| `affair_id` | text |  |  |
+| `position` | integer | oui |  |
+| `archived_at` | timestamptz |  |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## workflow_versions
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `workflow_id` | text | oui |  |
+| `number` | integer | oui |  |
+| `status` | text | oui | `brouillon`, `publiee`, `remplacee` |
+| `graph` | jsonb | oui |  |
+| `note` | text |  |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `published_by` | text |  |  |
+| `published_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id) ; (workflow_id, number).
+
+## workflow_events
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `affair_id` | text | oui |  |
+| `step` | text | oui |  |
+| `kind` | text | oui |  |
+| `label` | text | oui |  |
+| `detail` | jsonb |  |  |
+| `ok` | boolean | oui |  |
+| `at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## offers
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `reference` | text | oui |  |
+| `activity_id` | text | oui |  |
+| `owner_id` | text |  |  |
+| `status` | text | oui | `brouillon`, `active`, `archivee` |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id) ; (tenant_id, reference).
+
+## offer_versions
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `offer_id` | text | oui |  |
+| `number` | integer | oui |  |
+| `status` | text | oui | `brouillon`, `soumise`, `publiee`, `remplacee`, `refusee` |
+| `name` | text | oui |  |
+| `positioning` | text | oui |  |
+| `pitch` | text | oui |  |
+| `structure` | jsonb | oui |  |
+| `problems` | text[] | oui |  |
+| `needs` | text[] | oui |  |
+| `method` | jsonb | oui |  |
+| `services` | jsonb | oui |  |
+| `skills` | text[] | oui |  |
+| `expertises` | text[] | oui |  |
+| `cases` | jsonb | oui |  |
+| `deliverables` | text[] | oui |  |
+| `strengths` | text[] | oui |  |
+| `service_types` | text[] | oui |  |
+| `sectors` | text[] | oui |  |
+| `note` | text |  |  |
+| `pdf_key` | text |  |  |
+| `pdf_name` | text |  |  |
+| `pdf_size` | integer |  |  |
+| `pdf_sha256` | text |  |  |
+| `pdf_pages` | integer |  |  |
+| `pdf_chars` | integer |  |  |
+| `pdf_error` | text |  |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `submitted_by` | text |  |  |
+| `submitted_at` | timestamptz |  |  |
+| `decided_by` | text |  |  |
+| `decided_at` | timestamptz |  |  |
+| `decision_note` | text |  |  |
+| `published_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id) ; (offer_id, number).
+
+## offer_passages
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `version_id` | text | oui |  |
+| `ordinal` | integer | oui |  |
+| `page` | integer |  |  |
+| `section` | text |  |  |
+| `text` | text | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## offer_files
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `version_id` | text | oui |  |
+| `name` | text | oui |  |
+| `mime` | text | oui |  |
+| `size` | integer | oui |  |
+| `blob_key` | text | oui |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## offer_matches
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `affair_id` | text | oui |  |
+| `offer_id` | text | oui |  |
+| `version_id` | text | oui |  |
+| `score` | double | oui |  |
+| `coverage` | jsonb | oui |  |
+| `gaps` | jsonb | oui |  |
+| `reasons` | jsonb | oui |  |
+| `engine` | text | oui |  |
+| `decision` | text | oui | `suggeree`, `retenue`, `ecartee` |
+| `decision_note` | text |  |  |
+| `decided_by` | text |  |  |
+| `decided_at` | timestamptz |  |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (affair_id, offer_id) ; (tenant_id, id).
+
+## search_index
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `kind` | text | oui | `document`, `offre`, `connaissance`, `consultant`, `reponse` |
+| `ref_id` | text | oui |  |
+| `part` | text | oui |  |
+| `affair_id` | text |  |  |
+| `title` | text | oui |  |
+| `place` | text |  |  |
+| `page` | integer |  |  |
+| `text` | text | oui |  |
+| `stamp` | text | oui |  |
+| `search_text` | text | oui |  |
+| `tsv` | tsvector |  |  |
+| `model` | text | oui |  |
+| `vector` | bytea |  |  |
+| `signature` | bit(256) |  |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## index_queue
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `kind` | text | oui | clé primaire |
+| `ref_id` | text | oui | clé primaire |
+| `at` | timestamptz | oui |  |
+| `claimed_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | clé primaire ; → tenants, supprimé avec elle |
+
+## ai_providers
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `name` | text | oui |  |
+| `kind` | text | oui | `anthropic`, `openai`, `azure` |
+| `base_url` | text |  |  |
+| `api_version` | text |  |  |
+| `secret` | text |  |  |
+| `models` | jsonb | oui |  |
+| `active` | boolean | oui |  |
+| `checked_at` | timestamptz |  |  |
+| `check_error` | text |  |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## agent_runs
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `affair_id` | text |  |  |
+| `parent_id` | text |  |  |
+| `agent` | text | oui |  |
+| `trigger` | text | oui | `humain`, `workflow`, `evenement`, `planifie`, `orchestrateur` |
+| `instruction` | text |  |  |
+| `target` | text |  |  |
+| `status` | text | oui | `en_attente`, `en_cours`, `terminee`, `echec`, `annulee` |
+| `engine` | text | oui |  |
+| `model` | text |  |  |
+| `summary` | text |  |  |
+| `stats` | jsonb | oui |  |
+| `error` | text |  |  |
+| `input_tokens` | integer | oui |  |
+| `output_tokens` | integer | oui |  |
+| `cost_usd` | double | oui |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `started_at` | timestamptz |  |  |
+| `finished_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## agent_steps
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `run_id` | text | oui |  |
+| `position` | integer | oui |  |
+| `kind` | text | oui | `outil`, `message`, `proposition`, `erreur` |
+| `label` | text | oui |  |
+| `input` | jsonb |  |  |
+| `output` | jsonb |  |  |
+| `duration_ms` | integer | oui |  |
+| `at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## agent_proposals
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `run_id` | text | oui |  |
+| `affair_id` | text | oui |  |
+| `agent` | text | oui |  |
+| `kind` | text | oui |  |
+| `key` | text | oui |  |
+| `title` | text | oui |  |
+| `detail` | text | oui |  |
+| `payload` | jsonb | oui |  |
+| `sources` | jsonb | oui |  |
+| `confidence` | text | oui | `haute`, `moyenne`, `basse` |
+| `status` | text | oui | `proposee`, `acceptee`, `refusee`, `perimee` |
+| `result` | jsonb |  |  |
+| `decided_by` | text |  |  |
+| `decided_at` | timestamptz |  |  |
+| `decision_note` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## agent_notes
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `affair_id` | text | oui |  |
+| `run_id` | text |  |  |
+| `agent` | text | oui |  |
+| `topic` | text | oui |  |
+| `content` | text | oui |  |
+| `data` | jsonb |  |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## assistant_threads
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `user_id` | text | oui |  |
+| `affair_id` | text |  |  |
+| `title` | text | oui |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## assistant_messages
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `thread_id` | text | oui |  |
+| `role` | text | oui | `personne`, `assistant` |
+| `content` | text | oui |  |
+| `sources` | jsonb | oui |  |
+| `steps` | jsonb | oui |  |
+| `engine` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## forecasts
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `affair_id` | text | oui |  |
+| `probability` | double | oui |  |
+| `low` | double | oui |  |
+| `high` | double | oui |  |
+| `factors` | jsonb | oui |  |
+| `sample` | integer | oui |  |
+| `model` | text | oui |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## past_deals
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `label` | text | oui |  |
+| `client_name` | text | oui |  |
+| `client_id` | text |  |  |
+| `sector` | text |  |  |
+| `service_type` | text |  |  |
+| `consultation_type` | text |  |  |
+| `amount` | double |  |  |
+| `budget` | double |  |  |
+| `received_on` | date |  |  |
+| `submitted_on` | date |  |  |
+| `decided_on` | date |  |  |
+| `outcome` | text | oui | `gagnee`, `perdue` |
+| `note` | text |  |  |
+| `source` | text | oui |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## skills
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `name` | text | oui |  |
+| `category` | text | oui |  |
+| `description` | text |  |  |
+| `activity_id` | text |  |  |
+| `active` | boolean | oui |  |
+| `created_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## user_skills
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `user_id` | text | oui | clé primaire |
+| `skill_id` | text | oui | clé primaire |
+| `level` | integer | oui |  |
+| `source` | text | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+## connections
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `kind` | text | oui |  |
+| `name` | text | oui |  |
+| `settings` | jsonb | oui |  |
+| `secrets` | jsonb | oui |  |
+| `uses` | jsonb | oui |  |
+| `events` | jsonb | oui |  |
+| `status` | text | oui | `a_configurer`, `a_verifier`, `operationnelle`, `en_erreur`, `suspendue` |
+| `checks` | jsonb | oui |  |
+| `checked_at` | timestamptz |  |  |
+| `last_error` | text |  |  |
+| `entry_hash` | text |  |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `updated_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id) ; (entry_hash).
+
+## connection_syncs
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `connection_id` | text | oui |  |
+| `task` | text | oui |  |
+| `every_minutes` | integer |  |  |
+| `cursor` | jsonb |  |  |
+| `next_run_at` | timestamptz |  |  |
+| `last_run_at` | timestamptz |  |  |
+| `last_status` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## connection_runs
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `connection_id` | text | oui |  |
+| `task` | text | oui |  |
+| `trigger` | text | oui | `manuel`, `planifie`, `workflow` |
+| `status` | text | oui | `en_cours`, `terminee`, `partielle`, `echec` |
+| `read_count` | integer | oui |  |
+| `created_count` | integer | oui |  |
+| `updated_count` | integer | oui |  |
+| `skipped_count` | integer | oui |  |
+| `failed_count` | integer | oui |  |
+| `message` | text |  |  |
+| `lines` | jsonb | oui |  |
+| `requested_by` | text |  |  |
+| `started_at` | timestamptz | oui |  |
+| `finished_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## external_links
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `connection_id` | text | oui |  |
+| `object_type` | text | oui |  |
+| `object_id` | text | oui |  |
+| `affair_id` | text |  |  |
+| `external_id` | text | oui |  |
+| `external_url` | text |  |  |
+| `stamp` | text |  |  |
+| `data` | jsonb | oui |  |
+| `synced_at` | timestamptz | oui |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## event_queue
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `at` | timestamptz | oui |  |
+| `action` | text | oui |  |
+| `object_type` | text | oui |  |
+| `object_id` | text |  |  |
+| `affair_id` | text |  |  |
+| `actor` | text |  |  |
+| `summary` | text | oui |  |
+| `claimed_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## deliveries
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `connection_id` | text | oui |  |
+| `event` | text | oui |  |
+| `affair_id` | text |  |  |
+| `payload` | jsonb | oui |  |
+| `status` | text | oui | `en_attente`, `livree`, `echec` |
+| `attempts` | integer | oui |  |
+| `response_status` | integer |  |  |
+| `response_excerpt` | text |  |  |
+| `duration_ms` | integer |  |  |
+| `created_at` | timestamptz | oui |  |
+| `delivered_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## intake
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `connection_id` | text |  |  |
+| `source` | text | oui |  |
+| `external_id` | text | oui |  |
+| `external_url` | text |  |  |
+| `title` | text | oui |  |
+| `client_name` | text |  |  |
+| `sender` | text |  |  |
+| `summary` | text |  |  |
+| `amount` | double |  |  |
+| `due_at` | timestamptz |  |  |
+| `received_at` | timestamptz | oui |  |
+| `data` | jsonb | oui |  |
+| `files` | jsonb | oui |  |
+| `status` | text | oui | `a_traiter`, `convertie`, `ecartee` |
+| `affair_id` | text |  |  |
+| `decided_by` | text |  |  |
+| `decided_at` | timestamptz |  |  |
+| `decision_note` | text |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
+
+## sso_attempts
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+| `nonce` | text | oui |  |
+| `verifier` | text | oui |  |
+| `back` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `expires_at` | timestamptz | oui |  |
+
+## imports
+
+| Colonne | Type | Obligatoire | Précisions |
+|---|---|:-:|---|
+| `id` | text | oui | clé primaire |
+| `kind` | text | oui |  |
+| `affair_id` | text |  |  |
+| `file_name` | text | oui |  |
+| `blob_key` | text | oui |  |
+| `sheet` | text |  |  |
+| `headers` | jsonb | oui |  |
+| `mapping` | jsonb | oui |  |
+| `rows` | jsonb | oui |  |
+| `first_line` | integer | oui |  |
+| `attachments` | jsonb | oui |  |
+| `status` | text | oui | `a_verifier`, `importe`, `annule` |
+| `duplicates` | text | oui | `ignorer`, `completer`, `remplacer` |
+| `counts` | jsonb | oui |  |
+| `rejected` | jsonb | oui |  |
+| `created_by` | text |  |  |
+| `created_at` | timestamptz | oui |  |
+| `applied_at` | timestamptz |  |  |
+| `tenant_id` | text | oui | → tenants, supprimé avec elle |
+
+Unicité : (tenant_id, id).
