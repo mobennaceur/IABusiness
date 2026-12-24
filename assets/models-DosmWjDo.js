@@ -1,0 +1,1 @@
+var e={analyse:`Analyse documentaire`,taches:`Plan de travail`,audit:`Audit qualité`,chiffrage:`Aide au chiffrage`,redaction:`Rédaction et deck`,matching:`Lecture des missions`,connaissance:`Réutilisation des REX`,agents:`Missions d’agents`,assistant:`Assistant`,recherche:`Recherche par le sens`};export{e as t};
