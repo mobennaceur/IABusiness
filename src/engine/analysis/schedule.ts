@@ -53,7 +53,7 @@ const LABELS: [Role, RegExp][] = [
   ['candidature', /\bcandidatures?\b|manifestations? d'interet/], ['remise', /\bdlr[op]?\b|(?:remise|depot|reception|envoi|retour|limite|cloture|reponse|echeance)\b[^:|]{0,40}\b(?:offres?|plis?|propositions?|reponses?|dossiers?|devis|consultation)\b|dates?(?: et heures?)? limites?(?! de (?:validite|paiement|publication|retrait))|(?:offres?|reponses?|propositions?) (?:attendues?|a remettre)/],
   ['mise_en_service', /mise en (?:service|production|ligne)|generalisation|ouverture (?:du|de la|au|aux) (?:service|public|usagers)/], ['demarrage', /demarrage|\bdebut\b|lancement|prise (?:de poste|de fonctions?|d'effet)|kick/],
 ];
-export interface ReadDate { role: Role; day: string; until?: string; time?: string; /** Intitulé écrit dans le dossier, pour un jalon du projet. */ label?: string; optional?: boolean }
+export interface ReadDate { role: Role; day: string; until?: string; time?: string; /** Intitulé écrit dans le dossier, pour un jalon du projet. */ label?: string; optional?: boolean; /** Étape que le client mène de son côté : « publication », « ouverture des plis ». */ theirs?: boolean }
 /** Ce qui précède une date quand elle ferme une échéance de travail : « au plus tard le », « fixée au », « avant le ». */
 const DEADLINE = /(?:au plus tard|avant|d'ici|jusqu'au|pour|fixee?s? (?:au|le)|prevue?s? (?:le|au|pour le)|attendue?s? (?:le|pour le)|livree?s? le|achevee?s? (?:le|au)|terminee?s? (?:le|au)|remise? le|echeance (?:du|au|le))(?: (?:le|au|du))?(?: (?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche))?\s*$/;
 /** Dates d'une phrase, avec leur rôle. `subject` : la phrase d'avant, quand celle-ci commence par un pronom. */
@@ -71,7 +71,7 @@ export function datesIn(s: string, place: Place | null, subject = '', /** Titre 
     if (row && out.length === 1 && !out[0]!.until && d.day > out[0]!.day && /(?:^|\| )(?:date de )?(?:fin|terme|echeance|jusqu\w*|au)\b[^|]* ?: ?$/.test(before)) { out[0]!.until = d.day; continue; }
     const role = (first ? said : undefined) ?? (label && first && row ? 'jalon' : roleOf(`${before} `, after)) ?? (place === 'travail' && DEADLINE.test(before) ? 'jalon' : label && first && s.trim().length < 140 && place !== 'contexte' ? 'jalon' : null);
     if (!role) continue;
-    out.push({ role, day: d.day, until: d.until, time: d.time, ...(role === 'jalon' && head ? { label: head.trim() } : role === 'notification' ? { label: decided(label && said === role ? label : before.slice(-70)) } : {}), ...(optional && role === 'visite' ? { optional } : {}) });
+    out.push({ role, day: d.day, until: d.until, time: d.time, ...(role === 'jalon' && place === 'procedure' ? { theirs: true } : {}), ...(role === 'jalon' && head ? { label: head.trim() } : role === 'notification' ? { label: decided(label && said === role ? label : before.slice(-70)) } : {}), ...(optional && role === 'visite' ? { optional } : {}) });
   }
   return out;
 }

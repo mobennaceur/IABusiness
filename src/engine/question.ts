@@ -35,7 +35,7 @@ export const aboutUs = (question: string): boolean => /\b(?:avons|sommes|savons|
 /** Date demandée : échéance de la procédure ou jalon du projet. */
 export function dateAsked(question: string): string | null {
   const n = normalize(question); if (!/\bquand\b|\bquelle date\b|\bdates?\b|\ba quelle heure\b|\bjusqu'a quand\b|\bquel jour\b|\bechances?\b|\bdelai (?:de remise|pour repondre)\b/.test(n)) return null;
-  return /soutenance|audition|oral/.test(n) ? 'soutenance' : /visite/.test(n) ? 'visite' : /question/.test(n) ? 'questions' : /candidature/.test(n) ? 'candidature' : /mise en (?:service|production)|mise en ligne/.test(n) ? 'mise_en_service' : /demarr|debut|commence|lancement/.test(n) ? 'demarrage' : /remise|remettre|depot|deposer|offre|repondre|rendre|limite/.test(n) ? 'remise' : null;
+  return /soutenance|audition|oral/.test(n) ? 'soutenance' : /visite/.test(n) ? 'visite' : /question/.test(n) ? 'questions' : /candidature/.test(n) ? 'candidature' : /notifi|attribu|choix du (?:titulaire|prestataire|candidat)|\bdecision\b/.test(n) ? 'notification' : /intention de (?:repondre|soumissionner)/.test(n) ? 'intention' : /mise en (?:service|production)|mise en ligne/.test(n) ? 'mise_en_service' : /demarr|debut|commence|lancement/.test(n) ? 'demarrage' : /remise|remettre|depot|deposer|offre|repondre|rendre|limite/.test(n) ? 'remise' : null;
 }
 export const durationAsked = (question: string): boolean => /\b(?:duree|combien de temps|combien de (?:mois|annees|ans))\b[^?]{0,40}\b(?:marche|contrat|mission|accord|prestations?|engagement|projet)\b/.test(normalize(question));
 /** « Combien de techniciens » : ce qui est compté. */

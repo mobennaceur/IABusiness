@@ -14,7 +14,7 @@ import { buyerIn, subjectIn } from './identity.ts';
 import { datesIn, INFORMATIVE, PROCEDURE, ROLE_LABEL, type ReadDate } from './schedule.ts';
 import type { AffairHints, AnalysisContext, AnalysisResult, BriefSection, DraftFinding, FindingValue, SourcePassage } from './types.ts';
 import { budgetIn, clientHours, contractLength, coverage, durations, NUM, slaValues, toNumber, UNIT_LABEL, VAT, measuresIn, volumesIn, weaker, type Length, type Money, type SlaValue, type Volume } from './values.ts';
-import { binds, isBuyer, isJob, isMission, voiceOf } from './voice.ts';
+import { binds, isBuyer, isInfinitive, isJob, isMission, voiceOf } from './voice.ts';
 
 export const topicsOf = (norm: string): Topic[] => (Object.keys(TOPICS) as Topic[]).map((t) => ({ t, n: has(norm, TOPICS[t].terms).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.t);
 const found = (list: [RegExp, string][], norm: string): string[] => list.filter(([re]) => re.test(norm)).map(([, l]) => l);
@@ -118,7 +118,7 @@ function bareHeadline(text: string): string {
       if (s !== before) s = s.replace(SECOND, (_m, link: string, v: string) => link + (TO_INFINITIVE[v.toLowerCase()] ?? `${v.toLowerCase()}r`));
       s = s.replace(/^(?:Le projet|La mission|La démarche)\s+vise\s+à\s+(.*)$/i, (_m, r: string) => r.replace(/ et à (?=[a-zà-ÿ]+(?:er|ir|re)\b)/gi, ' et ')).replace(/\s+(?:est|sont)\s+(?:exigée?s?|obligatoires?|requise?s?|attendue?s?|à la charge d[ue] (?:prestataire|titulaire|candidat))(?=[\s.,;]|$)/i, '');
       // L'article ne tombe que si la phrase a été réduite à un groupe nominal ou à une action.
-      if (s !== before || !/\s(?:est|sont|a|ont|fait|font|met|suit|doit|tient|vient|prend|rend|[a-zà-ÿ]{3,}(?:e|ent|it|ait))\s/i.test(s)) s = paired(/^(?:une?|des)\s/i.test(s) ? s.replace(LEAD, '').replace(/ et (?:une?|des) /i, ' et ') : s.replace(LEAD, ''));
+      if (s !== before || !voiceOf(normalize(s), [], s)) s = paired(/^(?:une?|des)\s/i.test(s) ? s.replace(LEAD, '').replace(/ et (?:une?|des) /i, ' et ') : s.replace(LEAD, ''));
     }
   }
   const head = s.indexOf(' : '), from = head > 0 && head < 60 ? head + 3 : 0;
@@ -130,7 +130,7 @@ function bareHeadline(text: string): string {
 export function exclusionTitle(text: string, /** Le client dit s'en charger : « nous fournissons les postes et les accès ». */ given = false): string {
   const gift = given && (text.match(/\smet(?:tent|tons|tra|tront|trons)?\s(?!à\s)(.{3,80}?)\sà\s(?:la\s)?disposition/i)?.[1] ?? text.match(/\s(?:fourni(?:t|ssent|ssons|ra|ront|rons)|conserve(?:nt|ra|ront)?|garde(?:nt|ra|ront|ons)?|pren(?:d|nent|ons|dra|dront|drons)\s(?:à\s(?:sa|leur|notre)\scharge|en\scharge)|met(?:tent|tons|tra|tront|trons)?\sà\s(?:la\s)?disposition(?:\s(?:du|de l['’]|des)\s?(?:titulaire|prestataire|candidats?|intervenants?|équipes?))?|chargeons\s(?:de|du|des)|occupons\s(?:de|du|des))\s(.+?)[.;:\s]*$/i)?.[1]);
   if (gift) return capitalize(truncate(`À la charge du client : ${lcFirst(gift.replace(LEAD, ''))}`, 110));
-  const s = text.replace(/\s+/g, ' ').trim().replace(/^(?:hors\s(?:du\s)?périmètre|exclusions?|exclus?)\s?:\s*/i, '').replace(/[.;:\s]+$/, ''), theirs = /(?:à la charge|sous la responsabilité|du ressort)\s(?:de |du |de la |des |de l['’])|\spar\s(?:le |la |les |l['’])/i.test(s) && !/à la charge (?:du |de l['’]|des )\s?(?:titulaire|prestataire|candidat)/i.test(s);
+  const s = text.replace(/\s+/g, ' ').trim().replace(/^(?:hors\s(?:du\s)?périmètre|exclusions?|exclue?s?|non\s(?:inclus|compris|demandé|prévu|couvert)e?s?)\s?:\s*/i, '').replace(/[.;:\s]+$/, ''), theirs = /(?:à la charge|sous la responsabilité|du ressort)\s(?:de |du |de la |des |de l['’])|\spar\s(?:le |la |les |l['’])/i.test(s) && !/à la charge (?:du |de l['’]|des )\s?(?:titulaire|prestataire|candidat)/i.test(s);
   // « Le client ne souhaite pas d'astreinte », « il n'est prévu ni astreinte ni permanence », « le titulaire est dispensé de toute astreinte ».
   const bare = s.match(/^pas\s(?:de\s|d['’])(.+?)\s(?:à\s(?:prévoir|chiffrer|fournir)|demandée?s?|attendue?s?|prévue?s?)$/i)?.[1] ?? s.match(/\s(?:n['’]|ne\s)[\p{L}]+(?:\s\p{L}+)?\s(?:pas\s(?:de\s|d['’])|ni\s|aucune?\s)(.+)$/iu)?.[1] ?? s.match(/\sdispensée?s?\s(?:de\s|d['’])(?:toute?\s|l['’]|la\s|le\s)?(.+)$/i)?.[1]
     ?? s.match(/^il\s(?:n['’]est|ne\ssera)\spas\s\p{L}+\s(?:au\s\p{L}+\s)?(?:de\s|d['’])(?:assurer\s|prévoir\s|fournir\s|réaliser\s)?(?:une?\s|la\s|le\s|l['’]|les\s|de\s|d['’])?(.+)$/iu)?.[1] ?? s.match(/\sn['’](?:a|ont|aura|auront)\spas\sà\s\p{L}+\s(?:de\s|d['’]|la\s|l['’]|le\s|les\s|une?\s)?(.+)$/iu)?.[1];
@@ -147,7 +147,7 @@ function clauses(s: string): string[] {
   }
   // « Java et Angular sont obligatoires ; avoir travaillé avec Kafka est apprécié » : deux demandes de force différente, ou deux phrases que seul un point-virgule sépare.
   const parts = s.split(/\s*;\s+|,?\s+(?=mais\s)/).map((x) => x.trim()); if (parts.length < 2 || parts.some((x) => x.length < 22)) return [s];
-  const read = parts.map((x) => { const n = normalize(x); return { n, voice: voiceOf(n), wish: DESIRED.test(n), must: MANDATORY.test(n) }; }), alone = read.slice(1).every((x) => x.voice && x.voice.who.length > 3 && !/^(?:mais |et )?(?:il|elle|ils|elles|celui|celle|ceux|celles|les autres|l'autre|leur|leurs|son|sa|ses|cela|ceci|ce dernier|cette derniere)\b/.test(x.n));
+  const read = parts.map((x) => { const n = normalize(x); return { n, voice: voiceOf(n, [], x), wish: DESIRED.test(n), must: MANDATORY.test(n) }; }), alone = read.slice(1).every((x) => x.voice && x.voice.who.length > 3 && !/^(?:mais |et )?(?:il|elle|ils|elles|celui|celle|ceux|celles|les autres|l'autre|leur|leurs|son|sa|ses|cela|ceci|ce dernier|cette derniere)\b/.test(x.n));
   return (read.some((x) => x.wish && !x.must) && read.some((x) => x.must || !x.wish) && read[0]!.voice) || (alone && read[0]!.voice) ? parts : [s];
 }
 /** Une puce ou une cellule peut demander une chose et en écarter une autre : le refus ne vaut que pour la phrase qui le porte. */
@@ -164,6 +164,8 @@ export const numbersOf = (norm: string): string => (norm.replace(/(\d)[ .](?=\d{
 const HANDING = /\b(?:adresser|remettre|fournir|joindre|transmettre|envoyer|produire|deposer|retourner)\b|\b(?:votre |la |l'|le )\s?(?:reponse|offre|dossier|pli|candidature|proposition)\b[^.;]{0,40}\b(?:comprend|comporte|contient|inclut|se compose)\w*/;
 /** Chapitres dont chaque ligne est demandée. */
 const EXPECTED = /\battend\w*|\battentes\b|\bexig\w*|\bbesoins?\b|\bfonctionnalites?\b|\bfonctions?\b|\bspecifications?\b|\bprestations?\b|\blivrables?\b|\bcontraintes?\b/;
+/** « Document confidentiel. », « Voir annexe 2. » : une mention, pas une demande. */
+const NAMELY = /^(?:voir|cf|source|note|nota|exemple|par exemple|annexe|document|figure|tableau|schema|page|version|total|sous-total|consultation|marche|dossier|cahier|reglement|nombre de|effectif|redacteur|redige par|auteur|emetteur|valide par|verifie par|destinataires?|diffusion|statut|classification|indice|interlocuteur|contact|service ?:|sans objet|neant|aucune?$|confidentiel)\b/;
 /** « 42 serveurs virtuels » : une quantité seule est un volume, pas une demande. */
 const onlyCounts = (s: string): boolean => /^\s*(?:environ |près de |plus de )?\d/.test(s) && volumesIn(s).length > 0;
 const WISH = /^(?:la|le|l'|les)\s?[a-z' -]{2,50}?\s(?:souhaite|veut|entend|cherche a|attend)\b/;
@@ -204,7 +206,7 @@ function serviceTitle(row: string): string {
 /** Un parc cité pour décrire les références ou la taille du candidat ne mesure pas le marché. */
 const ELSEWHERE = /\breferences?\b[^.;]{0,80}\b(?:portant|similaires?|comparables?|equivalentes?|d'au moins|de moins de|recentes?)\b|\bchiffre d'affaires\b/;
 /** « Limité à 60 pages », « 50 pages au plus ». */
-const PAGES = /\b(?:limitee?s? a|ne (?:doit|doivent|devra|devront|peut|peuvent) pas (?:depasser|exceder)|pas plus de|maximum(?: de)?|au plus) \d{1,3} pages\b|\b\d{1,3} pages (?:au plus|maximum|au maximum|maximales?)\b/;
+const PAGES = /\b(?:limitee?s? a|n'excede(?:nt|ra|ront)? pas|ne (?:depasse|excede)(?:nt|ra|ront)? pas|ne (?:doit|doivent|devra|devront|peut|peuvent) pas (?:depasser|exceder)|pas plus de|maximum(?: de)?|au plus) \d{1,3} pages\b|\b\d{1,3} pages (?:au plus|maximum|au maximum|maximales?)\b/;
 /** Fiche de poste : chaque ligne y est une condition, sans verbe. */
 const PROFILE_LINE = /^(?:(?:sa |son |ses |leurs? |les? |la )?(?:missions?|roles?|taches?|responsabilites?|activites?)(?= ?:)|experience|lieu|localisation|site|presence|teletravail|anglais|langues?|niveau d'anglais|habilitations?|permis|diplomes?)\b[^:]{0,40}(?::|\bexige|\brequis|\bobligatoire)/;
 
@@ -260,13 +262,13 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
     const units = (p.kind === 'texte' ? sentences(p.text) : sheet ? mixed(sheet.text) : mixed(p.text)).flatMap(clauses);
     for (const [at, s] of units.entries()) {
       const norm = normalize(s), noun = /^cel(?:le|ui)s? (?:de|des|du) /.test(norm) && units[at - 1]?.match(/^(?:L['’]|La |Le |Les |Une? )[\p{L}-]{4,}/iu)?.[0], named = noun ? `${noun}${s.slice(s.indexOf(' '))}` : s;
-      if (norm.length < (sheet ? 3 : 12) || (p.kind === 'texte' && (MAIL_HEADER.test(norm) || (CHATTER.test(norm) && !findDates(s).length)))) continue;
+      if (norm.length < (sheet || hint === 'critere' ? 3 : 12) || (p.kind === 'texte' && (MAIL_HEADER.test(norm) || (CHATTER.test(norm) && !findDates(s).length)))) continue;
       if (HOSTILE.test(norm)) { add(p, s, { category: 'risque', nature: 'deduction', priority: 'P2', title: 'Passage adressé à un outil de lecture automatique', statement: `« ${truncate(s, 240)} » Cette consigne s’adresse à un logiciel. Elle n’est pas suivie et ne compte pas comme une exigence.` }); continue; }
       const inList = p.kind === 'liste' && lead.section === p.section && lead.mandatory, piece = inList && !!lead.pieces, announced = /\b(?:sont|est) (?:hors|exclue?s?|a la charge)[^:]*:$|\bne sont pas (?:compris|inclus|demande|prevu|concerne)\w*[^:]*:$/.test(norm);
       // Ce que le client écarte : ni exigence, ni volume, ni travail à chiffrer.
       // Au présent, dans le contexte, « géré par la direction informatique » décrit l'existant : le volume cité reste à chiffrer.
       const existing = PRESENT_STATE.test(norm) && (hint === 'contexte' || NOWADAYS.test(norm));
-      const voice = voiceOf(norm, names), asked = ASKED.test(norm) && !SEEKS.test(norm), chat = CHATTER.test(norm);
+      const voice = voiceOf(norm, names, s), asked = ASKED.test(norm) && !SEEKS.test(norm), chat = CHATTER.test(norm);
       // « Nous fournissons l'ordinateur et les accès » : le client s'en charge, rien n'est à chiffrer.
       const theirs = !!voice && voice.subject === 'client' && isBuyer(voice.who, names) && !['pouvoir', 'passe', 'conditionnel'].includes(voice.tense) && place !== 'contexte' && GIVES.test(norm) && !asked;
       if ((refuses(norm) && !existing) || theirs || announced || (p.kind === 'liste' && lead.section === p.section && lead.excluded) || (hint === 'exclusion' && !MANDATORY.test(norm)) || sheet?.level === 'exclu') {
@@ -283,21 +285,21 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
       // « Notre intranet date de 2015. Il ne fonctionne pas sur mobile » : le pronom reprend un sujet qui n'est pas la prestation.
       const relay = !!voice && /^(?:il|elle|ils|elles|celui-ci|celle-ci|ceux-ci|celles-ci)$/.test(voice.who), foreign = relay && spoken.section === p.section && spoken.owned; if (voice && !relay) spoken = { section: p.section, owned: voice.subject === 'client' || voice.tense === 'passe' || LEGACY.test(norm) || NOWADAYS.test(norm) || (!MANDATORY.test(norm) && !binds(voice, norm) && voice.subject === 'chose') };
       // En régie, chaque puce d'un profil est une de ses conditions : « 10 ans d'expérience minimum », « Lyon, 3 jours sur site ».
-      const profile = ctx.serviceType === 'regie' && p.kind === 'liste' && hint !== 'livrable' && place !== 'procedure' && place !== 'contexte' && !dated && norm.split(' ').length > 2;
+      const profile = ctx.serviceType === 'regie' && p.kind === 'liste' && hint !== 'livrable' && place !== 'procedure' && place !== 'contexte' && !dated && norm.split(' ').length > 2 && !NAMELY.test(norm);
       const bound = hint !== 'critere' && !foreign && place !== 'contexte' && !LEGACY.test(norm) && !NOWADAYS.test(norm) && !desired && binds(voice, norm) && (working || (hint === 'livrable' && place === 'procedure') || (place !== 'procedure' && ((asking && isMission(voice!.who)) || voice!.subject === 'prestataire' || isJob(voice!.who))));
-      const expected = working && hint !== 'critere' && !onlyCounts(s) && ((p.kind === 'liste' && (EXPECTED.test(trail[0] ?? '') || /^(?:ne pas |pouvoir |se |s'\s?|y |en )?[a-z]{2,}(?:er|ir|re|oir)\b/.test(norm))) || (hint === 'livrable' && !voice));
+      const expected = working && hint !== 'critere' && !onlyCounts(s) && ((p.kind === 'liste' && (EXPECTED.test(trail[0] ?? '') || isInfinitive(norm.replace(/^(?:ne pas |pouvoir |se |s'\s?|y |en |l'\s?|le |la |les )*/, '').split(/[^a-z]/)[0]!))) || (hint === 'livrable' && !voice) || (!voice && !dated && place === 'travail' && hint !== 'objectif' && p.kind !== 'tableau' && norm.split(' ').length > 2 && (p.kind === 'liste' || /[.;]$/.test(s.trim())) && !NAMELY.test(norm) && !names.some((n) => norm.startsWith(n))));
       const stated = hint !== 'contexte' && hint !== 'critere' && !facts && (CODED.test(s) || (strong && NORMATIVE.test(norm)) || ENGAGED.test(norm) || (p.kind === 'liste' && hint === 'livrable') || PAGES.test(norm) || (ctx.serviceType === 'regie' && PROFILE_LINE.test(norm)) || profile ), formal = place !== 'contexte' && !dated && voice?.subject === 'procedure' && FORMAL.test(norm);
       const mandatory = !desired && !chat && !(acts && !asked && !sheet && !inList) && !(buyer && !/\b(doit|doivent|devra|devront|obligatoire)/.test(norm) && FUTURE_VERB.test(norm)) && (!!sheet || stated || formal || (expected && !facts && !acts) || asked || bound || MANDATORY.test(norm) || future || PROHIBITED.test(norm) || duty || inList || (p.kind === 'liste' && /livrables? attendus|services? attendus/.test(sec)) || (p.kind === 'tableau' && hint === 'sla') || /competences? obligatoires?|experience minimale|certification attendue/.test(norm));
       if (p.kind !== 'liste') lead = { section: p.section, mandatory: /:$/.test(s) && (mandatory || HANDING.test(norm) || /suivant/.test(norm)), excluded: false, pieces: /:$/.test(s) && HANDING.test(norm) && voice?.subject !== 'client' };
 
       // Dates porteuses d'un rôle. Une échéance de la procédure devient un jalon de l'affaire, pas une exigence.
-      let procedural = false, milestone: FindingValue | null = null, due: ReadDate | null = null;
+      let procedural = false, carried = false, milestone: FindingValue | null = null, due: ReadDate | null = null;
       // « Une visite est obligatoire. Elle aura lieu le 9 février » : le pronom reprend le sujet de la phrase d'avant.
       const subject = /^(?:elles?|ils?|celles?-ci|ceux-ci|celui-ci)\b/.test(norm) && at ? `${units[at - 1]} ` : '';
       if (!LEGACY.test(norm)) for (const d of datesIn(s, place, subject, trail[0])) {
         // Une échéance de travail complète l'exigence qui la porte : « une version pilote est livrée au plus tard le 15 novembre ».
         if (d.role === 'jalon' && !d.label) { milestone = { kind: 'date', role: 'jalon', day: d.day, time: d.time }; due = { ...d, label: what(s, d) }; continue; }
-        dates.push({ ...d, p, s }); if (PROCEDURE.has(d.role)) procedural = true;
+        dates.push({ ...d, p, s }); if (PROCEDURE.has(d.role)) procedural = true; else carried = true;
       }
       // Critères de notation
       const marks = ELIMINATORY.test(norm) ? [] : criteriaIn(s, p, hint === 'critere'); criteria.push(...marks); if (marks.length) continue;
@@ -311,6 +313,8 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
 
       // « Le périmètre comprend 26 applications » : le volume dit tout, la phrase n'ajoute pas un second constat.
       const onlyVolume = volumes.length > known && !technologiesIn(norm).length;
+      // « Postes à quai | 23 » : une ligne de volumétrie est dite par son volume.
+      if (p.kind === 'tableau' && !sheet && volumes.length > known && !slas.length) continue;
       if (eliminatory) { add(p, s, { category: 'eliminatoire', obligation: 'obligatoire', priority: 'P1', title: headline(sheet && s === p.text ? sheet.what : named), statement: sheet?.ref ? `${sheet.ref} : ${s === p.text ? sheet.what : s}` : s }); continue; }
       if (procedural) continue;
       const budget = budgetIn(norm);
@@ -331,15 +335,19 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
         const term = out.findLast((x) => x.f.value?.kind === 'duree'), whole = contractLength(`${units[at - 1]} ${s}`), old = lengths.at(-1)!;
         if (term && whole && whole.months === old.months && whole.renewal > old.renewal) { old.renewal = whole.renewal; term.f.value = { kind: 'duree', ...whole }; term.f.title = `${term.f.title.split(',')[0]}, reconductible pour ${span(whole.renewal)} de plus`; if (term.f.excerpt && p.text.includes(`${term.f.excerpt} ${s}`)) term.f.excerpt = `${term.f.excerpt} ${s}`; term.f.statement = `${term.f.statement} ${s}`; continue; }
       }
+      const lots = norm.match(new RegExp(`\\b(?:divise|decompose|reparti|alloti|scinde|comprend|compose|decoupe)\\w*\\b[^.;]{0,20}?(${NUM}|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\\s+lots\\b`)), single = /\bn'est pas alloti\b|\bnon alloti\b|\blot unique\b/.test(norm);
+      if ((lots || single) && /\b(?:marche|consultation|accord-cadre|prestations?)\b/.test(norm)) { add(p, s, { category: 'contractuel', title: single ? 'Marché non alloti' : `Marché en ${toNumber(lots![1]!)} lots`, statement: s, priority: 'P2' }); continue; }
       const valid = /\b(?:offres?|propositions?)\b/.test(norm) && /\bvalab\w+|\bvalidite\b|\bvalides?\b/.test(norm) ? s.match(/\b\d{2,3}\s(?:jours|mois)(?:\s(?:calendaires|ouvrés|francs))?/)?.[0] : null;
       if (valid) { add(p, s, { category: 'contractuel', title: `Validité de l’offre : ${valid}`, statement: s }); continue; }
       if (desired && WISH.test(norm) && !/\b(candidat|titulaire|prestataire|option)/.test(norm)) { add(p, s, { category: 'objectif', priority: 'P2', title: headline(s.replace(/^.{2,60}?\s(?:souhaite|veut|entend|cherche à|attend)\s+/i, '')), statement: s }); continue; }
+      // « La prise en charge débute le 5 avril » : la date relevée dit déjà toute la phrase.
+      if (carried && !asked && !sheet && !slas.length && !MANDATORY.test(norm) && !future && !desired && p.kind !== 'liste') continue;
       // Un tarif journalier garde sa valeur : la borne haute quand le client donne une fourchette.
       if (/\b(?:tjm|taux journalier|tarif journalier)\b[^.]*\d/.test(norm) && !sheet) { const m = [...norm.matchAll(new RegExp(`(${NUM})\\s*(?:€|euros?)`, 'g'))].map((x) => toNumber(x[1]!)).filter((x) => x >= 100 && x <= 3000); add(p, s, { category: 'budget', title: headline(named), statement: s, obligation: 'obligatoire', priority: 'P2', value: m.length ? { kind: 'montant', value: Math.max(...m) } : null }); continue; }
       // « Au titre de l'offre, il remet : » annonce la liste qui suit, où chaque ligne est relevée pour elle-même.
       const after = passages[rank + 1]; if (/:$/.test(s) && !slas.length && after?.versionId === p.versionId && (after.kind === 'liste' || after.kind === 'tableau')) continue;
       if (mandatory || desired) {
-        const kind = formal || piece || (hint === 'livrable' && !voice && !!expected) || (p.kind === 'liste' && hint === 'livrable') ? 'livrable' : classify(norm, hint), plage = coverage(norm), category = (slas.length || (plage && !plage.full)) && ['fonctionnel', 'technique', 'planning'].includes(kind) ? 'sla' : profile && ['fonctionnel', 'technique'].includes(kind) ? (/\b(?:sites?|teletravail|presence|presentiel|lieu|locaux|bureaux|horaires?|deplacements?)\b/.test(norm) ? 'organisation' : 'competence') : kind;
+        const kind = formal || piece || (hint === 'livrable' && ((!voice && !!expected) || (place === 'procedure' && !slas.length))) || (p.kind === 'liste' && hint === 'livrable') ? 'livrable' : classify(norm, hint), plage = coverage(norm), category = (slas.length || (plage && !plage.full)) && ['fonctionnel', 'technique', 'planning'].includes(kind) ? 'sla' : ctx.serviceType === 'regie' && /^(?:lieu|localisation|site|presence|teletravail)\b/.test(norm) ? 'organisation' : profile && ['fonctionnel', 'technique'].includes(kind) ? (/\b(?:sites?|teletravail|presence|presentiel|lieu|locaux|bureaux|horaires?|deplacements?)\b/.test(norm) ? 'organisation' : 'competence') : kind;
         const priority: Priority = desired ? 'P4' : category === 'sla' || category === 'reglementaire' ? 'P2' : 'P3';
         const value = slas[0] ?? (category === 'sla' ? plage : null) ?? milestone;
         const title = p.kind === 'tableau' && slas.length && !sheet ? serviceTitle(s) : headline(sheet && s === p.text ? sheet.what : named);
@@ -358,7 +366,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
       else if (/^(leurs?|ses|son|sa|cela|ceci|ce dernier|cette derniere|celle-ci|celui-ci|ceux-ci|ils?|elles?) /.test(norm) && out.at(-1)?.f.passageId === p.id && out.at(-1)!.f.excerpt && p.text.includes(`${out.at(-1)!.f.excerpt} ${s}`)) { const last = out.at(-1)!; last.f.excerpt = `${last.f.excerpt} ${s}`; last.f.statement = `${last.f.statement} ${s}`; last.norm = normalize(last.f.statement); }
       // Dans un chapitre d'exigences, une phrase descriptive compte aussi : elle est relevée pour information, à qualifier par le relecteur.
       // Une mention sans point ni phrase (« Consultation RTV-2027-014, version rectifiée ») n'apprend rien sur le besoin.
-      else if (p.kind !== 'tableau' && working && hint !== 'contexte' && hint !== 'critere' && !dated && !buyer && !onlyVolume && norm.length > 30 && !(p.kind === 'texte' && !/[.;:!?»)]$/.test(s.trim()) && (!voice || s.trim().split(/\s+/).length < 8))) add(p, s, { category: classify(norm, hint), title: headline(named), statement: s, confidence: 'moyenne' });
+      else if (p.kind !== 'tableau' && working && hint !== 'contexte' && hint !== 'critere' && !dated && !buyer && !onlyVolume && norm.length > 30 && !names.some((n) => norm.replace(/[.]$/, '') === n) && !(p.kind === 'texte' && !/[.;:!?»)]$/.test(s.trim()) && (!voice || s.trim().split(/\s+/).length < 8))) add(p, s, { category: classify(norm, hint), title: headline(named), statement: s, confidence: 'moyenne' });
     }
     if (p.kind === 'tableau' && mark === [out.length, volumes.length, criteria.length, dates.length].join() && hint !== 'contexte') missed.push(p);
   }
@@ -400,7 +408,7 @@ export function analyzeByRules(passages: SourcePassage[], ctx: AnalysisContext):
   }
   // Dates
   const written = (x: ReadDate) => `${x.until ? `du ${formatDay(x.day, 'long')} au ${formatDay(x.until, 'long')}` : formatDay(x.day, 'long')}${x.time ? ` à ${formatTime(x.time)}` : ''}`;
-  for (const x of dates.filter((d) => d.role === 'jalon')) push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: 'obligatoire', title: `${capitalize(truncate(x.label ?? headline(x.s), 70))} : ${written(x)}`, statement: x.s, priority: 'P2', topics: [], value: { kind: 'date', role: 'jalon', day: x.day, time: x.time }, confidence: 'moyenne' });
+  for (const x of dates.filter((d) => d.role === 'jalon')) push({ ...base(x.p, x.s), category: 'planning', nature: 'fait', obligation: x.theirs ? 'information' : 'obligatoire', title: `${capitalize(truncate(x.label ?? headline(x.s), 70))} : ${written(x)}`, statement: x.s, priority: x.theirs ? 'P3' : 'P2', topics: [], value: { kind: 'date', role: 'jalon', day: x.day, time: x.time }, confidence: 'moyenne' });
   for (const [role, all] of Map.groupBy(dates.filter((d) => d.role !== 'jalon'), (d) => d.role)) {
     // « Initialement fixée au 12 mars, la remise est reportée au 19 mars » : la date abandonnée ne compte plus.
     const moved = all.filter((x) => POSTPONED.test(normalize(x.s))), list = all.filter((x) => !moved.includes(x) || x.day === moved.filter((y) => y.s === x.s).at(-1)!.day), d = list.find((x) => moved.includes(x)) ?? list[0]!;

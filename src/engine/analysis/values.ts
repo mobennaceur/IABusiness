@@ -109,7 +109,7 @@ const SCALE = (s: string | undefined) => (s?.startsWith('million') ? 1e6 : s?.st
 const paceOf = (noun: string) => (/^[a-z ]{4,22}?(?:(?:par|\/) an\b|annuel)/.test(noun) ? 1 / 12 : /^[a-z ]{4,22}?(?:par|\/) semaine\b/.test(noun) ? 52 / 12 : 1);
 const nounAt = (rest: string) => VOLUME_NOUNS.find(([re]) => re.test(rest));
 export function volumesIn(text: string): Volume[] {
-  const norm = normalize(text), staff = HEADCOUNT.test(norm) && !SERVES.test(norm), out: Volume[] = [], put = (known: (typeof VOLUME_NOUNS)[number], exact: number, low?: number) => { const hit = known[1] === 'utilisateurs' && staff ? STAFF : known; const value = Math.round(exact * 10) / 10, min = low === undefined ? undefined : Math.round(low * 10) / 10; if (value > 0 && !out.some((o) => o.driver === hit[1])) out.push({ driver: hit[1], label: hit[2], value, ...(min !== undefined && min < value ? { min } : {}) }); };
+  const norm = normalize(text), staff = HEADCOUNT.test(norm) && !SERVES.test(norm), out: Volume[] = [], put = (known: (typeof VOLUME_NOUNS)[number], exact: number, low?: number, noun = '') => { const hit = known[1] !== 'utilisateurs' || !staff ? known : sizeOf(noun); const value = Math.round(exact * 10) / 10, min = low === undefined ? undefined : Math.round(low * 10) / 10; if (value > 0 && !out.some((o) => o.driver === hit[1])) out.push({ driver: hit[1], label: hit[2], value, ...(min !== undefined && min < value ? { min } : {}) }); };
   // Ce qui suit « hors » ou « sauf » ne compte pas dans le périmètre.
   const aside = (at: number) => /\b(?:hors|sauf|excepte|a l'exclusion|a l'exception|en dehors)(?: (?:de|des|du|d'|les?|la|ces|environ))*\s*$/.test(norm.slice(Math.max(0, at - 60), at));
   const count = `(${NUM}|${WORDS.split('|').filter((w) => !['un', 'une'].includes(w)).join('|')})`;
@@ -118,7 +118,7 @@ export function volumesIn(text: string): Volume[] {
     if (!hit || aside(m.index)) continue;
     // « 8 sites et 140 serveurs » n'est pas une fourchette : il faut « entre … et », « de … à » ou « 80 à 120 ».
     const range = m[1] && /^(?:entre |de )/.test(m[0]) || (m[1] && /^\S+ ?(?:a|-|–) ?/.test(m[0].replace(/^(?:entre |de )/, '')));
-    put(hit, toNumber(m[2]!) * k, range ? toNumber(m[1]!) * k : undefined);
+    put(hit, toNumber(m[2]!) * k, range ? toNumber(m[1]!) * k : undefined, noun);
   }
   // « 180 incidents et 240 demandes par mois », « 2 160 tickets sont ouverts chaque année », « le volume annuel est de 2 160 incidents ».
   const flow = (word: string) => VOLUME_NOUNS.find(([, driver]) => driver === (word.startsWith('incident') ? 'incidents_mois' : 'demandes_mois'))!, rate = (w: string | undefined) => (/^(?:an|annee|annuel)/.test(w ?? '') ? 1 / 12 : /^(?:semaine|hebdo)/.test(w ?? '') ? 52 / 12 : 1), FLOW = "(incidents?|demandes?(?: de service)?|tickets?)(?! d(?:e|es|u)\\b| d')";
@@ -153,7 +153,8 @@ export function volumesIn(text: string): Volume[] {
 /* ---------- Durée du contrat ---------- */
 /** « L'établissement emploie 380 agents » donne la taille du client, pas le nombre de personnes qui se serviront de la solution. */
 const HEADCOUNT = /\b(?:emploie(?:nt)?|employant|effectifs?|c'est|compte(?:nt)?|regroupe(?:nt)?|rassemble(?:nt)?|reuni(?:t|ssent))\b[^.;]{0,70}?\d[\d ]* (?:salaries|employes|collaborateurs|agents|personnes)\b/, SERVES = /\b(?:utilis\w+|acced\w+|connect\w+|form\w+|equip\w+|solution|application|logiciel|portail|poste de travail|postes de travail)\b/;
-const STAFF: [RegExp, string, string] = [/^$/, 'autre:effectif', 'Effectif du client'];
+/** « 2 100 adhérents et 1 450 salariés » : les salariés font l'effectif, les adhérents gardent leur nom. */
+const sizeOf = (noun: string): [RegExp, string, string] => { const w = noun.match(/^[a-z]+/)?.[0] ?? ''; return !w || /^(?:salaries|employes?|collaborateurs?|agents?|personnes)$/.test(w) ? [/^$/, 'autre:effectif', 'Effectif du client'] : [/^$/, `autre:${w}`, capitalize(w.replace(/^adherents?$/, 'adhérents'))]; };
 const slug = (s: string) => `autre:${normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 /** Colonne qui porte une quantité, et premier mot d'une ligne qui la nomme. */
 const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs? actuelles?|unites?)\b/, UNIT_CELL = new RegExp(String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?))?$`), UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
@@ -169,6 +170,8 @@ export function measuresIn(text: string): Volume[] {
     if (flow) { const known = VOLUME_NOUNS.find(([, d]) => d === (flow.startsWith('incident') ? 'incidents_mois' : 'demandes_mois'))!; return [{ driver: known[1], label: known[2], value: Math.round((toNumber(m[1]!) * (pace === 'an' ? 1 / 12 : pace === 'semaine' ? 52 / 12 : 1)) * 10) / 10 }]; }
     // « Documents numérisés : 1,2 To » : l'unité change ce qui est mesuré, le nom reste celui du dossier.
     if (nounAt(what) && !m[2]) return out;
+    // « Escales par an : 1 850 » : la cadence écrite dans l'intitulé vaut unité.
+    const paced = !m[2] && name.match(/^(.{3,50}?)\s(par\s(?:an|mois|jour|semaine))$/i); if (paced) { add(paced[1]!, toNumber(m[1]!), paced[2]!.toLowerCase()); return out; }
     add(name.replace(/^(?:nombre|volume)\s(?:total\s|moyen\s)?(?:de\s|d['’]|des\s)/i, ''), toNumber(m[1]!), m[2] ? (UNITS[m[2]] ?? m[2].replace(/^\/ ?/, 'par ')) : undefined); return out;
   }
   const flat = text.replace(/[\u00a0\u202f]/g, ' ');

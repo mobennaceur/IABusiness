@@ -65,6 +65,8 @@ const BULLET = /^\s*(?:[-–—•▪■□●◦○◆❖*✓✔➢➔►▶→
 /** « 1. une présentation de la société ; », « b) le devis » : une ligne numérotée est une ligne de liste quand elle commence en minuscule, quand une virgule ou un point-virgule la ferme, ou quand ses voisines la suivent ou la précèdent sans rien entre elles. */
 const ORDERED = /^\s*\(?(\d{1,2}|[a-z])\s?[.)]\s+(?=\S)/;
 const orderOf = (t: string | undefined): number | null => { const m = t?.match(ORDERED)?.[1]; return m === undefined ? null : /\d/.test(m) ? +m : m.charCodeAt(0); };
+/** Une ligne numérotée peut être séparée de la précédente par ses propres puces : « 2. Qualité technique : », deux puces, « 3. Développement durable ». */
+const aheadOf = (rows: readonly string[], i: number, step: 1 | -1): string | undefined => { let k = i + step; while (rows[k]?.trim() && BULLET.test(rows[k]!)) k += step; return rows[k]; };
 function inOrder(t: string, before: string | undefined, after: string | undefined): boolean {
   const n = orderOf(t); if (n === null) return false; const said = t.replace(ORDERED, '');
   return /^[a-zà-ÿ]/.test(said) || /[;,]$/.test(t.trim()) || orderOf(after) === n + 1 || orderOf(before) === n - 1;
@@ -96,7 +98,7 @@ export function parseText(text: string, ext: string): ParsedDocument {
   for (const [i, line] of rows.entries()) {
     const t = line.trim(), md = t.match(/^#{1,6}\s+(.*)$/), follows = item; item = false;
     if (!t) { flush(); continue; }
-    if (!md && inOrder(line, rows[i - 1], rows[i + 1])) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(ORDERED, '') }); item = true; continue; }
+    if (!md && inOrder(line, aheadOf(rows, i, -1), aheadOf(rows, i, 1))) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(ORDERED, '') }); item = true; continue; }
     // La suite d'une puce, en retrait ou en minuscule, lui appartient.
     if (follows && !md && !BULLET.test(line) && !t.startsWith('|') && (/^\s{2,}\S/.test(line) || /^[a-zà-ÿ(]/.test(t))) { const last = passages.at(-1)!; last.text = `${last.text} ${t}`; item = true; continue; }
     // Colonnes séparées par des barres ou des tabulations, sans cadre : au moins deux lignes de même forme.

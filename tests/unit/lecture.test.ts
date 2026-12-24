@@ -9,6 +9,8 @@ import { datesIn } from '../../src/engine/analysis/schedule.ts';
 import type { SourcePassage } from '../../src/engine/analysis/types.ts';
 import { contractLength, coverage, volumesIn } from '../../src/engine/analysis/values.ts';
 import { binds, voiceOf } from '../../src/engine/analysis/voice.ts';
+import { parseDocument } from '../../src/engine/documents/parse.ts';
+import { extractMissions } from '../../src/engine/missions.ts';
 import { ENONCES } from '../fixtures/enonces.ts';
 
 type Row = string | [kind: SourcePassage['kind'], text: string, section?: string];
@@ -97,4 +99,38 @@ describe('qui consulte, et pour quoi', () => {
   it('signature d’un courriel', () => expect(buyerIn(doc(['Claire Dormeuil', 'Responsable achats', 'Verlanne Distribution – 14 rue des Filatures, Lille'])).name).toBe('Verlanne Distribution'));
   it('sans nom reconnu, rien n’est proposé', () => expect(organisationIn(['Bonjour, merci de votre retour.'])).toBeUndefined());
   it('objet d’un courriel, ou première ligne qui parle du besoin', () => { expect(subjectIn(doc(['De : A', 'Objet : TR: Demande de prix – renforts équipe digitale – retour attendu le 8 janvier']), undefined)).toBe('Renforts équipe digitale'); expect(subjectIn(doc(['VILLE DE SAINT-AUBRAC', 'MARCHÉ PUBLIC DE SERVICES', 'Refonte du portail famille']), 'Ville de Saint-Aubrac')).toBe('Refonte du portail famille'); });
+});
+
+/** Sept dossiers fictifs, chacun écrit dans un style différent : futur administratif, style direct, courriel, clauses numérotées, expression de besoin, règlement, style télégraphique. */
+describe('dossiers de styles différents', () => {
+  const open = async (file: string, serviceType: string) => { const { readFile } = await import('node:fs/promises'), bytes = new Uint8Array(await readFile(new URL(`../fixtures/dossiers/${file}`, import.meta.url))), passages = (await parseDocument(file, bytes)).passages.map((p, i) => ({ ...p, id: `p${i}`, versionId: 'v', document: file })), r = analyzeByRules(passages, { serviceType, consultationType: 'RFP', clientName: '', affairName: '' } as any), facts = r.findings.filter((f) => f.nature === 'fait'); return { ...r, passages, facts, must: facts.filter((f) => f.obligation === 'obligatoire').map((f) => f.title), of: (c: string) => facts.filter((f) => f.category === c).map((f) => f.title.replace(/[\u00a0\u202f]/g, ' ')) }; };
+  it('cahier des clauses techniques au futur', async () => {
+    const r = await open('hebergement-dossier-patient.md', 'mco'); expect(r.hints).toMatchObject({ clientName: 'Centre hospitalier de Montbrac', name: 'Hébergement et infogérance du dossier patient informatisé', serviceType: 'mco' });
+    expect(r.must).toEqual(expect.arrayContaining(['Surveiller les serveurs jour et nuit', 'Disponibilité mensuelle : ne pas descendre sous 99,95 %', 'Mise en service : jeudi 30 septembre 2027'])); expect(r.of('exclusion')).toEqual(['Hors périmètre : postes de travail']); expect(r.of('volumetrie')).toEqual(['Serveurs : 42', 'Volume de données : 18 To', 'Utilisateurs simultanés : 1 200']);
+  });
+  it('appel d’offres d’entreprise, en style direct', async () => {
+    const r = await open('intranet.md', 'forfait'); expect(r.hints).toMatchObject({ clientName: 'Groupe Astéria', reference: 'AST-2027-114', dueDay: '2027-01-22', dueTime: '12:00', questionsDay: '2027-01-11', budget: 150_000 });
+    expect(r.of('livrable')).toEqual(['Présentation de votre société', 'Trois références comparables', 'Devis détaillé', 'Planning']); expect(r.of('critere')).toEqual(['Expérience', 'Prix', 'Méthode']); expect(r.facts.find((f) => /fonctionne pas sur mobile/.test(f.statement))?.obligation).toBe('information');
+  });
+  it('courriel d’un intermédiaire, deux profils', async () => {
+    const r = await open('demande-de-profils.md', 'regie'); expect(r.hints).toMatchObject({ dueDay: '2027-01-14', dueTime: '18:00', serviceType: 'regie' });
+    expect(extractMissions(r.passages).map((m) => [m.title, m.minYears, m.rateCeiling, m.city, m.startOn, m.durationMonths])).toEqual([['Chef de projet MOE', 10, 720, 'La Défense', '2027-02-15', 9], ['Ingénieur production Linux', 5, 520, 'Lyon', null, null]]);
+  });
+  it('clauses numérotées dans un fichier texte', async () => {
+    const r = await open('tierce-maintenance.txt', 'mco'); expect(r.hints).toMatchObject({ clientName: 'Communauté d\'Agglomération du pays de Larvenne', reference: 'CAPL-26-0187', dueDay: '2027-02-08', dueTime: '12:30', questionsDay: '2027-01-29' });
+    expect(r.must).toEqual(expect.arrayContaining(['Corriger toute anomalie signalée', 'Rédiger les comptes rendus sous 5 jours ouvrés', 'Tenir à jour la documentation technique'])); expect(r.facts.find((f) => f.value?.kind === 'duree')?.value).toEqual({ kind: 'duree', months: 24, renewal: 24 });
+    expect(r.of('exclusion')).toEqual(['À la charge du client : environnement de recette']); expect(r.of('critere')).toEqual(['Prix des prestations', 'Valeur technique', 'Démarche environnementale']); expect(r.of('eliminatoire')).toHaveLength(1);
+  });
+  it('expression de besoin d’un service', async () => {
+    const r = await open('reservation-de-salles.txt', 'forfait'); expect(r.hints).toMatchObject({ name: 'Outil de réservation de salles', budget: 37_500 });
+    expect(r.must).toEqual(expect.arrayContaining(['Réserver une salle en moins de trois clics', 'Recevoir un rappel la veille', 'Se brancher sur Outlook', 'Pas de données hors d\'Europe'])); expect(r.of('exclusion')).toEqual(['Hors périmètre : paiement en ligne']); expect(r.of('volumetrie')).toContain('Utilisateurs : 900');
+  });
+  it('règlement de consultation, critères et sous-critères en liste', async () => {
+    const r = await open('reglement-site-institutionnel.md', 'forfait'); expect(r.hints).toMatchObject({ clientName: 'Conseil départemental de l\'Orvanne', dueDay: '2027-01-18', dueTime: '17:00' });
+    expect(r.facts.filter((f) => f.category === 'critere' && f.weight).map((f) => `${f.title} ${f.weight}`)).toEqual(['Prix 30', 'Qualité technique 55', 'Développement durable 15']); expect(r.of('critere')).toHaveLength(6); expect(r.of('contractuel')).toContain('Marché en 2 lots'); expect(r.missed?.map((m) => m.text)).toEqual(['Étape : Notification | Date : mars 2027']);
+  });
+  it('cahier des charges en style télégraphique', async () => {
+    const r = await open('plateforme-de-donnees.md', 'forfait'); expect(r.hints).toMatchObject({ clientName: 'Solvène Énergies', name: 'Plateforme de données', budget: 280_000, dueDay: '2027-01-26' });
+    expect(r.must).toEqual(expect.arrayContaining(['Connexion à l\'ERP Sage X3 par API', 'Export Excel de chaque vue', 'MFA pour les administrateurs'])); expect(r.facts.find((f) => /Option/.test(f.title))?.obligation).toBe('souhaite'); expect(r.of('exclusion')).toEqual(['Hors périmètre : fourniture des capteurs, réseau des sites']);
+  });
 });

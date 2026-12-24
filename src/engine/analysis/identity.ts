@@ -6,7 +6,7 @@ import type { SourcePassage } from './types.ts';
 
 const UP = 'A-ZÀ-ÖØ-Þ', HEAD = 'Ville|Commune|Mairie|Communauté (?:d[’\']agglomération|urbaine|de communes)|Métropole|Région|Département|Conseil (?:départemental|régional)|Établissement(?: public)?|Régie|Syndicat(?: mixte| intercommunal)?|Banque|Mutuelle|Coopérative|Groupe|Groupement(?: hospitalier)?|Société|Agence|Office|Centre (?:hospitalier|national|départemental|de gestion)|Hôpitaux|Hôpital|Université|Institut|Ministère|Chambre|Caisse|Port|Ateliers|Laiteries|Assurances|Habitat|Énergies|Fédération|Fondation|Association|Compagnie|Maison';
 /** Une tête reconnue (ville, régie, banque…) suivie d'un nom propre. */
-const ORGANISATION = new RegExp(`(?<![\\p{L}-])(?:${HEAD})(?:(?: (?:de la|de l[’']|des|du|de|d[’']))? ?[${UP}][\\p{L}’'-]+)+`, 'gu');
+const ORGANISATION = new RegExp(`(?<![\\p{L}-])(?!(?:Région|Zone) (?:Azure|AWS|Amazon|GCP|Google|OCI|OVH|Cloud))(?:${HEAD})(?:(?: (?:de la|de l[’']|des|du|de|d[’']))? ?[${UP}][\\p{L}’'-]+)+`, 'gu');
 const HEAD_NORM = new RegExp(`^(?:l[ae]s? |l')?(?:${normalize(HEAD).replace(/\(\?: /g, '(?: ')}|cooperatives?|laboratoires?|etablissements|transports?|chu|sdis|sivom|smic\\w*)\\b`);
 /** Vocabulaire d'une page de garde : une ligne qui ne tient que de lui ne nomme personne. */
 const PAPER = /\b(?:marches?|cahier|reglement|appel d'offres|consultation|annexe|partie|procedure|date limite|remise des|dossier|version|sommaire|objet|lots?|prestations?|services? (?:informatique|de la commande)|direction|commande publique|acte d'engagement|confidentiel|document|page|titre)\b/;
@@ -35,6 +35,8 @@ export function buyerIn(passages: readonly SourcePassage[], known = ''): Buyer {
     if (opening && t.length < 110 && t === t.toUpperCase() && HEAD_NORM.test(normalize(t)) && !PAPER.test(normalize(t))) vote(lower(t, texts), 40);
     for (const m of t.matchAll(new RegExp(`((?:[${UP}][\\p{L}’'-]+)(?:\\s(?:de |du |des |de la |de l[’']|d[’']|et )?[\\p{L}’'-]+){1,7})\\s\\(([${UP}]{2,8})\\)`, 'gu'))) { const name = m[1]!.replace(/^(?:Les?|La|L[’'])\s?/, ''); if (initials(name, m[2]!) && texts.filter((x) => new RegExp(`\\b${m[2]}\\b`).test(x)).length > 2 && HEAD_NORM.test(normalize(name))) { vote(name, 20); shorts.set(normalize(name), normalize(m[2]!)); } }
   }
+  // Le nom propre, dégagé de son mot de tête, qui revient dans le dossier désigne mieux le client qu'une organisation citée une fois.
+  for (const x of votes.values()) { const own = x.name.replace(new RegExp(`^(?:${HEAD})(?:\\s(?:de la |de l[’']|des |du |de |d[’'])?)`, 'u'), '').trim(); if (own.length > 3 && own !== x.name && /^\p{Lu}/u.test(own)) { const seen = texts.filter((t) => t.includes(own)).length; x.score += Math.min(10, seen); if (/^Société\s/.test(x.name) && texts.some((t) => t.includes(own) && !t.includes(x.name))) x.name = own; } }
   const best = [...votes.values()].sort((a, b) => b.score - a.score || b.name.length - a.name.length)[0], name = best?.name, all = [name, known].filter((x): x is string => !!x && x.length > 2);
   // « L'Agglomération », « la Régie » : le dossier abrège souvent le nom en gardant sa majuscule.
   const text = texts.join(' \n '), short = (n: string): string[] => normalize(n).split(/[^a-z]+/).filter((w) => w.length > 4 && [...text.matchAll(/(?:\b[Ll]a |\b[Ll]e |[LldD][’'])(\p{Lu}\p{Ll}{4,})(?!\p{L})/gu)].some((m) => normalize(m[1]!) === w));
@@ -45,7 +47,7 @@ export const organisationIn = (texts: string[]): string | undefined => buyerIn(t
 
 const BOILER = /^(?:bonjour|bonsoir|madame|monsieur|cher|chere|mesdames|messieurs|a l'attention|de ?:|a ?:|cc ?:|cci ?:|envoye|date|tel|page|version|sommaire|table des matieres|confidentiel|ref|reference|consultation n|marche n|marche public|appel d'offres|procedure|date limite|direction|service|departement (?:informatique|achats)|reglement|cahier des|partie|article|chapitre|annexe|lot|dossier de consultation|demande de prix|document)\b|\d{2} \d{2} \d{2}|@|^\d+ (?:rue|avenue|quai|place|boulevard)/;
 /** Nom de la pièce devant l'intitulé : « Appel d'offres – », « Cahier des charges pour ». */
-const PIECE_NAME = /^(?:appel d['’]offres(?: ouvert| restreint)?|consultation|cahier des charges|cahier des clauses[^–:-]{0,60}|expression (?:de|des|du) besoins?|note de cadrage|règlement de (?:la )?consultation|demande de (?:prix|propositions?|devis)|marché(?: public)?(?: de services)?|projet|rfp|rfq|rfi|dce)\s*(?:n°\s*\S+\s*)?(?:\s[-–]\s|\s?:\s|\s(?=pour\s|relatif|relative|portant\s))(?:pour (?:la |le |l['’]|les )?|relati(?:f|ve) (?:à la |à l['’]|au |aux )|portant sur (?:la |le |l['’]|les )?)?/i;
+const PIECE_NAME = /^(?:appel d['’]offres(?: ouvert| restreint)?|consultation|cahier des charges(?: [a-zà-ÿ]+){0,2}|cahier des clauses[^–:-]{0,60}|expression (?:de|des|du) besoins?|note de cadrage|règlement de (?:la )?consultation|demande de (?:prix|propositions?|devis)|marché(?: public)?(?: de services)?|projet|rfp|rfq|rfi|dce)\s*(?:n°\s*\S+\s*)?(?:\s[-–]\s|\s?:\s|\s(?=pour\s|relatif|relative|portant\s))(?:pour (?:la |le |l['’]|les )?|relati(?:f|ve) (?:à la |à l['’]|au |aux )|portant sur (?:la |le |l['’]|les )?)?/i;
 /** Intitulé du besoin : l'objet d'un courriel ou d'un marché, à défaut la première ligne de la page de garde qui en parle. */
 export function subjectIn(passages: readonly SourcePassage[], buyer: string | undefined): string | undefined {
   for (const p of passages.slice(0, 60)) {

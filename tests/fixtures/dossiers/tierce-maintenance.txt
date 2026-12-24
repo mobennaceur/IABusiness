@@ -1,0 +1,51 @@
+COMMUNAUTÉ D'AGGLOMÉRATION DU PAYS DE LARVENNE
+Direction des ressources numériques
+
+Marché de tierce maintenance applicative
+Acquisition et maintenance d'un système d'information financier
+
+CAHIER DES CLAUSES PARTICULIÈRES (CCP) valant règlement de consultation
+Marché n° CAPL-26-0187
+
+ARTICLE 1. OBJET DU MARCHÉ
+Le marché concerne la tierce maintenance applicative de douze applications métier de l'Agglomération.
+
+ARTICLE 2. DURÉE
+Le marché prend effet le 1er mars 2027 pour une durée de deux ans. Il est renouvelable deux fois par période d'un an.
+
+ARTICLE 3. CONTEXTE TECHNIQUE
+Les applications sont développées en PHP et en Java. Trois d'entre elles reposent sur une base PostgreSQL. Le code est versionné sous GitLab. La documentation est lacunaire pour quatre applications.
+
+ARTICLE 4. PRESTATIONS
+4.1 Maintenance corrective
+Il est attendu du titulaire qu'il corrige toute anomalie signalée. Une anomalie bloquante est corrigée dans la journée ; une anomalie non bloquante l'est dans les dix jours ouvrés.
+Aucune mise en production n'a lieu le vendredi.
+4.2 Maintenance évolutive
+Le volume estimé est de 180 jours par an. Chaque évolution fait l'objet d'un devis, validé par l'Agglomération avant tout démarrage.
+4.3 Pilotage
+Un comité technique mensuel et un comité de pilotage semestriel sont organisés. Le titulaire en rédige les comptes rendus sous 5 jours ouvrés.
+L'Agglomération met à disposition un environnement de recette.
+4.4 Exigences
+
+Réf | Exigence | Niveau
+EX-01 | Le titulaire tient à jour la documentation technique | Obligatoire
+EX-02 | Les échanges se font au moyen de l'outil Redmine de l'Agglomération | Obligatoire
+EX-03 | Un hébergement des environnements de développement en France | Souhaité
+
+ARTICLE 5. REMISE DES PLIS
+Date et heure limites : le lundi 8 février 2027 à 12h30.
+Les candidats peuvent poser des questions jusqu'au 29 janvier 2027.
+Le pli contient :
+a) le mémoire technique (30 pages maximum) ;
+b) le bordereau de prix unitaires ;
+c) les CV des intervenants pressentis.
+Les prix sont exprimés en euros hors taxes.
+
+ARTICLE 6. JUGEMENT DES OFFRES
+Prix des prestations : 40 points
+Valeur technique : 50 points
+Démarche environnementale : 10 points
+Une note inférieure à 15 points sur la valeur technique entraîne l'élimination de l'offre.
+
+ARTICLE 7. PÉNALITÉS
+En cas de retard dans la correction d'une anomalie bloquante, une pénalité de 150 euros par heure est appliquée.

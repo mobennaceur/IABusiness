@@ -74,7 +74,7 @@ function keyFigures(f: PlanFinding[]): { value: string; label: string }[] {
     const who = /^(?:personnes|agents|salariés|collaborateurs)$/.test(label) ? x.statement.match(/^(La |Le |Les |L[’'])([^.,;]{3,34}?)\s(?:compte|comprend|emploie|réunit)\b/) : null, at = who ? { La: 'à la ', Le: 'au ', Les: 'aux ' }[who[1]!.trim()] ?? 'à l’' : '';
     out.push({ value: v + unit, label: truncate(who ? `${label} ${at}${who[2]}` : label, 60) });
   }
-  for (const x of f) if (x.category === 'volumetrie' && !isGuess(x) && x.value?.kind === 'volume' && out.length < 4) { const v = num(x.value.value); if (!out.some((o) => o.value.replace(/\s/g, '') === v.replace(/\s/g, ''))) out.push({ value: v, label: x.value.label.toLowerCase() }); }
+  for (const x of f) if (x.category === 'volumetrie' && !isGuess(x) && x.value?.kind === 'volume' && out.length < 4) { const u = x.value.unit, size = !!u && /^[A-Z]o$/.test(u), v = num(x.value.value) + (size ? ` ${u}` : ''); if (!out.some((o) => o.value.replace(/\s/g, '') === v.replace(/\s/g, ''))) out.push({ value: v, label: `${x.value.label.toLowerCase()}${u && !size ? ` ${u}` : ''}` }); }
   return out.sort((a, b) => +/%|ETP|h$/.test(b.value) - +/%|ETP|h$/.test(a.value)).slice(0, 4);
 }
 
