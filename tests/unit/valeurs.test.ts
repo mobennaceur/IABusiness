@@ -42,7 +42,7 @@ describe('volumes', () => {
     ['Le périmètre comprend 140 serveurs virtuels et 26 applications.', ['serveurs 140', 'applications 26']],
     ['Le nombre de serveurs est estimé à 140, hors 60 serveurs de développement.', ['serveurs 140']],
     ['Le centre de services traite de 80 à 120 incidents par mois.', ['incidents_mois 80-120']],
-    ['Le portail s’adresse à une population comprise entre 200 et 350 agents.', ['utilisateurs 200-350']], ['La solution devra supporter 350 utilisateurs simultanés.', []],
+    ['Le portail s’adresse à une population comprise entre 200 et 350 agents.', ['utilisateurs 200-350']], ['La solution devra supporter 350 utilisateurs simultanés.', ['autre:utilisateurs-simultanes 350']],
     ['Le volume est de 1 800 tickets par an et de 12 incidents par semaine.', ['demandes_mois 150', 'incidents_mois 52']], ['La reprise porte sur 2 à 3 millions d’examens.', ['enregistrements 2000000-3000000']],
     ['Applications critiques | 9', ['applications_critiques 9']],
     ['Élément : Incidents par mois | Quantité : 230', ['incidents_mois 230']],

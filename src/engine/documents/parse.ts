@@ -62,6 +62,13 @@ const NUMBERED = /^((?:\d+\.)*\d+|[A-Z]\.\d+(?:\.\d+)*|[IVXLC]+(?:\.\d+)+|[IVX]+
 const ARTICLE = /^(article|chapitre|section|annexe|partie|lot)\s+[\dA-Z][\d.A-Z]*\b/i;
 /** Puces, y compris celles des polices de symboles de Word, que l'export PDF range dans la zone à usage privé d'Unicode. */
 const BULLET = /^\s*(?:[-–—•▪■□●◦○◆❖*✓✔➢➔►▶→·‣⁃o]\s+|[\uE000-\uF8FF]\s*)/;
+/** « 1. une présentation de la société ; », « b) le devis » : une ligne numérotée est une ligne de liste quand elle commence en minuscule, quand une virgule ou un point-virgule la ferme, ou quand ses voisines la suivent ou la précèdent sans rien entre elles. */
+const ORDERED = /^\s*\(?(\d{1,2}|[a-z])\s?[.)]\s+(?=\S)/;
+const orderOf = (t: string | undefined): number | null => { const m = t?.match(ORDERED)?.[1]; return m === undefined ? null : /\d/.test(m) ? +m : m.charCodeAt(0); };
+function inOrder(t: string, before: string | undefined, after: string | undefined): boolean {
+  const n = orderOf(t); if (n === null) return false; const said = t.replace(ORDERED, '');
+  return /^[a-zà-ÿ]/.test(said) || /[;,]$/.test(t.trim()) || orderOf(after) === n + 1 || orderOf(before) === n - 1;
+}
 /** Lignes d'en-tête d'un message électronique. */
 const MAIL = /^(?:De|À|A|Cc|Cci|Envoyé(?: le)?|Date|Objet|From|To|Sent|Subject) ?: ?\S/;
 const looksLikeHeading = (t: string): boolean => {
@@ -80,14 +87,25 @@ export function parseText(text: string, ext: string): ParsedDocument {
     const sep = [';', '\t', ','].sort((a, b) => (lines[0] ?? '').split(b).length - (lines[0] ?? '').split(a).length)[0]!;
     return { passages: rowsToPassages(lines.map((l) => l.split(sep).map((c) => c.replace(/^"|"$/g, '').trim())), null), pages: null, warnings: [] };
   }
-  for (const line of text.split(/\r?\n/)) {
-    const t = line.trim(), md = t.match(/^#{1,6}\s+(.*)$/);
+  const rows = text.split(/\r?\n/), plain = ext !== 'md'; let item = false;
+  // Un fichier texte garde le sens de ses retours à la ligne : une ligne nettement plus courte que les autres ferme sa phrase, là où Markdown joint les siennes.
+  const sizes = rows.map((l) => l.trim().length).filter(Boolean).sort((a, b) => a - b), full = sizes[Math.floor(sizes.length * 0.9)] ?? 0, closes = (a: string, b: string | undefined): boolean => plain && !!b?.trim() && (full > 110 || a.trim().length < full * 0.72) && /^[A-ZÀ-Ý«"\d]/.test(b.trim());
+  const bars = (l: string | undefined): number => (l && !l.trim().startsWith('|') ? l.split(/\s\|\s|\t/).length : 0);
+  /** Une ligne courte, isolée au-dessus de son texte : « Contraintes », « Ce qu'on attend ». */
+  const lone = (t: string, i: number): boolean => { const next = rows[i + 1]?.trim() ?? ''; return plain && t.length > 3 && t.length < 70 && /^[A-ZÀ-Ý]/.test(t) && !/[.,;:]$| : /.test(t) && !rows[i - 1]?.trim() && !!next && !/^(?:bonjour|bonsoir|cordialement|bien |salutations|merci)/i.test(t) && (BULLET.test(rows[i + 1]!) || orderOf(rows[i + 1]) !== null || next.length > t.length); };
+  for (const [i, line] of rows.entries()) {
+    const t = line.trim(), md = t.match(/^#{1,6}\s+(.*)$/), follows = item; item = false;
     if (!t) { flush(); continue; }
-    if (md || looksLikeHeading(t)) { flush(); section = (md ? md[1]! : t).trim(); passages.push({ page: null, section, kind: 'titre', text: section }); continue; }
-    if (BULLET.test(line)) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(BULLET, '') }); continue; }
+    if (!md && inOrder(line, rows[i - 1], rows[i + 1])) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(ORDERED, '') }); item = true; continue; }
+    // La suite d'une puce, en retrait ou en minuscule, lui appartient.
+    if (follows && !md && !BULLET.test(line) && !t.startsWith('|') && (/^\s{2,}\S/.test(line) || /^[a-zà-ÿ(]/.test(t))) { const last = passages.at(-1)!; last.text = `${last.text} ${t}`; item = true; continue; }
+    // Colonnes séparées par des barres ou des tabulations, sans cadre : au moins deux lignes de même forme.
+    if (!md && bars(line) > 1 && (bars(rows[i + 1]) === bars(line) || bars(rows[i - 1]) === bars(line))) { if (buffer.length) flush(); sheet.push(line.split(/\s\|\s|\t/).map((c) => c.trim())); continue; }
+    if (md || looksLikeHeading(t) || lone(t, i)) { flush(); section = (md ? md[1]! : t).trim(); passages.push({ page: null, section, kind: 'titre', text: section }); continue; }
+    if (BULLET.test(line)) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(BULLET, '') }); item = true; continue; }
     if (/^\|.*\|$/.test(t)) { if (buffer.length) flush(); if (/^\|[\s:|-]+\|$/.test(t)) ruled ||= sheet.length === 1; else sheet.push(t.slice(1, -1).split('|').map((c) => c.trim())); continue; }
     if (sheet.length) flush();
-    buffer.push(t);
+    buffer.push(t); if (closes(line, rows[i + 1])) flush();
   }
   flush();
   return { passages, pages: null, warnings: [] };
@@ -336,7 +354,7 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   const flush = () => {
     if (!cur) return;
     const text = cur.lines.reduce((s, l) => (s ? join(s, l.text) : l.text), '');
-    passages.push({ page: cur.lines[0]!.page, section, kind: cur.kind, text: cur.kind === 'liste' ? text.replace(BULLET, '') : text });
+    passages.push({ page: cur.lines[0]!.page, section, kind: cur.kind, text: cur.kind === 'liste' ? text.replace(BULLET, '').replace(ORDERED, '') : text });
     cur = null;
   };
   /** Une ligne revenue à la marge, qui commence une phrase après une phrase finie, n'appartient plus à la puce. */
@@ -354,12 +372,13 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
     if (/\.{4,}\s*\|?\s*\d+$|(?:\s\.){4,}/.test(l.text)) { prev = l; continue; } // sommaire
     const gap = prev && prev.page === l.page ? prev.y - l.y : 0, broken = !prev || gap > l.size * 1.9 || gap < 0 || (cur?.kind === 'texte' && stops(prev, l)), after = lines[at + 1], below = after?.page === l.page ? l.y - after.y : Infinity;
     const short = l.text.length < 90 && !/[.;:,|!?]$/.test(l.text) && /^[A-ZÀ-Ý]/.test(l.text) && !l.text.includes('|') && l.text.split(' ').length > 1, apart = !!l.font && l.font !== bodyFont && !!after && after.font !== l.font && !/^\d+ ?€|^\(/.test(l.text) && (gap === 0 || gap > l.size * 1.75 || below > l.size * 1.75);
-    const big = l.size > median * 1.14 && l.text.length < 110, heading = looksLikeHeading(l.text) || (big && !/[.;,]$/.test(l.text)) || (short && apart), title = passages.at(-1);
+    const near = (x: Line | null | undefined, ok: number) => (x && x.page === l.page && Math.abs(x.y - l.y) < l.size * ok ? x.text : undefined), listed = !l.text.includes(' | ') && inOrder(l.text, near(prev, 1.9), near(after, 1.9));
+    const big = l.size > median * 1.14 && l.text.length < 110, heading = !listed && looksLikeHeading(l.text) || (big && !/[.;,]$/.test(l.text)) || (short && apart), title = passages.at(-1);
     // Un titre écrit sur deux lignes n'en fait qu'un.
     if (heading && big && title?.kind === 'titre' && !cur && prev?.page === l.page && Math.abs(prev.size - l.size) < 0.5 && gap < l.size * 1.7 && /^[a-zà-ÿ(]/.test(l.text)) { title.text = `${title.text} ${l.text}`; title.section = section = title.text; }
     else if (heading) { flush(); section = l.text; passages.push({ page: l.page, section, kind: 'titre', text: l.text }); }
     else if (l.text.includes(' | ')) { flush(); passages.push({ page: l.page, section, kind: 'tableau', text: l.text }); }
-    else if (BULLET.test(l.text)) { flush(); cur = { lines: [l], kind: 'liste' }; }
+    else if (listed || BULLET.test(l.text)) { flush(); cur = { lines: [l], kind: 'liste' }; }
     // En-tête d'un message : expéditeur, date et objet restent séparés, au lieu de former une phrase.
     else if (MAIL.test(l.text) && [prev, after].some((x) => x?.page === l.page && MAIL.test(x.text))) { flush(); cur = { lines: [l], kind: 'texte' }; flush(); }
     else if (cur && !(cur.kind === 'liste' && leaves(l, prev!)) && !(broken && prev?.page === l.page) && !(prev?.page !== l.page && /[.!?:]$/.test(prev!.text))) cur.lines.push(l);

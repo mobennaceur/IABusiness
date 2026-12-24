@@ -174,6 +174,8 @@ export function measuresIn(text: string): Volume[] {
   const flat = text.replace(/[\u00a0\u202f]/g, ' ');
   for (const m of flat.matchAll(new RegExp(String.raw`(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s+(?:(millions?|milliers?) d(?:e |['’]))?((?:\p{L}[\p{L}’'-]*)(?:\s(?:de |d['’]|du |des )?\p{L}[\p{L}’'-]*){0,2}?)\s(?:par|chaque)\s(an|année|mois|jour|semaine|heure)\b`, 'giu'))) { const what = normalize(m[3]!); if (NOT_ACTIVITY.test(what)) continue; add(m[3]!, toNumber(m[1]!) * SCALE(m[2]?.toLowerCase()), `par ${m[4] === 'année' ? 'an' : m[4]}`); }
   for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?(To|Po)\b(?:\s(?:de |d['’])(données|stockage|documents|fichiers|archives|sauvegardes?))?/g)) add(m[3] && !/^stockage$/i.test(m[3]) ? `Volume de ${m[3]}` : 'Stockage', toNumber(m[1]!), m[2]);
+  // « Le volume estimé est de 180 jours par an » : une charge annoncée, en jours ou en unités d'œuvre.
+  const load = normalize(flat).match(new RegExp(String.raw`\b(?:volume|charge|enveloppe|quantite|forfait)\b[^.;\d]{0,60}?(${NUM}) (jours?|j\/h|jh|jours[- ]hommes?|unites? d'oeuvre|uo)\b[^.;]{0,14}?(par an\b|annuel\w*|chaque annee)`)); if (load) add('Charge annoncée', toNumber(load[1]!), /^(?:u|unite)/.test(load[2]!) ? 'unités d’œuvre par an' : 'jours par an');
   for (const m of flat.matchAll(/(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+)\s(traitements?|jobs?|batchs?)\s(?:de nuit|nocturnes?|planifiés?|ordonnancés?|batch|quotidiens?)/gi)) add('Traitements planifiés', toNumber(m[1]!));
   return out;
 }

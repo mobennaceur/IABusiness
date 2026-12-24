@@ -111,11 +111,13 @@ export interface FoundDate { day: Day; time?: string; index: number; text: strin
 /** Dates écrites en français dans un texte : « vendredi 22 janvier 2027 à 12h00 », « 22/01/2027 ». */
 export function findDates(text: string): FoundDate[] {
   const s = strip(text), out: FoundDate[] = [], opened: number[] = [];
-  const time = String.raw`(?:\s*(?:,|a|avant|-|–)?\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?)?`;
+  const time = String.raw`(?:\s*(?:,|a|avant|-|–)?\s*(\d{1,2}|midi|minuit)(?:(?<=midi|minuit)|\s*(?:h|:)\s*(\d{2})?))?`;
   const push = (y: number, m: number, d: number, h: string | undefined, mn: string | undefined, index: number, len: number) => {
     if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return;
     const day = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     if (fromUtc(utc(day)) !== day) return;
+    // Minuit ferme la journée annoncée : « le 15 janvier à minuit » laisse encore tout le 15.
+    if (h === 'midi' || h === 'minuit') { out.push({ day, time: h === 'midi' ? '12:00' : '23:59', index, text: text.slice(index, index + len).trim() }); return; }
     out.push({ day, time: h !== undefined && +h < 24 ? `${h.padStart(2, '0')}:${mn ?? '00'}` : undefined, index, text: text.slice(index, index + len).trim() });
   };
   for (const m of s.matchAll(new RegExp(String.raw`(\d{1,2})(?:er)?\s+(${Object.keys(MONTHS).join('|')})\s+(\d{4})` + time, 'g'))) push(+m[3]!, MONTHS[m[2]!]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
