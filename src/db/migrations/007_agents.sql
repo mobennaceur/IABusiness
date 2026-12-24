@@ -136,6 +136,9 @@ create table past_deals (
 alter table tasks
   add column skills text[] not null default '{}',
   add column review text check (review in ('a_revoir', 'revue')); -- tâche générée : quelqu'un l'a-t-il relue ?
+-- Date du rattachement : une réponse écrite avant une exigence ne vaut pas réponse à cette exigence. Vide sur les rattachements antérieurs.
+alter table task_findings add column linked_at timestamptz;
+alter table task_findings alter column linked_at set default now();
 -- Ce que l'équipe commerciale sait du contexte et qui n'est écrit dans aucun document : sortant, concurrents, relation, accès au décideur.
 alter table affairs add column signals jsonb not null default '{}';
 -- Référentiel de compétences et niveau de chaque collaborateur. Le vivier de consultants garde les siennes dans sa fiche.

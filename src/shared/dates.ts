@@ -107,10 +107,10 @@ const MONTHS: Record<string, number> = {
   janvier: 1, fevrier: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, aout: 8, septembre: 9, octobre: 10, novembre: 11, decembre: 12,
 };
 const strip = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-export interface FoundDate { day: Day; time?: string; index: number; text: string }
+export interface FoundDate { day: Day; time?: string; index: number; text: string; /** « Du 10 au 12 février » : dernier jour de la période que cette date ouvre. */ until?: Day }
 /** Dates écrites en français dans un texte : « vendredi 22 janvier 2027 à 12h00 », « 22/01/2027 ». */
 export function findDates(text: string): FoundDate[] {
-  const s = strip(text), out: FoundDate[] = [];
+  const s = strip(text), out: FoundDate[] = [], opened: number[] = [];
   const time = String.raw`(?:\s*(?:,|a|avant|-|–)?\s*(\d{1,2})\s*(?:h|:)\s*(\d{2})?)?`;
   const push = (y: number, m: number, d: number, h: string | undefined, mn: string | undefined, index: number, len: number) => {
     if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return;
@@ -119,22 +119,22 @@ export function findDates(text: string): FoundDate[] {
     out.push({ day, time: h !== undefined && +h < 24 ? `${h.padStart(2, '0')}:${mn ?? '00'}` : undefined, index, text: text.slice(index, index + len).trim() });
   };
   for (const m of s.matchAll(new RegExp(String.raw`(\d{1,2})(?:er)?\s+(${Object.keys(MONTHS).join('|')})\s+(\d{4})` + time, 'g'))) push(+m[3]!, MONTHS[m[2]!]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
+  // « Du 10 au 12 février 2027 », « entre le 28 février et le 3 mars 2027 » : le premier jour emprunte à la seconde date ce qu'il ne dit pas.
+  const names = Object.keys(MONTHS).join('|'), week = '(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+)?';
+  for (const m of s.matchAll(new RegExp(String.raw`\b(?:du|entre le)\s+${week}(\d{1,2})(?:er)?(?:\s+(${names}))?\s+(?:au|et le)\s+${week}\d{1,2}(?:er)?\s+(${names})\s+(\d{4})`, 'g'))) { const to = MONTHS[m[3]!]!, from = m[2] ? MONTHS[m[2]]! : to; push(+m[4]! - (from > to ? 1 : 0), from, +m[1]!, undefined, undefined, m.index! + m[0].search(/\d/), m[2] ? m[0].indexOf(m[2]) + m[2].length - m[0].search(/\d/) : m[1]!.length); opened.push(m.index! + m[0].length); }
   for (const m of s.matchAll(new RegExp(String.raw`\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b` + time, 'g'))) push(+m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
   // « 12/03/27 » : une année sur deux chiffres, admise seulement avec des barres obliques.
   for (const m of s.matchAll(new RegExp(String.raw`(?<![\d/])(\d{1,2})\/(\d{1,2})\/(\d{2})(?![\d/])` + time, 'g'))) push(2000 + +m[3]!, +m[2]!, +m[1]!, m[4], m[5], m.index!, m[0].length);
   // Forme ISO, celle des exports : « 2027-03-12 ».
   for (const m of s.matchAll(new RegExp(String.raw`(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])` + time, 'g'))) push(+m[1]!, +m[2]!, +m[3]!, m[4], m[5], m.index!, m[0].length);
-  return out.sort((a, b) => a.index - b.index);
+  out.sort((a, b) => a.index - b.index);
+  for (const [i, d] of out.entries()) { const next = out[i + 1]; if (next && !/\d{4}|\d\/\d/.test(d.text) && opened.some((end) => end > next.index && end <= next.index + next.text.length + 1)) d.until = next.day; }
+  return out;
 }
-const P_FULL = PARIS({ hour: '2-digit', minute: '2-digit', day: '2-digit' });
-/** Heure locale de Paris vers ISO UTC. Repose sur le fuseau de la plateforme, sans dépendance. */
+/** Heure locale de Paris vers ISO UTC. L'heure qui existe deux fois, à l'automne, est prise la première fois ; celle qui n'existe pas, au printemps, passe à l'heure suivante. */
 export function parisToIso(day: Day, time = '12:00'): string {
-  const guess = new Date(`${day}T${time}:00Z`);
-  const parts = P_FULL.formatToParts(guess);
-  const get = (t: string) => +parts.find((p) => p.type === t)!.value;
-  let offset = get('hour') * 60 + get('minute') - (+time.slice(0, 2) * 60 + +time.slice(3, 5));
-  if (get('day') !== +day.slice(8, 10)) offset += 1440;
-  return new Date(guess.getTime() - offset * 60_000).toISOString();
+  const at = Date.parse(`${day}T${time}:00Z`), hit = [120, 60].map((m) => new Date(at - m * 60_000)).find((d) => toDay(d) === day && P_TIME.format(d) === time);
+  return (hit ?? new Date(at - 3_600_000)).toISOString();
 }
 /** Heure de Paris d'un instant, sous la forme « 12:00 ». */
 export const timeOf = (iso: string): string => P_TIME.format(new Date(iso));

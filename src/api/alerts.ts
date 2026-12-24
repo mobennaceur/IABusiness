@@ -14,13 +14,13 @@ export async function sendAlerts(db: Db): Promise<number> {
   for (const a of affairs) {
     const plan = plans.get(a.id)!, h = healthOf(a, plan, t, pending.get(a.id) ?? [], names), link = (tab: string) => `/affaires/${a.id}/${tab}`;
     for (const x of h.alerts) {
-      const task = x.objectId ? plan.tasks.find((y) => y.id === x.objectId) : null, to = [a.ownerId, task?.assigneeId, ...(x.level === 'risque' && ['echeance', 'delai'].includes(x.kind) ? [a.directorId] : [])];
+      const task = x.objectId ? plan.tasks.find((y) => y.id === x.objectId) : null, to = [a.ownerId, task?.review === 'a_revoir' ? null : task?.assigneeId, ...(x.level === 'risque' && ['echeance', 'delai'].includes(x.kind) ? [a.directorId] : [])];
       if (x.kind === 'validation') to.push(...((await db.one<any>(`select array_agg(distinct p) as ids from approval_steps s, unnest(s.approver_ids) p where s.approval_id = $1 and s.status = 'a_decider'`, [x.objectId]))?.ids ?? []));
       await notify(db, to, { kind: 'alerte', title: x.title, body: `${a.reference}, ${a.clientName}. ${x.detail}`, link: x.kind === 'validation' ? `/validations?demande=${x.objectId}` : `${link(x.tab)}${task ? `?tache=${task.id}` : ''}`, affairId: a.id, dedupe: `alerte-${a.id}-${x.kind}-${x.objectId ?? ''}-${now}` });
       sent++;
     }
     // Rappel la veille de l'échéance d'une contribution.
-    for (const y of plan.tasks) if (y.dueOn && y.kind !== 'jalon' && ['a_faire', 'en_cours'].includes(y.status) && y.dueOn >= now && y.dueOn <= dayOf(new Date(Date.now() + 86_400_000).toISOString())) await notify(db, [y.assigneeId], { kind: 'echeance', title: `Contribution attendue ${y.dueOn === now ? 'aujourd’hui' : `demain, ${formatDay(y.dueOn)}`}`, body: `${y.title} (${a.clientName})`, link: `${link('taches')}?tache=${y.id}`, affairId: a.id, dedupe: `echeance-${y.id}-${y.dueOn}` });
+    for (const y of plan.tasks) if (y.dueOn && y.kind !== 'jalon' && y.review !== 'a_revoir' && ['a_faire', 'en_cours'].includes(y.status) && y.dueOn >= now && y.dueOn <= dayOf(new Date(Date.now() + 86_400_000).toISOString())) await notify(db, [y.assigneeId], { kind: 'echeance', title: `Contribution attendue ${y.dueOn === now ? 'aujourd’hui' : `demain, ${formatDay(y.dueOn)}`}`, body: `${y.title} (${a.clientName})`, link: `${link('taches')}?tache=${y.id}`, affairId: a.id, dedupe: `echeance-${y.id}-${y.dueOn}` });
   }
   return sent;
 }

@@ -4,7 +4,7 @@ import { flowOf, PHASE_ORDER, stepOf, weakened } from '@shared/workflow.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
 import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
-import { canInAffair, rightsOn, visibleSql } from '../kernel/access.ts';
+import { canInAffair, firmTask, rightsOn, visibleSql } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
@@ -102,7 +102,7 @@ export const affairRoutes: Route[] = [
     query: z.object({ portee: z.enum(['miennes', 'toutes']).default('toutes'), etat: z.enum(['en_cours', 'terminees', 'toutes']).default('toutes'), q: z.string().optional(), client: z.string().optional() }),
     handler: (c) => {
       const p: unknown[] = [], w: string[] = ['true'], $ = (v: unknown) => `$${p.push(v)}`;
-      if (c.query.portee === 'miennes') { const me = $(c.user.id); w.push(`(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or exists (select 1 from tasks t where t.affair_id = a.id and (t.assignee_id = ${me} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${me}))))`); }
+      if (c.query.portee === 'miennes') { const me = $(c.user.id); w.push(`(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or exists (select 1 from tasks t where t.affair_id = a.id and ${firmTask('t')} and (t.assignee_id = ${me} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${me}))))`); }
       if (c.query.etat === 'en_cours') w.push(`a.closed_at is null and a.stage <> 'cloture'`);
       if (c.query.etat === 'terminees') w.push(`a.stage = 'cloture'`);
       if (c.query.client) w.push(`a.client_id = ${$(c.query.client)}`);
@@ -125,7 +125,7 @@ export const affairRoutes: Route[] = [
     async handler(c) {
       const row = (await c.db.q<any>(`select ${HEAD} ${FROM} where a.id = $1`, [c.affair.id]))[0], [full] = await decorate(c, [row]);
       const members = alphabetical(await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, 'membre' as via from affair_members m join users u on u.id = m.user_id where m.affair_id = $1`, [c.affair.id]), 'lastName', 'firstName');
-      const contributors = await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, count(*)::int as tasks, count(*) filter (where t.status = 'validee')::int as done, max(ac.name) as activity from tasks t join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = $1 and t.status <> 'annulee' group by u.id order by count(*) desc`, [c.affair.id]);
+      const contributors = await c.db.q(`select u.id, u.first_name, u.last_name, u.job_title, count(*)::int as tasks, count(*) filter (where t.status = 'validee')::int as done, max(ac.name) as activity from tasks t join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = $1 and t.status <> 'annulee' and ${firmTask('t')} group by u.id order by count(*) desc`, [c.affair.id]);
       const history = await c.db.q(`select h.id, h.from_stage, h.to_stage, h.from_step, h.to_step, h.step_label, h.reason, h.waived, h.at, ${PERSON('u', 'actor')} from stage_history h left join users u on u.id = h.actor_id where h.affair_id = $1 order by h.at`, [c.affair.id]);
       const way = await routeOf(c.db, c.affair), { flow, previous } = way, next = way.next?.key ?? null, closed = c.reach === 'contribution' ? [...(await closedFindings(c.db, c.affair.id, c.user.id)).hidden] : [], counts = await c.db.one(`select (select count(*)::int from documents where affair_id = $1 and deleted_at is null and ($2 or (confidentiality = 'standard' and kind not in ('chiffrage', 'proposition')))) as documents, (select count(*)::int from findings where affair_id = $1 and status = 'propose' and $3) as to_review, (select count(*)::int from client_questions where affair_id = $1 and status = 'a_poser' and coalesce(finding_id, '') <> all($4::text[])) as questions`, [c.affair.id, c.reach !== 'contribution', c.can('analyse.revoir'), closed]);
       return { ...full, members, contributors, history, next, previous, flow, stepDoing: way.step.description ?? '', stepApprovals: way.step.approvals, stepAuto: way.step.auto, workflow: await c.db.one(`select w.id, w.name, w.standard, w.affair_id is not null as own, v.number, v.id as version_id, exists (select 1 from workflow_versions n where n.workflow_id = w.id and n.status = 'publiee' and n.id <> v.id) as outdated from workflow_versions v join workflows w on w.id = v.workflow_id where v.id = $1`, [c.affair.workflowVersionId]), counts, reach: c.reach, relation: c.relation, gates: c.affair.state === 'active' ? await gatesFor(c.db, c.affair) : [], dateGaps: c.reach === 'contribution' ? [] : await dateGaps(c.db, c.affair as any), can: (Object.keys(PERMISSIONS) as Permission[]).filter((p) => canInAffair(c.user, c.relation, p)) };

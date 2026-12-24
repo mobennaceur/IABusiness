@@ -1,6 +1,8 @@
 /** Agents : travail par les règles, approfondissement par un modèle, propositions décidées par une personne, traces, droits et fournisseurs. */
 import { afterEach, expect, it } from 'vitest';
 import { AiGateway } from '../../src/api/modules/ai/gateway.ts';
+import { loadPrincipal } from '../../src/api/kernel/access.ts';
+import { search } from '../../src/api/modules/search.ts';
 import { openVault } from '../../src/api/kernel/vault.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 import { fakeClaude, fakeOpenai, type Reply } from '../faux-claude.ts';
@@ -27,6 +29,14 @@ it('applique une proposition acceptée avec les droits de la personne, et garde 
   await c.post(`/affaires/${a.id}/agents/propositions/${chase.id}/decision`, { accept: true }); const target = b.people.find((p) => chase.title.includes(p.lastName))!; expect((await (await b.as(target.lastName)).get<any[]>('/notifications')).some((n) => n.kind === 'relance')).toBe(true);
   const refused = (await list()).find((p: any) => p.kind === 'relance' && p.status === 'proposee'); await c.post(`/affaires/${a.id}/agents/propositions/${refused.id}/decision`, { accept: false, note: 'Vu de vive voix' }); await c.post(`/affaires/${a.id}/agents/suivi`, {}); await b.idle(); const same = (await list()).filter((p: any) => p.title === refused.title); expect(same).toHaveLength(1); expect(same[0]).toMatchObject({ status: 'refusee', decisionNote: 'Vu de vive voix' });
   const log = await b.db.q<any>(`select action, summary from audit_log where object_type = 'proposition_agent' order by seq`); expect(log.map((l) => l.action)).toEqual(['accepter', 'accepter', 'refuser']);
+});
+it('ne cite jamais une affaire restreinte dans un travail partagé avec une équipe', async () => {
+  b = await bench(); const a = await b.affair('012'), src = (await b.db.one<any>(`select affair_id, text from search_index where kind = 'reponse' and affair_id is not null and affair_id <> $1 order by length(text) desc limit 1`, [a.id]))!, ask = src.text.slice(0, 200), boss = b.people.find((p) => p.lastName === 'Vasseur')!, user = (await loadPrincipal(b.db, boss.id))!;
+  const found = (shared: boolean) => search(b.host, b.db, ask, { user, shared, kinds: ['reponse'], limit: 10 }).then((l) => l.some((h) => h.affairId === src.affairId)); expect(await found(true)).toBe(true);
+  await b.db.q(`update affairs set confidentiality = 'restreinte' where id = $1`, [src.affairId]);
+  // La directrice commerciale la voit dans sa propre recherche ; les agents, dont le travail est lu par toute l'équipe, ne la citent pas.
+  expect(await found(false)).toBe(true); expect(await found(true)).toBe(false);
+  await (await b.as('Roussel')).post(`/affaires/${a.id}/agents`, {}); await b.idle(); const left = await b.db.q<any>(`select id from agent_steps where output::text like $1 union all select id from agent_proposals where sources::text like $1`, [`%${src.affairId}%`]); expect(left).toEqual([]);
 });
 it('crée un plan à relire, avec compétences, échéance et personnes recommandées', async () => {
   b = await bench(); const a = await b.affair('014'), c = await b.as('Kessler'); await c.post(`/affaires/${a.id}/agents/plan`, {}); await b.idle(); const { tasks } = await c.get<any>(`/affaires/${a.id}/taches`), work = tasks.filter((t: any) => t.kind === 'tache'); expect(work.length).toBeGreaterThan(6); expect(work.every((t: any) => t.review === 'a_revoir' && t.dueOn && t.assigneeId)).toBe(true); expect(work.filter((t: any) => t.findings.length).length).toBeGreaterThan(6); expect(work.some((t: any) => t.skills.length && t.originRef.recommended?.length)).toBe(true); expect(tasks.filter((t: any) => t.gate === 'remise')[0].dueOn).toBe(work.map((t: any) => t.dueOn).concat(tasks.filter((t: any) => t.gate === 'remise')[0].dueOn).sort().at(-1));

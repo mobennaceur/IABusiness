@@ -1,9 +1,10 @@
 /** Extraction de missions par règles : une section par profil, puis lecture des champs « Intitulé : valeur ». */
 import type { Seniority } from '@shared/domain.ts';
 import { diffDays, findDates } from '@shared/dates.ts';
+import { capitalize } from '@shared/format.ts';
 import type { SourcePassage } from './analysis/types.ts';
 import { LANGUAGES } from './analysis/lexicon.ts';
-import { certificationsIn, technologiesIn, toNumber } from './analysis/rules.ts';
+import { certificationsIn, systemsIn, technologiesIn, toNumber } from './analysis/rules.ts';
 import { WORD_NUM } from './analysis/values.ts';
 import { normalize, sentences, truncate } from './text.ts';
 
@@ -73,18 +74,26 @@ function ceilingIn(lines: string[]): number | null {
 const PLACE = /(?:\bbas[ée]e?s?|\bsitu[ée]e?s?|\blocaux|\bsite|\bagence|\bse déroule|\bposte)\s(?:(?:du client|de la mission)\s)?(?:à|de|d[’'])\s?([A-ZÀ-Ý][\p{L}’'-]+(?:[ -](?:sur|la|le|les|de|en|[A-ZÀ-Ý])[\p{L}’'-]*)*)/u;
 const SECTORS = ['bancaire', 'banque', 'assurance', 'santé', 'transport', 'industrie', 'énergie', 'secteur public', 'télécom', 'distribution', 'agroalimentaire'];
 
+const PROFILE_HEAD = /^(?:profils?|postes?|intitules?(?: (?:du |de )\s?(?:poste|profil|mission))?|fonctions?|roles?|metiers?)\b/, PROFILE_FIELD = /^(?:nombre|nb|quantite|effectif|competences?|technologies|experience|seniorite|niveau|tjm|taux|tarif|budget|demarrage|debut|duree|lieu|site|localisation|presence|teletravail|langues?|certifications?)\b/;
+/** « Nous cherchons un chef de projet MOA confirmé pour 6 mois » : le métier cité donne son nom à la mission. */
+function roleIn(body: SourcePassage[]): string | null {
+  for (const p of body) { const m = p.text.match(new RegExp(String.raw`\b(?:une?|des|\d{1,2})\s+((?:${ROLE.slice(3, -1)})(?:\s(?!pour\b|à\b|afin\b|et\b|ou\b|qui\b|dès\b|sur\b|dans\b|avec\b|au\b|chez\b)[\p{L}/+#.-]+){0,3})`, 'iu')); if (m) return capitalize(m[1]!.replace(/[.,;:]+$/, '')); }
+  return null;
+}
 export function extractMissions(passages: SourcePassage[]): MissionDraft[] {
   const heads = passages.map((p, i) => ({ p, i })).filter(({ p }) => p.kind === 'titre' && /\b(mission|profil|poste|lot)\b\s*(n[°o]\s*)?\d|^\d*\s*(mission|profil|poste)\b/i.test(p.text)), common = heads.length ? passages.slice(0, heads[0]!.i) : passages, tail = heads.length ? passages.slice(heads.at(-1)!.i + 1) : [];
+  // Un tableau d'un profil par ligne : chaque ligne est une mission, chaque colonne un de ses champs.
+  const sheet = passages.filter((p) => p.kind === 'tableau').map((p) => ({ p, cells: p.text.split(' | ').map((c) => { const k = c.indexOf(' : '); return { head: k > 0 ? c.slice(0, k) : '', value: k > 0 ? c.slice(k + 3).trim() : c.trim() }; }) })).filter(({ cells }) => PROFILE_HEAD.test(normalize(cells[0]?.head ?? '')) && cells.filter((c) => PROFILE_FIELD.test(normalize(c.head))).length > 1 && cells[0]!.value.length > 2);
   const stop = tail.findIndex((p) => p.kind === 'titre'), extra = stop >= 0 ? tail.slice(stop) : [];
   const context = common.filter((p) => p.kind === 'texte' && !/^(consultation|demande)/i.test(p.text)).map((p) => p.text).join(' ');
-  const blocks = heads.length ? heads.map((h, k) => ({ title: h.p.text.replace(/^[\d.\s]*/, '').replace(/^(mission|profil|poste|lot)\s*(n[°o]\s*)?\d+\s*[.:,-]?\s*/i, '').trim(), body: passages.slice(h.i + 1, heads[k + 1]?.i ?? (stop >= 0 ? h.i + 1 + stop : undefined)) })) : [{ title: '', body: passages.filter((p) => p.kind !== 'titre') }];
+  const blocks = !heads.length && sheet.length ? sheet.map(({ p, cells }) => ({ title: cells[0]!.value, body: cells.slice(1).map((c): SourcePassage => ({ ...p, kind: 'texte', text: `${/^(?:nombre|nb|quantite|effectif|postes?)\b/.test(normalize(c.head)) ? 'Nombre de postes' : /^competences?$/.test(normalize(c.head)) ? 'Compétences obligatoires' : c.head} : ${c.value}` })) })) : heads.length ? heads.map((h, k) => ({ title: h.p.text.replace(/^[\d.\s]*/, '').replace(/^(mission|profil|poste|lot)\s*(n[°o]\s*)?\d+\s*[.:,-]?\s*/i, '').trim(), body: passages.slice(h.i + 1, heads[k + 1]?.i ?? (stop >= 0 ? h.i + 1 + stop : undefined)) })) : [{ title: '', body: passages.filter((p) => p.kind !== 'titre') }];
   const shared = extra.filter((p) => p.kind !== 'titre').flatMap((p) => sentences(p.text)).filter((s) => /\b(doivent|doit|toute|obligatoire|écart|exig)/i.test(s));
   return blocks.map(({ title, body }): MissionDraft => {
     const text = body.map((p) => p.text).join('\n'), n = normalize(text), field = (re: RegExp) => body.map((p) => p.text).find((t) => re.test(normalize(t).split(':')[0] ?? ''))?.split(/\s*:\s*/).slice(1).join(' : ').replace(/\.$/, '') ?? null;
     const functional = field(/competences? (fonctionnelles?|metiers?)|connaissances? (fonctionnelles?|metiers?)/), req = field(/competences? (obligatoires?|requises?|techniques?|cles)/), nice = field(/competences? (appreciees?|souhaitees?|complementaires?)|(serait|seraient) un plus/), skills = [...items(req ?? '').map((x) => ({ name: bareSkill(x), required: true })), ...items(nice ?? '').map((x) => ({ name: bareSkill(x), required: false }))];
-    if (!skills.length) skills.push(...technologiesIn(n).map((name) => ({ name, required: true })));
-    const lines = body.map((p) => normalize(p.text)), dur = durationIn(lines) ?? spanOf(body.map((p) => p.text)), place0 = body.map((p) => p.text.match(PLACE)?.[1]).find(Boolean) ?? null, start = body.flatMap((p) => (/demarrage|debut|a partir|des le/.test(normalize(p.text)) ? findDates(p.text) : []))[0], place = field(/^(lieu|localisation|site|ville)/), all = normalize(`${context} ${text}`), min = yearsIn(lines);
-    const first = body.find((p) => p.kind === 'texte')?.text ?? '', head = title || truncate(normalize(passages.find((p) => p.kind === 'titre' || p.text.length < 100)?.text ?? 'Mission'), 80);
+    if (!skills.length) skills.push(...[...technologiesIn(n), ...systemsIn(n)].map((name) => ({ name, required: true })));
+    const lines = body.map((p) => normalize(p.text)), dur = durationIn(lines) ?? spanOf(body.map((p) => p.text)), place0 = body.map((p) => p.text.match(PLACE)?.[1]).find(Boolean) ?? body.map((p) => p.text.match(/[\s,]à\s([A-ZÀ-Ý][\p{L}’'-]+(?:-[\p{L}’'-]+)*(?:\s[A-ZÀ-Ý][\p{L}’'-]+)?)(?=[,.;]|\s(?:et|ou|avec|pour)\s|$)/u)?.[1]).find(Boolean) ?? null, start = body.flatMap((p) => (/demarrage|debut|a partir|des le/.test(normalize(p.text)) ? findDates(p.text) : []))[0], place = field(/^(lieu|localisation|site|ville)/), all = normalize(`${context} ${text}`), min = yearsIn(lines);
+    const first = body.find((p) => p.kind === 'texte')?.text ?? '', head = title || roleIn(body) || truncate(capitalize(passages.find((p) => (p.kind === 'titre' || p.text.length < 100) && !/^(?:bonjour|bonsoir|madame|monsieur|objet|chere?s?|a l'attention)\b/.test(normalize(p.text)))?.text ?? 'Mission'), 80);
     return {
       title: head, headcount: headcountIn(n, head), context: truncate(`${context} ${first}`.trim(), 900),
       responsibilities: body.filter((p) => p.kind === 'texte').flatMap((p) => sentences(p.text)).slice(0, 6), skills: skills.filter((s, i, a) => a.findIndex((x) => normalize(x.name) === normalize(s.name)) === i), functionalSkills: [...items(functional ?? '').map(bareSkill), ...SECTORS.filter((s) => normalize(text).includes(normalize(s))).map((s) => `Secteur ${s}`)],

@@ -34,11 +34,11 @@ test('rien ne déborde sur un téléphone ni sur une tablette', async ({ app }) 
   expect(wide).toEqual([]);
 });
 test('une saisie en cours ne se perd pas', async ({ app }) => {
-  const { page } = app; await app.as('Roussel'); await app.affair(/plateforme de données/i, 'Tâches'); await page.locator('#contenu').getByRole('button', { name: /^T\d+/ }).first().click(); await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+  const { page } = app; await app.as('Roussel'); await app.affair(/maintenance terrain/i, 'Tâches'); await page.locator('#contenu').getByRole('button', { name: /^T\d+/ }).first().click(); await page.getByRole('button', { name: 'Modifier', exact: true }).click();
   const title = page.getByLabel('Intitulé', { exact: true }).first(), ask = page.getByRole('dialog', { name: 'Fermer sans enregistrer' }); await title.fill('Intitulé repris au milieu de la saisie');
   await page.mouse.click(4, 450); await expect(title).toHaveValue('Intitulé repris au milieu de la saisie'); await page.keyboard.press('Escape'); await expect(ask).toBeVisible(); await ask.getByRole('button', { name: 'Annuler' }).click(); await expect(title).toHaveValue('Intitulé repris au milieu de la saisie');
   await page.keyboard.press('Escape'); await ask.getByRole('button', { name: 'Fermer sans enregistrer' }).click(); await expect(title).toHaveCount(0); await page.keyboard.press('Escape');
   // Un brouillon de livrable part au serveur dès la fermeture, sans attendre la pause de frappe.
-  await app.as('Garrel'); await app.affair(/plateforme de données/i, 'Tâches'); await page.locator('#contenu').getByRole('button', { name: /^T07/ }).first().click(); await page.getByRole('button', { name: /^(?:Rédiger|Ouvrir)$/ }).first().click(); const text = page.getByLabel('Contenu'); await text.fill('Texte tapé juste avant de fermer la fenêtre.'); await page.keyboard.press('Escape'); await expect(text).toHaveCount(0);
+  await app.as('Garrel'); await app.affair(/maintenance terrain/i, 'Tâches'); await page.locator('#contenu').getByRole('button', { name: /^T07/ }).first().click(); await page.getByRole('button', { name: /^(?:Rédiger|Ouvrir)$/ }).first().click(); const text = page.getByLabel('Contenu'); await text.fill('Texte tapé juste avant de fermer la fenêtre.'); await page.keyboard.press('Escape'); await expect(text).toHaveCount(0);
   await page.getByRole('button', { name: 'Rédiger' }).first().click(); await expect(page.getByLabel('Contenu')).toHaveValue('Texte tapé juste avant de fermer la fenêtre.'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 });

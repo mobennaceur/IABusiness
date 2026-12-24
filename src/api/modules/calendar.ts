@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dayOf, diffDays, timeOf, type Day } from '@shared/dates.ts';
 import { TASK_STATUSES, type TaskStatus } from '@shared/domain.ts';
 import { stepOf } from '@shared/workflow.ts';
-import { rightsOn, visibleSql } from '../kernel/access.ts';
+import { firmTask, rightsOn, visibleSql } from '../kernel/access.ts';
 import { invalid } from '../kernel/errors.ts';
 import { file, route, type Ctx, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
@@ -26,7 +26,7 @@ async function eventsOf(c: Ctx<any, { du: Day; au: Day }>): Promise<CalendarEven
     if (within(a.stepDueOn)) out.push({ ...base, id: `${a.id}:etape`, kind: 'etape', day: a.stepDueOn, title: a.name, detail: `Fin de l’étape « ${stepOf(await graphOf(c.db, a.workflowVersionId), a.step)?.label ?? a.step} »` });
   }
   const t: unknown[] = [du, au, me], open = visibleSql(c.user, t), tasks = await c.db.q<any>(`select t.id, t.code, t.title, t.status, t.due_on, t.kind, t.activity_id, t.affair_id, a.reference, a.name as affair, ac.color, ${PERSON('u', 'assignee')}, (t.assignee_id = $3 or exists (select 1 from task_contributors k where k.task_id = t.id and k.user_id = $3)) as mine from tasks t join affairs a on a.id = t.affair_id left join activities ac on ac.id = t.activity_id left join users u on u.id = t.assignee_id
-    where t.due_on between $1 and $2 and t.status <> 'annulee' and t.gate is null and a.state = 'active' and a.closed_at is null and ${open} order by t.due_on, t.code`, t), rights = await rightsOn(c.db, c.user, [...new Set(tasks.map((x) => x.affairId as string))]), today = new Date();
+    where t.due_on between $1 and $2 and t.status <> 'annulee' and ${firmTask('t')} and t.gate is null and a.state = 'active' and a.closed_at is null and ${open} order by t.due_on, t.code`, t), rights = await rightsOn(c.db, c.user, [...new Set(tasks.map((x) => x.affairId as string))]), today = new Date();
   // Qui n'a qu'une contribution sur une affaire n'en voit que ses tâches, ici comme ailleurs.
   for (const x of tasks) if (x.mine || rights.get(x.affairId)?.reach !== 'contribution') out.push({ id: x.id, kind: 'tache', day: x.dueOn, title: x.title, detail: `${x.code}, ${x.affair}, ${TASK_STATUSES[x.status as TaskStatus].toLowerCase()}`, affairId: x.affairId, taskId: x.id, reference: x.reference, color: x.color, person: x.assignee, mine: x.mine, done: x.status === 'validee', late: x.dueOn < dayOf(today.toISOString()) && !['validee', 'a_valider'].includes(x.status), activityId: x.activityId });
   for (const u of await c.db.q<any>(`select id, first_name, last_name, presence_note, away_from, away_until, activity_id from users where active and away_from is not null and away_from <= $2 and coalesce(away_until, away_from) >= $1`, [du, au])) out.push({ id: `${u.id}:absence`, kind: 'absence', day: u.awayFrom, until: u.awayUntil ?? u.awayFrom, title: `${u.firstName} ${u.lastName}`, detail: 'Absence', person: { id: u.id, firstName: u.firstName, lastName: u.lastName }, mine: u.id === me, activityId: u.activityId });

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { BRAND } from '@shared/brand.ts';
 import { MAIL_TOPICS, type MailTopic } from '@shared/letters.ts';
 import { ofName } from '@shared/format.ts';
-import { visibleSql } from '../kernel/access.ts';
+import { firmTask, visibleSql } from '../kernel/access.ts';
 import { COOKIE, openSession, SESSION_HOURS, type SignInMethod } from '../kernel/auth.ts';
 import type { Core, Host } from '../kernel/core.ts';
 import { hashPassword, newToken, sha256, verifyPassword } from '../kernel/crypto.ts';
@@ -154,7 +154,7 @@ export const sessionRoutes: Route[] = [
   route({
     method: 'GET', path: '/moi', tag: 'Session', summary: 'Profil et permissions de la personne connectée', access: 'connecte',
     async handler(c) {
-      const u = c.user, n = await c.db.one<any>(`select (select count(*)::int from notifications where user_id = $1 and read_at is null) as unread, (select count(*)::int from approvals a join approval_steps s on s.approval_id = a.id where a.status = 'en_cours' and s.status = 'a_decider' and $1 = any(s.approver_ids)) as approvals, (select count(*)::int from tasks t join affairs a on a.id = t.affair_id where t.assignee_id = $1 and t.status in ('a_faire', 'en_cours', 'bloquee') and (t.gate is null or t.gate = 'revue') and a.state = 'active' and a.stage not in ('remise', 'resultat', 'rex', 'cloture')) as tasks`, [u.id]);
+      const u = c.user, n = await c.db.one<any>(`select (select count(*)::int from notifications where user_id = $1 and read_at is null) as unread, (select count(*)::int from approvals a join approval_steps s on s.approval_id = a.id where a.status = 'en_cours' and s.status = 'a_decider' and $1 = any(s.approver_ids)) as approvals, (select count(*)::int from tasks t join affairs a on a.id = t.affair_id where t.assignee_id = $1 and ${firmTask('t')} and t.status in ('a_faire', 'en_cours', 'bloquee') and (t.gate is null or t.gate = 'revue') and a.state = 'active' and a.stage not in ('remise', 'resultat', 'rex', 'cloture')) as tasks`, [u.id]);
       const more = await c.db.one<any>(`select (select name from divisions where id = $1) as division, (select name from activities where id = $2) as activity, u.phone, u.photo_key is not null as photo, u.photo_key as photo_version, u.presence, u.presence_note, u.away_from, u.away_until, u.preferences, u.totp_confirmed_at is not null as second_factor, exists (select 1 from settings where key = 'acces' and value->>'secondFacteur' = 'obligatoire') as factor_imposed, u.last_login_at from users u where u.id = $3`, [u.divisionId, u.activityId, u.id]), t = c.host.tenant;
       return { id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, jobTitle: u.jobTitle, divisionId: u.divisionId, activityId: u.activityId, ...more, roles: u.roles, permissions: [...u.permissions], mustChangePassword: u.mustChangePassword, mustEnrol: u.mustEnrol, leads: u.leads, divisions: u.divisions, counters: n, tenant: { id: t.id, name: t.name, slug: t.slug, kind: t.kind, status: t.status, trialEndsOn: t.trialEndsOn, features: [...t.features] }, host: { mode: c.host.mode, demo: c.host.demo, version: c.host.version, mail: await canMail(c.core, c.db) } };
     },

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { budgetIn, contractLength, coverage, durations, slaValues, volumesIn, weaker } from '@engine/analysis/values.ts';
 import { normalize } from '@engine/text.ts';
+import { dayOf, parisToIso, timeOf } from '@shared/dates.ts';
 
 const sla = (s: string) => slaValues(normalize(s)).map((v) => `${v.metric} ${v.scope} ${v.value}${v.unit}`), vol = (s: string) => volumesIn(s).map((v) => `${v.driver} ${v.min ? `${v.min}-` : ''}${v.value}`);
 
@@ -71,4 +72,9 @@ describe('budget', () => {
     ['L’enveloppe de 600 000 € HT ne peut être dépassée.', { value: 600_000, written: 600_000, basis: 'ht', yearly: false }],
   ])('%s', (s, out) => { expect(budgetIn(normalize(s))).toEqual(out); });
   it.each(['Le montant maximum des pénalités est de 60 000 €.', 'Le budget informatique du groupe est de 38 M€ par an.', 'Le client réalise un chiffre d’affaires de 90 M€.'])('%s', (s) => { expect(budgetIn(normalize(s))).toBeNull(); });
+});
+it('convertit l’heure de Paris, nuits de changement d’heure comprises', () => {
+  // Aucune conversion ne s'écarte de ce que l'horloge affiche, minute par minute, sur les deux nuits de 2027.
+  for (const day of ['2027-03-27', '2027-03-28', '2027-03-29', '2027-10-30', '2027-10-31', '2027-11-01']) for (let m = 0; m < 1440; m += 5) { const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; if (day === '2027-03-28' && m >= 120 && m < 180) continue; const iso = parisToIso(day, time); expect(`${dayOf(iso)} ${timeOf(iso)}`).toBe(`${day} ${time}`); }
+  expect(parisToIso('2027-10-31', '02:30')).toBe('2027-10-31T00:30:00.000Z'); expect(parisToIso('2027-10-31', '03:00')).toBe('2027-10-31T02:00:00.000Z'); expect(parisToIso('2027-03-28', '02:30')).toBe('2027-03-28T01:30:00.000Z'); expect(parisToIso('2027-03-28', '01:30')).toBe('2027-03-28T00:30:00.000Z');
 });

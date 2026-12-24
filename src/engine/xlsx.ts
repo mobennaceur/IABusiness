@@ -37,11 +37,13 @@ export async function readWorkbook(bytes: Uint8Array, asRead = false): Promise<S
   };
   const out: SheetData[] = [];
   let cells = 0;
+  /** Une cellule fusionnée de haut en bas vaut pour chaque ligne qu'elle couvre : sans cela, « Domaine » ne se lirait que sur la première. */
+  const spread = (rows: CellValue[][], merges: string[]) => { for (const m of merges) { const [from, to] = m.split(':'), a = from && Number(from.match(/\d+$/)?.[0]) - 1, b = to && Number(to.match(/\d+$/)?.[0]) - 1; if (typeof a !== 'number' || typeof b !== 'number' || !(b > a) || b - a > 2000 || a < 0) continue; const c = colIndex(from!), v = rows[a]?.[c]; if (v === null || v === undefined || v === '') continue; for (let r = a + 1; r <= b && r < rows.length; r++) { const row = rows[r]; if (!row?.length) continue; while (row.length <= c) row.push(null); row[c] ??= v; } } };
   for (const s of all(wb, 'sheet')) {
     if (attr(s, 'state') === 'hidden' || attr(s, 'state') === 'veryHidden') continue;
     const rel = rels.get(attr(s, 'r:id') ?? ''), xml = rel && !rel.external ? await readText(zip, rel.target) : null;
     if (!xml) continue;
-    const rows: CellValue[][] = [];
+    const rows: CellValue[][] = [], merges: string[] = [];
     let row: CellValue[] | null = null, at = 0, cell: { i: number; type: string | null; style: number; raw: string; inline: string } | null = null, take: 'raw' | 'inline' | null = null, aside = 0;
     scan(xml, {
       open(n, get) {
@@ -51,6 +53,7 @@ export async function readWorkbook(bytes: Uint8Array, asRead = false): Promise<S
         } else if (n === 'c' && row) cell = { i: get('r') ? colIndex(get('r')!) : row.length, type: get('t'), style: +(get('s') ?? 0), raw: '', inline: '' };
         else if (n === 'v' && cell) take = 'raw';
         else if (n === 'rPh') aside++;
+        else if (n === 'mergeCell' && asRead && merges.length < 20_000) merges.push(get('ref') ?? '');
         else if (n === 't' && cell && !aside) take = 'inline';
       },
       close(n) {
@@ -77,7 +80,7 @@ export async function readWorkbook(bytes: Uint8Array, asRead = false): Promise<S
       },
       text(t) { if (take && cell) cell[take] += t; },
     });
-    out.push({ name: attr(s, 'name') ?? `Feuille ${out.length + 1}`, rows });
+    spread(rows, merges); out.push({ name: attr(s, 'name') ?? `Feuille ${out.length + 1}`, rows });
   }
   return out;
 }

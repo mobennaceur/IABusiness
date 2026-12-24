@@ -36,9 +36,11 @@ export async function analyse(b: Bench, c: Client, id: string) {
   await c.post(`/affaires/${id}/constats/revue`, { ids: findings.map((f: any) => f.id), status: 'accepte' });
   return findings;
 }
-/** Plan généré, tâches réparties par les responsables d'activité, contributions écrites puis validées. */
+/** Garde les tâches générées : leurs responsables les voient alors. */
+export async function keepAll(c: Client, id: string) { const raw = (await c.get<any>(`/affaires/${id}/taches`)).tasks.filter((t: any) => t.review === 'a_revoir'); if (raw.length) await c.post(`/affaires/${id}/plan/relecture`, { ids: raw.map((t: any) => t.id), decision: 'garder' }); }
+/** Plan généré, relu, tâches réparties par les responsables d'activité, contributions écrites puis validées. */
 export async function contribute(b: Bench, c: Client, id: string, text: (d: any, t: any) => string) {
-  await to(c, id, 'contribution'); await c.post(`/affaires/${id}/plan`, { ...RULES, mode: 'creer' }); await b.idle();
+  await to(c, id, 'contribution'); await c.post(`/affaires/${id}/plan`, { ...RULES, mode: 'creer' }); await b.idle(); await keepAll(c, id);
   const { tasks } = await c.get<any>(`/affaires/${id}/taches`), acts = await b.db.q<any>(`select a.id, u.last_name from activities a join users u on u.id = a.lead_id`), leads = new Map(acts.map((x) => [x.id, x.lastName as string])), names = new Map(b.people.map((p) => [p.id, p.lastName as string]));
   const work = tasks.filter((t: any) => t.kind === 'tache' && !['Chiffrage', 'Proposition'].includes(t.family));
   for (const t of work) {

@@ -10,7 +10,7 @@ import { normalize } from './text.ts';
 export const METRIC_LABEL: Record<string, string> = { disponibilite: 'Disponibilité', prise_en_charge: 'Prise en charge', retablissement: 'Rétablissement', rto: 'Délai de reprise (RTO)', rpo: 'Perte de données admise (RPO)', plage: 'Plage de service' };
 export const SCOPE_LABEL: Record<string, string> = { bloquant: 'incident bloquant', majeur: 'incident majeur', mineur: 'incident mineur', demande: 'demande', sinistre: 'après sinistre', global: '' };
 export interface Commitment { metric: string; scope: string; value: number; unit: string; offerId: string; offer: string; place: string; page: number | null; excerpt: string }
-export interface Asked { id: string; code: string; title: string; obligation: string; value: any }
+export interface Asked { id: string; code: string; title: string; obligation: string; value: any; statement?: string }
 /** Engagements chiffrés écrits dans une offre publiée. */
 export function commitmentsIn(text: string, from: Omit<Commitment, 'metric' | 'scope' | 'value' | 'unit' | 'excerpt'>): Commitment[] {
   return text.split(/(?<=[.;!?])\s+|\n/).flatMap((s) => { const n = normalize(s), range = coverage(n); return [...slaValues(n).map((v) => ({ ...from, metric: v.metric as string, scope: v.scope, value: v.value, unit: v.unit as string, excerpt: s.trim() })), ...(range?.hours ? [{ ...from, metric: 'plage', scope: 'global', value: range.hours, unit: 'h/sem', excerpt: s.trim() }] : [])]; });
@@ -18,14 +18,20 @@ export function commitmentsIn(text: string, from: Omit<Commitment, 'metric' | 's
 export { VERDICTS, type Verdict } from '@shared/offers.ts';
 export interface Comparison { findingId: string; code: string; title: string; obligation: string; metric: string; scope: string; asked: string; verdict: Verdict; best: (Commitment & { text: string }) | null }
 const show = (metric: string, value: number, unit: string) => (metric === 'plage' ? (value >= 168 ? '24 h sur 24' : `${value} h par semaine`) : `${String(value).replace('.', ',')}${UNIT_LABEL[unit] ?? ` ${unit}`}`);
+type Wanted = SlaValue | { kind: 'plage'; hours: number };
+/** « Prise en charge 15 min, rétablissement 1 h » : la valeur retenue sur l'exigence, puis les autres que sa phrase contient. Une exigence n'est tenue que si toutes le sont. */
+function wanted(a: Asked): Wanted[] {
+  const first = a.value as Wanted | null; if (first?.kind !== 'sla' && first?.kind !== 'plage') return [];
+  const n = normalize(a.statement ?? ''), hours = coverage(n), more: Wanted[] = [...slaValues(n), ...(hours?.hours ? [{ kind: 'plage' as const, hours: hours.hours }] : [])], key = (v: Wanted) => (v.kind === 'sla' ? `${v.metric}|${v.scope}` : 'plage'), seen = new Set([key(first)]);
+  return [first, ...more.filter((v) => !seen.has(key(v)) && !!seen.add(key(v)))];
+}
 /** Le meilleur engagement est celui qu'aucun autre ne dépasse. Un engagement pris sans préciser le type d'incident vaut pour tous. */
 export function compareCommitments(asked: Asked[], ours: Commitment[]): Comparison[] {
-  return asked.flatMap((a): Comparison[] => {
-    const v = a.value as SlaValue | { kind: 'plage'; hours: number } | null; if (v?.kind !== 'sla' && v?.kind !== 'plage') return [];
+  return asked.flatMap((a) => wanted(a).map((v): Comparison => {
     const metric = v.kind === 'plage' ? 'plage' : v.metric, scope = v.kind === 'plage' ? 'global' : v.scope, value = v.kind === 'plage' ? v.hours : v.value, unit = v.kind === 'plage' ? 'h/sem' : v.unit, less = (x: Commitment, y: { value: number; unit: string }) => (metric === 'plage' ? (x.value < y.value ? 'oui' : null) : weaker(metric, y, x));
     const pool = ours.filter((o) => o.metric === metric && (o.scope === scope || o.scope === 'global' || (scope === 'global' && o.scope !== 'demande'))), best = pool.sort((x, y) => (less(x, y) === 'oui' ? 1 : less(y, x) === 'oui' ? -1 : Number(y.scope === scope) - Number(x.scope === scope)))[0] ?? null, gap = best ? less(best, { value, unit }) : null;
-    return [{ findingId: a.id, code: a.code, title: a.title, obligation: a.obligation, metric, scope, asked: show(metric, value, unit), verdict: !best ? 'non_documente' : gap === 'oui' ? 'insuffisant' : gap === 'base' ? 'a_verifier' : 'tenu', best: best ? { ...best, text: show(metric, best.value, best.unit) } : null }];
-  });
+    return { findingId: a.id, code: a.code, title: a.title, obligation: a.obligation, metric, scope, asked: show(metric, value, unit), verdict: !best ? 'non_documente' : gap === 'oui' ? 'insuffisant' : gap === 'base' ? 'a_verifier' : 'tenu', best: best ? { ...best, text: show(metric, best.value, best.unit) } : null };
+  }));
 }
 
 /* ---------- Compétences ---------- */

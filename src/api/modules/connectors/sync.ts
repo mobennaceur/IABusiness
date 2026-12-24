@@ -10,6 +10,7 @@ import { fetchProfiles } from '../../integrations/competences.ts';
 import type { Deal } from '../../integrations/crm.ts';
 import { accountIdOf, createIssue, issueStates, moveIssue, updateIssue } from '../../integrations/jira.ts';
 import { attachmentsOf, childrenOf, createEvent, createPlannerTask, deleteEvent, directory, download, driveOf, folderAt, mailsSince, photoOf, planBuckets, planTasks, safeName, subfolder, updateEvent, updatePlannerTask, upload, userIdOf, type CalendarEntry, type DriveItem } from '../../integrations/microsoft.ts';
+import { firmTask } from '../../kernel/access.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId, sha256 } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -170,7 +171,7 @@ const agenda: Sync = async (x) => {
     if (a.questionsDueOn && a.questionsDueOn >= today()) wanted.set(`${a.id}:questions`, { mailbox: a.ownerEmail, affairId: a.id, entry: allDay(a.questionsDueOn, `Dernier jour des questions : ${head}`, body) });
     if (a.defenseOn && a.defenseOn >= today()) wanted.set(`${a.id}:soutenance`, { mailbox: a.ownerEmail, affairId: a.id, entry: allDay(a.defenseOn, `Soutenance : ${head}`, body) });
   }
-  if (conn.get('agendaTaches') === 'oui' && rows.length) for (const t of await db.q<any>(`select t.id, t.code, t.title, t.due_on, t.affair_id, a.reference, u.email from tasks t join affairs a on a.id = t.affair_id join users u on u.id = t.assignee_id and u.active where t.affair_id = any($1::text[]) and t.status not in ('validee', 'annulee') and t.due_on >= $2 and t.gate is null`, [rows.map((r) => r.id), today()])) wanted.set(`${t.id}:tache`, { mailbox: t.email, affairId: t.affairId, entry: allDay(t.dueOn, `${t.reference}, ${t.code} : ${t.title}`, linkTo(host, `/affaires/${t.affairId}/taches?tache=${t.id}`)) });
+  if (conn.get('agendaTaches') === 'oui' && rows.length) for (const t of await db.q<any>(`select t.id, t.code, t.title, t.due_on, t.affair_id, a.reference, u.email from tasks t join affairs a on a.id = t.affair_id join users u on u.id = t.assignee_id and u.active where t.affair_id = any($1::text[]) and ${firmTask('t')} and t.status not in ('validee', 'annulee') and t.due_on >= $2 and t.gate is null`, [rows.map((r) => r.id), today()])) wanted.set(`${t.id}:tache`, { mailbox: t.email, affairId: t.affairId, entry: allDay(t.dueOn, `${t.reference}, ${t.code} : ${t.title}`, linkTo(host, `/affaires/${t.affairId}/taches?tache=${t.id}`)) });
   const links = new Map((await linksOf(db, conn.id, 'agenda')).map((l) => [l.objectId, l])); out.read = wanted.size;
   for (const [key, w] of wanted) try {
     const link = links.get(key), stamp = await sha256(JSON.stringify([w.mailbox, w.entry])); links.delete(key);
@@ -227,7 +228,7 @@ async function outsideOf(x: SyncContext): Promise<Outside> {
 }
 const taches: Sync = async (x) => {
   const { db, conn, out } = x, far = await outsideOf(x), name = conn.kind === 'jira' ? 'Jira' : 'Planner', links = new Map((await linksOf(db, conn.id, 'tache')).map((l) => [l.objectId, l])), affairs = (await openAffairs(x)).map((a) => a.id);
-  const rows = await db.q<any>(`select t.*, a.reference, a.name as affair_name, a.owner_id, u.email, ac.lead_id from tasks t join affairs a on a.id = t.affair_id left join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = any($1::text[]) and t.gate is null and t.kind <> 'jalon' and (t.status not in ('validee', 'annulee') or t.id = any($2::text[])) order by a.created_at, t.position`, [affairs, [...links.keys()]]);
+  const rows = await db.q<any>(`select t.*, a.reference, a.name as affair_name, a.owner_id, u.email, ac.lead_id from tasks t join affairs a on a.id = t.affair_id left join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = any($1::text[]) and ${firmTask('t')} and t.gate is null and t.kind <> 'jalon' and (t.status not in ('validee', 'annulee') or t.id = any($2::text[])) order by a.created_at, t.position`, [affairs, [...links.keys()]]);
   out.read = rows.length; const states = await far.states([...links.values()].map((l) => l.externalId)), people = new Map<string, string | null>();
   const personOf = async (email: string | null) => { if (!email) return null; if (!people.has(email)) people.set(email, await far.person(email).catch(() => null)); return people.get(email)!; };
   for (const [i, t] of rows.entries()) {

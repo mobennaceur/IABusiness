@@ -8,7 +8,7 @@ import { skillsAsked } from '@engine/capabilities.ts';
 import { buildPlan, durationOf, type DraftTask } from '@engine/planning/packages.ts';
 import { CycleError, project, schedule, topological } from '@engine/planning/schedule.ts';
 import { containment, stems, truncate } from '@engine/text.ts';
-import { rightsOn, visibleSql } from '../kernel/access.ts';
+import { firmTask, rightsOn, visibleSql } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
@@ -63,12 +63,12 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
   if (deep.reason) notes.push(deep.reason);
   await report(75, 'Calage du planning');
   return db.tx(async (t) => {
-    const existing = await t.q<any>(`select id, title, family, gate, status, origin_ref from tasks where affair_id = $1`, [affairId]);
+    const existing = await t.q<any>(`select id, code, title, family, gate, status, activity_id, assignee_id, origin_ref from tasks where affair_id = $1`, [affairId]);
     // Seules les tâches générées, jamais commencées et jamais retouchées sont remplacées : une affectation, une date ou un commentaire posés par quelqu'un restent.
     if (o.mode === 'creer') await t.q(`delete from tasks where affair_id = $1 and origin in ('regles', 'claude') and status = 'a_faire' and spent_days = 0 and not exists (select 1 from deliverables d where d.task_id = tasks.id and d.current_version > 0)
       and not exists (select 1 from comments k where k.object_id = tasks.id) and not exists (select 1 from task_contributors k where k.task_id = tasks.id) and not exists (select 1 from tasks s where s.parent_id = tasks.id)
       and not exists (select 1 from audit_log j where j.object_type = 'tache' and j.object_id = tasks.id and j.actor_id is not null)`, [affairId]);
-    const kept = o.mode === 'creer' ? await t.q<any>(`select id, title, family, gate, origin_ref from tasks where affair_id = $1`, [affairId]) : existing;
+    const kept = o.mode === 'creer' ? await t.q<any>(`select id, code, title, family, gate, status, activity_id, assignee_id, origin_ref from tasks where affair_id = $1`, [affairId]) : existing;
     const ids = new Map<string, string>(), fresh = draft.filter((d) => { const same = kept.find((k) => (d.gate && k.gate === d.gate) || k.originRef?.key === d.key || (k.title === d.title)); if (same) ids.set(d.key, same.id); return !same; });
     for (const d of fresh) ids.set(d.key, newId('tch'));
     const start = maxDay(today(), a.launchedOn ?? today()), due = a.dueAt ? dayOf(a.dueAt) : addBusinessDays(start, 25), plan = schedule(draft.map((d) => ({ id: d.key, duration: durationOf(d, a.serviceType) })), draft.flatMap((d) => d.after.map((x) => ({ taskId: d.key, dependsOnId: x }))), start, due);
@@ -82,9 +82,19 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
     await t.insert('task_findings', fresh.flatMap((d) => [...new Set(d.findingIds)].map((findingId) => ({ taskId: ids.get(d.key), findingId }))));
     // Une tâche gardée reçoit les exigences apparues depuis, et retrouve ses dépendances vers les tâches recréées, sauf si cela formait une boucle.
     const held = draft.filter((d) => ids.has(d.key) && !fresh.includes(d)), edges = await t.q<{ taskId: string; dependsOnId: string }>(`select d.task_id, d.depends_on_id from task_dependencies d join tasks k on k.id = d.task_id where k.affair_id = $1`, [affairId]), all = (await t.q<any>(`select id from tasks where affair_id = $1`, [affairId])).map((x) => x.id as string);
+    // Une réponse soumise ou validée a été écrite sans les exigences apparues depuis : elles ouvrent une tâche de complément, elles ne passent pas pour traitées.
+    const carried = new Set((await t.q<any>(`select x.finding_id from task_findings x join tasks k on k.id = x.task_id where k.affair_id = $1 and k.status <> 'annulee'`, [affairId])).map((x) => x.findingId as string)), closed = new Map(kept.filter((k) => ['a_valider', 'validee'].includes(k.status)).map((k) => [k.id as string, k])), more: string[] = [];
+    for (const d of held.filter((x) => closed.has(ids.get(x.key)!) && x.kind === 'tache')) {
+      const k = closed.get(ids.get(d.key)!)!, news = [...new Set(d.findingIds)].filter((f) => asked.has(f) && !carried.has(f)).map((f) => asked.get(f)!); if (!news.length) continue;
+      const id = newId('tch'), p = plan.tasks.get(d.key)!, part = d.deliverables[0]; for (const f of news) carried.add(f.id);
+      await t.insert('tasks', { id, affairId, code: `T${String(++n).padStart(2, '0')}`, kind: 'tache', phase: d.phase, family: d.family, title: truncate(`Compléter ${k.code} : ${d.title}`, 200), description: `La réponse de ${k.code} a été rédigée avant ces exigences. Elle reste en l’état : ce complément s’y ajoute.`, rationale: `${news.length > 1 ? 'Exigences relevées' : 'Exigence relevée'} depuis : ${news.map((f) => f.code).join(', ')}.`, activityId: k.activityId, assigneeId: k.assigneeId ?? a.ownerId, priority: d.priority, startOn: p.start, dueOn: p.end, effortDays: Math.max(0.5, Math.round(((d.effort ?? 1) * news.length * 2) / Math.max(d.findingIds.length, 1)) / 2), acceptance: news.map((f) => ({ text: truncate(`${f.code} : ${f.title}`, 280), done: false })), skills: d.activity ? skillsAsked(news).map((x) => x.name).slice(0, 12) : [], origin, originRef: { key: `${d.key}+${news.map((f) => f.code).join('+')}`, suite: k.id }, review: 'a_revoir', position: ++pos });
+      await t.insert('task_findings', news.map((f) => ({ taskId: id, findingId: f.id }))); await t.insert('task_dependencies', [{ taskId: id, dependsOnId: k.id }]);
+      if (part) await t.insert('deliverables', [{ id: newId('liv'), affairId, taskId: id, title: truncate(`Complément : ${part.title}`, 200), section: part.section, position: 0 }]);
+      more.push(`T${String(n).padStart(2, '0')}`);
+    }
     for (const d of held) {
       const id = ids.get(d.key)!;
-      for (const f of new Set(d.findingIds)) await t.q(`insert into task_findings (task_id, finding_id) values ($1, $2) on conflict do nothing`, [id, f]);
+      if (!closed.has(id)) for (const f of new Set(d.findingIds)) await t.q(`insert into task_findings (task_id, finding_id) values ($1, $2) on conflict do nothing`, [id, f]);
       for (const x of d.after) {
         const e = { taskId: id, dependsOnId: ids.get(x)! };
         if (!e.dependsOnId || e.dependsOnId === id || edges.some((y) => y.taskId === e.taskId && y.dependsOnId === e.dependsOnId)) continue;
@@ -93,9 +103,10 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
       }
     }
     await t.insert('deliverables', fresh.flatMap((d) => d.deliverables.map((x, position) => ({ id: newId('liv'), affairId, taskId: ids.get(d.key), title: x.title, section: x.section, position }))));
-    await journal(t, SYSTEM, { action: 'planifier', objectType: 'plan', affairId, summary: `Plan de travail : ${plural(fresh.length, 'tâche créée', 'tâches créées')} (${origin === 'claude' ? 'Claude' : 'moteur de règles'})${held.length ? `, ${plural(held.length, 'tâche déjà engagée ou retouchée, gardée', 'tâches déjà engagées ou retouchées, gardées')} en l’état` : ''}${plan.feasible ? '' : ', délai insuffisant'}`, details: { notes, longueur: plan.length, fenetre: plan.window } });
-    for (const [who, list] of Map.groupBy(order.filter((d) => d.kind === 'tache'), (d) => (d.activity ? byKey.get(d.activity)?.leadId : null) ?? a.ownerId)) await notify(t, [who], { kind: 'tache', title: `${plural(list.length, 'contribution attendue', 'contributions attendues')} sur ${a.reference}`, body: `${a.name}, remise le ${formatDay(due)}`, link: `/affaires/${affairId}/taches`, affairId });
-    return { created: fresh.length, feasible: plan.feasible };
+    await journal(t, SYSTEM, { action: 'planifier', objectType: 'plan', affairId, summary: `Plan de travail : ${plural(fresh.length, 'tâche créée', 'tâches créées')} (${origin === 'claude' ? 'Claude' : 'moteur de règles'})${held.length ? `, ${plural(held.length, 'tâche déjà engagée ou retouchée, gardée', 'tâches déjà engagées ou retouchées, gardées')} en l’état` : ''}${more.length ? `, ${plural(more.length, 'complément', 'compléments')} pour des exigences apparues après validation (${more.join(', ')})` : ''}${plan.feasible ? '' : ', délai insuffisant'}`, details: { notes, longueur: plan.length, fenetre: plan.window } });
+    // Personne n'est sollicité avant relecture : celui qui porte l'affaire garde, corrige ou retire d'abord.
+    const waiting = order.filter((d) => d.kind === 'tache').length + more.length; if (waiting) await notify(t, [o.userId, a.ownerId], { kind: 'tache', title: `${plural(waiting, 'tâche générée', 'tâches générées')} à relire sur ${a.reference}`, body: `${a.name}, remise le ${formatDay(due)}. Les responsables sont prévenus dès que vous gardez leurs tâches.`, link: `/affaires/${affairId}/taches?statut=a_revoir`, affairId });
+    return { created: fresh.length + more.length, feasible: plan.feasible };
   });
 }
 export const taskJobs: Record<string, JobHandler> = { plan: async (host, job, report) => { await generatePlan(host, job.affairId!, { engine: job.payload.engine, userId: job.createdBy, mode: job.payload.mode }, report); } };
@@ -111,7 +122,11 @@ async function setDeliverables(c: Ctx, t: any, list: { id?: string; title: strin
   if (gone.length) await c.db.q(`delete from deliverables where id = any($1::text[])`, [gone.map((d) => d.id)]);
   for (const [position, d] of list.entries()) { const row = { title: d.title, section: d.section && d.section in SECTIONS ? d.section : null, position }; if (d.id) await c.db.update('deliverables', d.id, row); else await c.db.insert('deliverables', { id: newId('liv'), affairId: c.affair.id, taskId: t.id, ...row }); }
 }
-const contributes = async (c: Ctx, t: any): Promise<boolean> => t.assigneeId === c.user.id || !!(await c.db.one(`select 1 from task_contributors where task_id = $1 and user_id = $2`, [t.id, c.user.id]));
+/** Prévient les responsables des tâches qui viennent d'être gardées, en un seul avis par personne. */
+async function announce(c: Ctx, tasks: any[]): Promise<void> {
+  for (const [who, list] of Map.groupBy(tasks.filter((t) => t.assigneeId), (t) => t.assigneeId as string)) await notify(c.db, [who], { kind: 'tache', title: list.length > 1 ? `${plural(list.length, 'contribution attendue', 'contributions attendues')} sur ${c.affair.reference}` : `La tâche ${list[0].code} vous est confiée`, body: list.length > 1 ? `${c.affair.name}${c.affair.dueAt ? `, remise le ${formatDay(dayOf(c.affair.dueAt))}` : ''}` : `${list[0].title} (${c.affair.reference})`, link: `/affaires/${c.affair.id}/taches${list.length > 1 ? '' : `?tache=${list[0].id}`}`, affairId: c.affair.id }, c.user.id);
+}
+const contributes = async (c: Ctx, t: any): Promise<boolean> => (t.assigneeId === c.user.id && t.review !== 'a_revoir') || !!(await c.db.one(`select 1 from task_contributors where task_id = $1 and user_id = $2`, [t.id, c.user.id]));
 const leadsActivity = (c: Ctx, t: any): boolean => !!t.activityId && c.user.leads.includes(t.activityId);
 /** Qui peut écrire sur une tâche : celui qui la porte, le responsable de l'activité, celui qui porte l'affaire. */
 async function writable(c: Ctx, t: any): Promise<void> { if (c.can('tache.affecter') || (leadsActivity(c, t) && c.can('tache.affecter.activite')) || (c.can('tache.contribuer') && (await contributes(c, t)))) return; throw forbidden('Cette tâche ne vous est pas confiée.'); }
@@ -169,7 +184,7 @@ export const taskRoutes: Route[] = [
       const tasks = await c.db.q<any>(`select t.*, ${PERSON('u', 'assignee')}, jsonb_build_object('id', ac.id, 'key', ac.key, 'name', ac.name, 'color', ac.color) as activity, ${DELIV}, coalesce((select jsonb_agg(jsonb_build_object('id', f.id, 'code', f.code, 'title', f.title, 'priority', f.priority, 'category', f.category, 'status', f.status) order by f.code) from task_findings x join findings f on f.id = x.finding_id where x.task_id = t.id), '[]') as findings, coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'firstName', p.first_name, 'lastName', p.last_name)) from task_contributors x join users p on p.id = x.user_id where x.task_id = t.id), '[]') as contributors, (select count(*)::int from comments k where k.object_type = 'tache' and k.object_id = t.id) as comments
         from tasks t left join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where t.affair_id = $1 order by t.position`, [c.affair.id]);
       const { edges, tasks: live } = (await loadPlan(c.db, [c.affair.id])).get(c.affair.id)!, due = c.affair.dueAt ? dayOf(c.affair.dueAt) : null, p = project(live, edges, today(), due), mine = new Set<string>();
-      for (const t of tasks) if (t.assigneeId === c.user.id || t.contributors.some((x: any) => x.id === c.user.id)) mine.add(t.id);
+      for (const t of tasks) if (t.review !== 'a_revoir' && (t.assigneeId === c.user.id || t.contributors.some((x: any) => x.id === c.user.id))) mine.add(t.id);
       // Un contributeur voit ses tâches et, en regard, l'intitulé de celles dont il dépend.
       const near = new Set([...mine, ...edges.filter((e) => mine.has(e.taskId)).map((e) => e.dependsOnId), ...edges.filter((e) => mine.has(e.dependsOnId)).map((e) => e.taskId)]), scoped = c.reach === 'contribution' ? tasks.filter((t) => near.has(t.id)).map((t) => (mine.has(t.id) ? t : { ...t, description: '', rationale: '', blockedReason: null, originRef: null, findings: [], deliverables: [], acceptance: [], limited: true })) : tasks, ids = new Set(scoped.map((t) => t.id));
       return { tasks: scoped.map((t) => ({ ...t, activity: t.activity?.id ? t.activity : null, mine: mine.has(t.id), late: p.late.includes(t.id), blocking: p.blocking.includes(t.id), critical: p.critical.has(t.id), projected: p.projected.get(t.id) ?? null, canWrite: c.can('tache.affecter') || leadsActivity(c, t) || mine.has(t.id), canValidate: mayValidate(c, t) })), edges: edges.filter((e) => ids.has(e.taskId) && ids.has(e.dependsOnId)), projection: { finish: p.finish, margin: p.margin }, due };
@@ -206,13 +221,14 @@ export const taskRoutes: Route[] = [
       await checkLinks(c, c.body as any);
       // Une tâche générée que son responsable corrige est, de fait, relue.
       await c.db.update('tasks', t.id, { ...b, ...touch, ...(b.progress > 0 && t.status === 'a_faire' ? { status: 'en_cours' } : {}), ...(steer && t.review === 'a_revoir' ? { review: 'revue' } : {}) });
-      if (findingIds) { await c.db.remove('task_findings', { taskId: t.id }); await c.db.insert('task_findings', [...new Set(findingIds as string[])].map((findingId) => ({ taskId: t.id, findingId }))); }
+      if (findingIds) { await c.db.q(`delete from task_findings where task_id = $1 and not (finding_id = any($2::text[]))`, [t.id, findingIds]); for (const f of new Set(findingIds as string[])) await c.db.q(`insert into task_findings (task_id, finding_id) values ($1, $2) on conflict do nothing`, [t.id, f]); }
       if (contributorIds) { await c.db.remove('task_contributors', { taskId: t.id }); await c.db.insert('task_contributors', [...new Set(contributorIds as string[])].map((userId) => ({ taskId: t.id, userId }))); await notify(c.db, contributorIds, { kind: 'tache', title: `Vous contribuez à ${t.code} sur ${c.affair.reference}`, body: t.title, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id, dedupe: `contrib-${t.id}` }, c.user.id); }
       if (dependsOn) await setDependencies(c, t.id, dependsOn);
       if (deliverables) await setDeliverables(c, t, deliverables);
       const changed = Object.keys(b).filter((k) => JSON.stringify(b[k]) !== JSON.stringify(t[k])).concat(findingIds ? ['exigences'] : [], dependsOn ? ['dépendances'] : [], contributorIds ? ['contributeurs'] : [], deliverables ? ['livrables'] : []);
       if (changed.length) await journal(c.db, c.user, { action: b.assigneeId && b.assigneeId !== t.assigneeId ? 'affecter' : 'modifier', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `Tâche ${t.code} : ${b.assigneeId && b.assigneeId !== t.assigneeId && changed.length === 1 ? `confiée à ${await fullNameOf(c.db, b.assigneeId)}` : fieldNames(changed)}`, details: { avant: Object.fromEntries(Object.keys(b).map((k) => [k, t[k]])), apres: b } }, c.requestId);
       if (b.assigneeId && b.assigneeId !== t.assigneeId) await notify(c.db, [b.assigneeId], { kind: 'tache', title: `La tâche ${t.code} vous est confiée`, body: `${t.title} (${c.affair.reference})`, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id }, c.user.id);
+      else if (steer && t.review === 'a_revoir') await announce(c, [t]);
     },
   }),
   route({
@@ -229,7 +245,7 @@ export const taskRoutes: Route[] = [
         if (subs!.n) throw conflict(`${plural(subs!.n, 'sous-tâche encore ouverte', 'sous-tâches encore ouvertes')}.`);
       } else if (to === 'annulee') { if (!c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden(); if (!c.body.reason) throw invalid('Indiquez pourquoi la tâche est annulée.'); }
       else { await writable(c, t); if (to === 'bloquee' && !c.body.reason) throw invalid('Indiquez ce qui bloque.'); if (t.status === 'validee' && !c.can('tache.affecter') && !leadsActivity(c, t)) throw forbidden('Seul le responsable peut rouvrir une tâche validée.'); }
-      await c.db.update('tasks', t.id, { status: to, ...touch, blockedReason: to === 'bloquee' ? c.body.reason : null, ...(to === 'validee' ? { progress: 100, completedAt: now, validatedAt: now, validatedBy: c.user.id } : { validatedAt: null, validatedBy: null, completedAt: null }), ...(to === 'a_valider' ? { progress: Math.max(t.progress, 90) } : {}) });
+      await c.db.update('tasks', t.id, { status: to, ...touch, ...(t.review === 'a_revoir' ? { review: 'revue' } : {}), blockedReason: to === 'bloquee' ? c.body.reason : null, ...(to === 'validee' ? { progress: 100, completedAt: now, validatedAt: now, validatedBy: c.user.id } : { validatedAt: null, validatedBy: null, completedAt: null }), ...(to === 'a_valider' ? { progress: Math.max(t.progress, 90) } : {}) });
       await journal(c.db, c.user, { action: to === 'validee' ? 'valider' : 'statut', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `Tâche ${t.code} : ${TASK_STATUSES[t.status as TaskStatus].toLowerCase()} vers ${TASK_STATUSES[to].toLowerCase()}`, details: c.body }, c.requestId);
       const link = `/affaires/${c.affair.id}/taches?tache=${t.id}`;
       if (to === 'a_valider') await notify(c.db, t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId], { kind: 'validation', title: `${t.code} à valider sur ${c.affair.reference}`, body: t.title, link, affairId: c.affair.id }, c.user.id);
@@ -246,7 +262,7 @@ export const taskRoutes: Route[] = [
     async handler(c) {
       const rows = await c.db.q<any>(`select t.*, exists (select 1 from deliverables d where d.task_id = t.id and d.current_version > 0) as written from tasks t where t.affair_id = $1 and t.id = any($2::text[]) and t.review = 'a_revoir'`, [c.affair.id, c.body.ids]), mine = rows.filter((t) => c.can('tache.affecter') || leadsActivity(c, t)), free = mine.filter((t) => t.status === 'a_faire' && !t.spentDays && !t.written);
       if (!mine.length) throw conflict('Aucune de ces tâches n’attend votre relecture.');
-      if (c.body.decision === 'garder') await c.db.q(`update tasks set review = 'revue', updated_at = now() where id = any($1::text[])`, [mine.map((t) => t.id)]); else if (free.length) await c.db.q(`delete from tasks where id = any($1::text[])`, [free.map((t) => t.id)]);
+      if (c.body.decision === 'garder') { await c.db.q(`update tasks set review = 'revue', updated_at = now() where id = any($1::text[])`, [mine.map((t) => t.id)]); await announce(c, mine); } else if (free.length) await c.db.q(`delete from tasks where id = any($1::text[])`, [free.map((t) => t.id)]);
       const done = c.body.decision === 'garder' ? mine : free; if (done.length) await journal(c.db, c.user, { action: c.body.decision === 'garder' ? 'valider' : 'supprimer', objectType: 'plan', affairId: c.affair.id, summary: `${plural(done.length, 'tâche générée', 'tâches générées')} ${c.body.decision === 'garder' ? 'gardée' : 'supprimée'}${done.length > 1 ? 's' : ''} : ${done.slice(0, 12).map((t) => t.code).join(', ')}` }, c.requestId);
       return { done: done.length, kept: mine.length - done.length };
     },
@@ -343,10 +359,10 @@ export const taskRoutes: Route[] = [
       // Un paramètre n'est ajouté que s'il est cité : PostgreSQL refuse un paramètre sans emploi, faute d'en connaître le type.
       const p: unknown[] = [], $ = (v: unknown) => `$${p.push(v)}`, vue = c.query.vue;
       let scope = 'true';
-      if (vue === 'miennes') { const me = $(c.user.id); scope = `(t.assignee_id = ${me} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${me}))`; }
+      if (vue === 'miennes') { const me = $(c.user.id); scope = `${firmTask('t')} and (t.assignee_id = ${me} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${me}))`; }
       if (vue === 'activite') scope = `t.activity_id = any(${$(c.user.leads)}::text[])`;
       if (vue === 'suivies') { const me = $(c.user.id); scope = `(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or a.division_id = any(${$(c.user.permissions.has('affaire.voir.division') ? c.user.divisions : [])}::text[]))`; }
-      const rows = await c.db.q<any>(`select t.id, t.code, t.title, t.kind, t.status, t.priority, t.start_on, t.due_on, t.effort_days, t.progress, t.blocked_reason, t.phase, (t.assignee_id = ${$(c.user.id)} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${$(c.user.id)})) as mine, ${PERSON('u', 'assignee')}, case when ac.id is null then null else jsonb_build_object('id', ac.id, 'key', ac.key, 'name', ac.name, 'color', ac.color) end as activity, jsonb_build_object('id', a.id, 'reference', a.reference, 'name', a.name, 'client', cl.name, 'dueAt', a.due_at, 'stage', a.stage) as affair, (t.due_on < current_date and t.status not in ('validee', 'annulee', 'a_valider')) as late, ${DELIV}
+      const rows = await c.db.q<any>(`select t.id, t.code, t.title, t.kind, t.status, t.priority, t.start_on, t.due_on, t.effort_days, t.progress, t.blocked_reason, t.phase, t.review, ${firmTask('t')} and (t.assignee_id = ${$(c.user.id)} or exists (select 1 from task_contributors x where x.task_id = t.id and x.user_id = ${$(c.user.id)})) as mine, ${PERSON('u', 'assignee')}, case when ac.id is null then null else jsonb_build_object('id', ac.id, 'key', ac.key, 'name', ac.name, 'color', ac.color) end as activity, jsonb_build_object('id', a.id, 'reference', a.reference, 'name', a.name, 'client', cl.name, 'dueAt', a.due_at, 'stage', a.stage) as affair, (t.due_on < current_date and t.status not in ('validee', 'annulee', 'a_valider')) as late, ${DELIV}
         from tasks t join affairs a on a.id = t.affair_id join clients cl on cl.id = a.client_id left join users u on u.id = t.assignee_id left join activities ac on ac.id = t.activity_id where ${scope} and t.status <> 'annulee' and (t.gate is null or t.gate = 'revue') and a.state = 'active' and a.stage not in ('remise', 'resultat', 'rex', 'cloture') and ${visibleSql(c.user, p)} order by t.due_on nulls last, t.priority`, p);
       // Sur une affaire où l'on ne fait que contribuer, le plan de travail des autres ne se lit pas, ici comme dans l'affaire.
       const rights = await rightsOn(c.db, c.user, [...new Set(rows.map((r) => r.affair.id as string))]);

@@ -30,7 +30,7 @@ import { DEMO_RATES } from './reference.ts';
 import { installExpress, installStrategic } from './workflows.ts';
 
 export interface Scene { core: Core; host: Host; api: Hono; idle(): Promise<void>; base: BaseIds; report?(percent: number, step: string): void | Promise<void> }
-const biz = (d: Day) => nextBusinessDay(d), RULES = { engine: 'regles' };
+const biz = (d: Day) => nextBusinessDay(d), RULES = { engine: 'regles' }, TO_REVIEW = 'Modernisation de la maintenance terrain';
 
 export async function installDemo(s: Scene): Promise<void> {
   const { host, api, idle, base } = s, db = host.db, now = today(), say = async (p: number, t: string) => { await s.report?.(p, t); };
@@ -101,8 +101,10 @@ export async function installDemo(s: Scene): Promise<void> {
   const plan = async (owner: string, id: string, a: Spec) => {
     const c = as(owner);
     await c.post(`/affaires/${id}/plan`, { ...RULES, mode: 'creer' }); await idle();
-    const { tasks, edges } = await c.get(`/affaires/${id}/taches`), start = launched(a), work = tasks.filter((t: any) => t.gate !== 'remise'), ids = new Set(work.map((t: any) => t.id)), sc = schedule(work.map((t: any) => ({ id: t.id, duration: durationOf({ kind: t.kind, effort: t.effortDays, gate: t.gate }, a.service) })), edges.filter((e: any) => ids.has(e.taskId) && ids.has(e.dependsOnId)), start, addBusinessDays(a.due, -1));
+    const { tasks, edges } = await c.get(`/affaires/${id}/taches`), raw = tasks.filter((t: any) => t.review === 'a_revoir').map((t: any) => t.id), start = launched(a), work = tasks.filter((t: any) => t.gate !== 'remise'), ids = new Set(work.map((t: any) => t.id)), sc = schedule(work.map((t: any) => ({ id: t.id, duration: durationOf({ kind: t.kind, effort: t.effortDays, gate: t.gate }, a.service) })), edges.filter((e: any) => ids.has(e.taskId) && ids.has(e.dependsOnId)), start, addBusinessDays(a.due, -1));
     for (const t of work) { const p = sc.tasks.get(t.id)!; await db.update('tasks', t.id, { startOn: p.start, dueOn: p.end }); }
+    // Sur une affaire, quelques tâches générées attendent encore leur relecture : c'est ce que voit un commercial au début des contributions.
+    if (raw.length && a.name !== TO_REVIEW) await c.post(`/affaires/${id}/plan/relecture`, { ids: raw, decision: 'garder' });
     for (const t of work) { const lead = leadOf(t.activityId), h = helper(t.activityId); if (lead && h) await as(lead).patch(`/affaires/${id}/taches/${t.id}`, { assigneeId: user[h] }); }
   };
   const write = async (owner: string, id: string, texts: Record<string, Text>, o: { missing?: string[] } = {}) => {
@@ -216,8 +218,7 @@ export async function installDemo(s: Scene): Promise<void> {
   const affairs = new Map((await db.q<any>(`select a.id, a.name, a.stage, a.owner_id from affairs a where a.stage not in ('resultat', 'rex', 'cloture')`)).map((a) => [a.name as string, a])), of = (name: string) => affairs.get(name)!;
   for (const [name, context] of [['Modernisation de la maintenance terrain', { incumbent: 'concurrent', rivals: 5, relation: 1, note: 'Le prestataire en place tient la maintenance de Carl Source.' }], ['Maintien en condition opérationnelle du système d’information', { incumbent: 'aucun', rivals: 3, relation: 2 }], ['Refonte de l’extranet locataires', { incumbent: 'concurrent', rivals: 4, relation: 2 }], ['Supervision des bornes de recharge', { rivals: 4, relation: 1 }]] as const) if (of(name)) await by(of(name).ownerId).put(`/affaires/${of(name).id}/contexte`, context);
   for (const a of affairs.values()) {
-    const c = by(a.ownerId), wait = (await db.q<any>(`select id from tasks where affair_id = $1 and review = 'a_revoir'`, [a.id])).map((t) => t.id); if (wait.length && a.name !== 'Modernisation de la maintenance terrain') await c.post(`/affaires/${a.id}/plan/relecture`, { ids: wait, decision: 'garder' });
-    if (a.stage !== 'qualification') await c.post(`/affaires/${a.id}/prevision`);
+    if (a.stage !== 'qualification') await by(a.ownerId).post(`/affaires/${a.id}/prevision`);
   }
   const team = of('Modernisation de la maintenance terrain'), first = of('Migration du système d’information industriel');
   if (team) await by(team.ownerId).post(`/affaires/${team.id}/agents`, {}); if (first) await by(first.ownerId).post(`/affaires/${first.id}/agents`, { agents: ['exigences', 'offres', 'competences', 'conformite'] }); await idle();
@@ -311,6 +312,8 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
   }
   const steps: Record<string, [number, number]> = { 'Réponse standard': [-400, -400], 'Demande d’information': [-95, -94], 'Consultation stratégique': [-16, -14] };
   for (const w of await db.q<any>(`select w.id, w.name, v.id as version, v.status from workflows w join workflow_versions v on v.workflow_id = w.id`)) { const [a, b] = steps[w.name] ?? [-30, -29], made = at(biz(addDays(now, a)), '14:10'), out = at(biz(addDays(now, b)), '10:15'), draft = at(previousBusinessDay(addDays(now, -1)), '17:20'); await db.q(`update workflow_versions set created_at = $2, updated_at = $2, published_at = case when status = 'publiee' then $3::timestamptz end where id = $1`, [w.version, w.status === 'brouillon' ? draft : made, out]); if (w.status !== 'brouillon') { await db.q(`update workflows set created_at = $2, updated_at = $2 where id = $1`, [w.id, made]); await log('workflow', w.id, { creer: made, modifier: made, publier: out }); } }
+  // Les dates des affaires fictives viennent d'être replacées dans le passé : leurs rattachements comptent comme antérieurs aux réponses.
+  await db.q(`update task_findings set linked_at = null`);
   await reseal(db);
   void formatDay;
 }

@@ -88,7 +88,7 @@ export async function rebuildIndex(db: Db): Promise<number> {
 
 /* ---------- Recherche ---------- */
 export interface Hit { id: string; kind: SourceKind; refId: string; part: string; affairId: string | null; title: string; place: string | null; page: number | null; text: string; score: number; /** Proximité de sens, de 0 à 1. */ near: number; /** Part des mots de la question présents. */ words: number }
-export interface SearchOptions { kinds?: SourceKind[]; limit?: number; affairId?: string | null; /** Restreint à quelques références. */ refs?: string[]; /** Sans personne, la recherche sert un traitement interne de l'entreprise. */ user?: Principal | null; exclude?: string | null; floor?: number }
+export interface SearchOptions { kinds?: SourceKind[]; limit?: number; affairId?: string | null; /** Restreint à quelques références. */ refs?: string[]; /** Sans personne, la recherche sert un traitement interne de l'entreprise. */ user?: Principal | null; exclude?: string | null; floor?: number; /** Résultats montrés à toute une équipe : ce qui vient d'une affaire restreinte n'en sort pas. */ shared?: boolean }
 /** Poids des mots communs face à la proximité de sens, réglé sur le jeu de mesure des tests. */
 export const WORD_WEIGHT = 0.35;
 export const relevance = (near: number, words: number): number => near + words * WORD_WEIGHT;
@@ -106,6 +106,7 @@ export async function search(host: Host, db: Db, question: string, o: SearchOpti
     w.push(`(s.affair_id is null or exists (select 1 from affairs a where a.id = s.affair_id and ${seen}))`);
     if (kinds.includes('connaissance')) w.push(`(s.kind <> 'connaissance' or exists (select 1 from knowledge k where k.id = s.ref_id and (k.confidentiality = 'standard' or exists (select 1 from affairs a where a.id = k.affair_id and ${visibleSql(o.user, p)}))))`);
   }
+  if (o.shared) w.push(`(s.affair_id is null or s.affair_id = ${$(o.affairId ?? null)} or exists (select 1 from affairs a where a.id = s.affair_id and a.confidentiality = 'standard'))`, `(s.kind <> 'connaissance' or exists (select 1 from knowledge k where k.id = s.ref_id and k.confidentiality = 'standard'))`);
   const where = w.join(' and '), cols = `s.id, s.kind, s.ref_id, s.part, s.affair_id, s.title, s.place, s.page, s.text, s.vector`, ts = terms.map((t) => `${t.replace(/[^a-z0-9]/g, '')}:*`).filter((t) => t.length > 4).join(' | ');
   const base = [...p], byWords = ts ? db.q<any>(`select ${cols} from search_index s where ${where} and s.tsv @@ to_tsquery('french', $${base.length + 1}) order by ts_rank_cd(s.tsv, to_tsquery('french', $${base.length + 1})) desc limit 80`, [...base, ts]) : [];
   const bySense = isBlank(q) ? [] : db.q<any>(`select ${cols} from search_index s where ${where} and s.model = $${base.length + 1} and s.signature is not null order by bit_count(s.signature # $${base.length + 2}::bit(256)) limit 200`, [...base, model.id, signature(q)]);

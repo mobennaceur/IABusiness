@@ -5,7 +5,7 @@ import type { Permission } from '@shared/permissions.ts';
 import { addDays, businessDaysBetween, dayOf, diffDays, formatDay, maxDay, minDay, today } from '@shared/dates.ts';
 import { fullName, round } from '@shared/format.ts';
 import { writeWorkbook, type Cell, type Style } from '@engine/xlsx.ts';
-import { rightsOn } from '../kernel/access.ts';
+import { firmTask, rightsOn } from '../kernel/access.ts';
 import { forbidden, invalid } from '../kernel/errors.ts';
 import { file, route, type Ctx, type Route } from '../kernel/route.ts';
 import { listAffairs } from './affairs.ts';
@@ -24,7 +24,7 @@ export async function dashboard(c: Ctx<any, z.output<typeof filters>>): Promise<
   if (from > to) throw invalid('La date de début est postérieure à la date de fin.');
   if (!c.user.permissions.has(`pilotage.${f.vue}` as Permission)) throw forbidden('Cette vue ne vous est pas ouverte.');
   const p: unknown[] = [], $ = (v: unknown) => `$${p.push(v)}`, w: string[] = [];
-  if (f.vue === 'personnel') { const me = $(c.user.id); w.push(`(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or exists (select 1 from tasks t where t.affair_id = a.id and t.assignee_id = ${me}))`); }
+  if (f.vue === 'personnel') { const me = $(c.user.id); w.push(`(a.owner_id = ${me} or exists (select 1 from affair_members m where m.affair_id = a.id and m.user_id = ${me}) or exists (select 1 from tasks t where t.affair_id = a.id and ${firmTask('t')} and t.assignee_id = ${me}))`); }
   if (f.vue === 'activite') w.push(`exists (select 1 from tasks t where t.affair_id = a.id and t.activity_id = any(${$(c.user.leads)}::text[]))`);
   if (f.vue === 'division') w.push(`(a.division_id = any(${$(c.user.divisions)}::text[]) or exists (select 1 from tasks t join activities x on x.id = t.activity_id where t.affair_id = a.id and x.division_id = any(${$(c.user.divisions)}::text[])))`);
   if (f.division) w.push(`a.division_id = ${$(f.division)}`);

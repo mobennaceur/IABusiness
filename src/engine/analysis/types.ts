@@ -20,5 +20,5 @@ export interface DraftFinding {
 }
 export interface BriefSection { title: string; items: { text: string; refs: number[] }[] }
 export interface AffairHints { /** Organisation nommée dans le dossier, à confirmer : ce n'est qu'une suggestion de fiche client. */ clientName?: string; dueDay?: string; dueTime?: string; /** Procédure en deux temps : les candidatures se déposent avant les offres. */ applicationDay?: string; applicationTime?: string; questionsDay?: string; defenseDay?: string; budget?: number; reference?: string; serviceType?: ServiceType; consultationType?: ConsultationType; name?: string }
-export interface AnalysisResult { findings: DraftFinding[]; brief: BriefSection[]; hints: AffairHints }
+export interface AnalysisResult { findings: DraftFinding[]; brief: BriefSection[]; hints: AffairHints; /** Lignes de tableau dont aucune règle n'a rien tiré : à relire dans le document. */ missed?: { passageId: string; versionId: string; document: string; page: number | null; section: string | null; text: string }[] }
 export interface AnalysisContext { serviceType: ServiceType; consultationType: ConsultationType; clientName: string; affairName: string }

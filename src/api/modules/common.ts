@@ -32,11 +32,11 @@ export async function closedFindings(db: Db, affairId: string, userId: string): 
 }
 export type BriefContent = { title: string; items: { text: string; refs?: string[] }[] }[];
 export const openBrief = (content: BriefContent, hidden: Set<string>): BriefContent => content.map((s) => ({ ...s, items: s.items.filter((i) => !(i.refs ?? []).some((r) => hidden.has(r))) })).filter((s) => s.items.length);
-export type TaskRow = LiveTask & { affairId: string; code: string; title: string; phase: string; family: string | null; activityId: string | null; assigneeId: string | null; priority: string; validatedAt: string | null };
+export type TaskRow = LiveTask & { affairId: string; code: string; title: string; phase: string; family: string | null; activityId: string | null; assigneeId: string | null; priority: string; validatedAt: string | null; review: 'a_revoir' | 'revue' | null };
 export async function loadPlan(db: Db, affairIds: string[]): Promise<Map<string, { tasks: TaskRow[]; edges: Edge[] }>> {
   const out = new Map(affairIds.map((id) => [id, { tasks: [] as TaskRow[], edges: [] as Edge[] }]));
   if (!affairIds.length) return out;
-  for (const t of await db.q<TaskRow>(`select id, affair_id, code, parent_id, title, kind, gate, phase, family, activity_id, assignee_id, status, priority, start_on, due_on, effort_days, progress, validated_at from tasks where affair_id = any($1::text[]) order by position`, [affairIds])) out.get(t.affairId)!.tasks.push(t);
+  for (const t of await db.q<TaskRow>(`select id, affair_id, code, parent_id, title, kind, gate, phase, family, activity_id, assignee_id, status, priority, start_on, due_on, effort_days, progress, validated_at, review from tasks where affair_id = any($1::text[]) order by position`, [affairIds])) out.get(t.affairId)!.tasks.push(t);
   for (const e of await db.q<Edge & { affairId: string }>(`select t.affair_id, d.task_id, d.depends_on_id from task_dependencies d join tasks t on t.id = d.task_id where t.affair_id = any($1::text[])`, [affairIds])) out.get(e.affairId)!.edges.push(e);
   return out;
 }

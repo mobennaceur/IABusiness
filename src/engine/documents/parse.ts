@@ -70,8 +70,8 @@ const looksLikeHeading = (t: string): boolean => {
 
 export function parseText(text: string, ext: string): ParsedDocument {
   const passages: Passage[] = [];
-  let section: string | null = null, buffer: string[] = [];
-  const flush = () => { if (buffer.length) passages.push({ page: null, section, kind: 'texte', text: buffer.join(' ') }); buffer = []; };
+  let section: string | null = null, buffer: string[] = [], sheet: string[][] = [], ruled = false;
+  const flush = () => { if (buffer.length) passages.push({ page: null, section, kind: 'texte', text: buffer.join(' ') }); buffer = []; if (sheet.length) passages.push(...rowsToPassages(sheet, section, null, ruled)); sheet = []; ruled = false; };
   if (ext === 'csv') {
     const lines = text.split(/\r?\n/).filter((l) => l.trim());
     const sep = [';', '\t', ','].sort((a, b) => (lines[0] ?? '').split(b).length - (lines[0] ?? '').split(a).length)[0]!;
@@ -82,21 +82,22 @@ export function parseText(text: string, ext: string): ParsedDocument {
     if (!t) { flush(); continue; }
     if (md || looksLikeHeading(t)) { flush(); section = (md ? md[1]! : t).trim(); passages.push({ page: null, section, kind: 'titre', text: section }); continue; }
     if (BULLET.test(line)) { flush(); passages.push({ page: null, section, kind: 'liste', text: t.replace(BULLET, '') }); continue; }
-    if (/^\|.*\|$/.test(t)) { flush(); if (!/^\|[\s:|-]+\|$/.test(t)) passages.push({ page: null, section, kind: 'tableau', text: t.slice(1, -1).split('|').map((c) => c.trim()).join(' | ') }); continue; }
+    if (/^\|.*\|$/.test(t)) { if (buffer.length) flush(); if (/^\|[\s:|-]+\|$/.test(t)) ruled ||= sheet.length === 1; else sheet.push(t.slice(1, -1).split('|').map((c) => c.trim())); continue; }
+    if (sheet.length) flush();
     buffer.push(t);
   }
   flush();
   return { passages, pages: null, warnings: [] };
 }
 
-const HEADER = /^(criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|id|n°|code|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?)\b/;
+const HEADER = /^(perimetres?|themes?|rubriques?|criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|ref|repere|id|n°|code|obligatoire|caractere|importance|criticite|besoins?|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?)\b/;
 /** Une ligne de tableau devient « En-tête : valeur | En-tête : valeur », lisible hors de son tableau. */
-function rowsToPassages(rows: (string | number | boolean | null)[][], section: string | null, page: number | null = null): Passage[] {
+function rowsToPassages(rows: (string | number | boolean | null)[][], section: string | null, page: number | null = null, /** Le document déclare sa première ligne comme en-tête. */ headed = false): Passage[] {
   const clean = rows.map((r) => r.map((c) => String(c ?? '').replace(/\s+/g, ' ').trim())).filter((r) => r.some(Boolean));
   if (!clean.length) return [];
   const width = Math.max(...clean.map((r) => r.filter(Boolean).length));
   // Deux colonnes sans vraie ligne d'en-tête : « Date limite | 22 janvier » est un couple intitulé et valeur.
-  if (width === 2 && !clean.find((r) => r.filter(Boolean).length === 2)!.filter(Boolean).every((c) => HEADER.test(normalize(c)))) return clean.map((r) => ({ page, section, kind: 'tableau' as const, text: r.filter(Boolean).join(' : ') }));
+  if (width === 2 && !headed && !clean.find((r) => r.filter(Boolean).length === 2)!.filter(Boolean).every((c) => HEADER.test(normalize(c)))) return clean.map((r) => ({ page, section, kind: 'tableau' as const, text: r.filter(Boolean).join(' : ') }));
   const at = clean.findIndex((r) => r.filter(Boolean).length >= Math.max(2, width * 0.6));
   const head = at >= 0 && clean.length > at + 1 && clean[at]!.every((c) => c.length < 60 && !/^\d+([.,]\d+)?\s*%?$/.test(c)) ? clean[at]! : null;
   return clean.flatMap((r, i): Passage[] => {
@@ -130,6 +131,24 @@ async function parsePptx(bytes: Bytes): Promise<ParsedDocument> {
   return { passages, pages: page, warnings: [] };
 }
 
+/**
+ * Tableau Word remis à plat. Une cellule fusionnée vaut pour chaque ligne qu'elle couvre ; un en-tête sur deux niveaux se lit en un seul,
+ * « Délais maximaux, prise en charge ».
+ */
+function gridOf(table: XEl, textOf: (cell: XEl) => string): string[][] {
+  const rows: string[][] = []; let wide = false, under = false;
+  for (const [n, r] of kids(table, 'w:tr').entries()) {
+    const row: string[] = [], above = rows.at(-1), before = Math.min(Number(attr(kid(kid(r, 'w:trPr'), 'w:gridBefore'), 'w:val') ?? 0) || 0, 60); for (let i = 0; i < before; i++) row.push('');
+    for (const c of kids(r, 'w:tc')) {
+      const pr = kid(c, 'w:tcPr'), span = Math.min(Math.max(Number(attr(kid(pr, 'w:gridSpan'), 'w:val') ?? 1) || 1, 1), 60), merge = kid(pr, 'w:vMerge'), goes = !!merge && attr(merge, 'w:val') !== 'restart', text = goes ? (above?.[row.length] ?? '') : textOf(c);
+      if (n === 0 && span > 1) wide = true; if (n === 1 && goes) under = true;
+      for (let i = 0; i < span; i++) row.push(i === 0 || n === 0 ? text : '');
+    }
+    rows.push(row);
+  }
+  if (wide && under && rows.length > 2) { const [top, low] = rows; rows.splice(0, 2, low!.map((c, i) => (!top![i] || top![i] === c ? c : c ? `${top![i]}, ${c.charAt(0).toLowerCase()}${c.slice(1)}` : top![i]!))); }
+  return rows;
+}
 /** Mise en forme des caractères, repères de relecture et identifiants de révision : la moitié d'un document Word, sans effet sur sa lecture. */
 export const lighten = (xml: string): string => xml.replace(/ (?:w:rsid\w*|w14:(?:paraId|textId))="[^"]*"/g, '').replace(/<w:(?:proofErr|bookmarkStart|bookmarkEnd|lang)\b[^>]*\/>/g, '').replace(/<w:rPr>(?:<w:[^<>]*\/>)*<\/w:rPr>/g, '');
 async function parseDocx(bytes: Bytes): Promise<ParsedDocument> {
@@ -140,17 +159,18 @@ async function parseDocx(bytes: Bytes): Promise<ParsedDocument> {
     return [attr(s, 'w:styleId')!, { level: m ? +m[1]! : outline !== null && +outline < 6 ? +outline + 1 : 0, numbered: !!kid(ppr, 'w:numPr'), list: /list|puce|enumeration/.test(name), toc: /^(toc|tm|table des mat)/.test(name) }];
   }));
   const passages: Passage[] = [], counters = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-  let page = 1, section: string | null = null, breaks = 0;
+  let page = 1, section: string | null = null, breaks = 0, turned = false;
 
   const textOf = (p: XEl): string => {
     let s = '';
     const walk = (n: XEl) => {
       for (const c of kids(n)) {
         const k = c.nodeName;
-        if (k === 'w:t') s += c.textContent ?? '';
+        if (k === 'w:t') { s += c.textContent ?? ''; if (c.textContent?.trim()) turned = false; }
         else if (k === 'w:tab') s += ' ';
-        else if (k === 'w:br') { if (attr(c, 'w:type') === 'page') { page++; breaks++; } else s += '\n'; }
-        else if (k === 'w:lastRenderedPageBreak') { page++; breaks++; }
+        else if (k === 'w:br') { if (attr(c, 'w:type') === 'page') { page++; breaks++; turned = true; } else s += '\n'; }
+        // Word pose ce repère là où la page a tourné, y compris juste après un saut voulu : la même page ne compte pas deux fois.
+        else if (k === 'w:lastRenderedPageBreak') { if (!turned) { page++; breaks++; } turned = false; }
         else if (k === 'w:noBreakHyphen') s += '-';
         else if (k !== 'w:del' && k !== 'w:pPr' && k !== 'w:rPr' && k !== 'mc:Fallback' && k !== 'w:instrText') walk(c);
       }
@@ -163,8 +183,7 @@ async function parseDocx(bytes: Bytes): Promise<ParsedDocument> {
       if (n.nodeName === 'w:sdt') { const c = kid(n, 'w:sdtContent'); if (c) block(c); continue; }
       if (n.nodeName === 'w:tbl') {
         const at = page;
-        const rows = kids(n, 'w:tr').map((r) => kids(r, 'w:tc').map((c) => all(c, 'w:p').map(textOf).filter(Boolean).join(' ; ')));
-        passages.push(...rowsToPassages(rows, section, at));
+        passages.push(...rowsToPassages(gridOf(n, (c) => all(c, 'w:p').map(textOf).filter(Boolean).join(' ; ')), section, at, !!dig(kid(n, 'w:tr'), 'w:trPr', 'w:tblHeader')));
         continue;
       }
       if (n.nodeName !== 'w:p') continue;
@@ -220,12 +239,16 @@ function tableAt(lines: Line[], i: number): { rows: string[][]; next: number } |
   if (first.cells.length < 2 || near.length < 2) return null;
   const ref = near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells, body: Line[] = [];
   const columnOf = (x: number) => { let c = 0; for (let k = 1; k < ref.length; k++) if (x >= ref[k]! - Math.min(14, (ref[k]! - ref[k - 1]!) * 0.2)) c = k; return c; };
+  /** La plus longue valeur d'une colonne touche presque la suivante : le début exact de la colonne fait foi. */
+  const aligned = (l: Line) => l.bits.some((b, k) => k > 0 && b.x - l.bits[k - 1]!.end > l.size * 0.8 && ref.slice(1).some((x) => Math.abs(b.x - x) < 1.5));
   let j = i;
   for (; j < lines.length; j++) {
-    const l = lines[j]!, before = lines[j - 1];
+    const l = lines[j]!, before = lines[j - 1], after = lines[j + 1];
+    // Un intitulé seul, suivi d'un nouvel en-tête : un autre tableau commence.
+    if (j > i + 1 && l.cells.length < 2 && after?.page === l.page && after.cells.length > 1 && HEADER.test(normalize(after.text)) && !/\d/.test(after.text)) break;
     if (l.page !== first.page || (j > i && (before!.y - l.y > l.size * 4.5 || looksLikeHeading(l.text) || BULLET.test(l.text)))) break;
     // Une ligne d'un seul tenant qui déborde sur la colonne voisine est du texte courant : le tableau est fini.
-    if (l.cells.length < 2) { const c = columnOf(l.x), edge = ref[c + 1]; if ((edge !== undefined && l.bits.at(-1)!.end > edge + l.size) || Math.abs(l.x - ref[c]!) > l.size * 3 || (edge === undefined && c === 0)) break; }
+    if (l.cells.length < 2 && !aligned(l)) { const c = columnOf(l.x), edge = ref[c + 1]; if ((edge !== undefined && l.bits.at(-1)!.end > edge + l.size) || Math.abs(l.x - ref[c]!) > l.size * 3 || (edge === undefined && c === 0)) break; }
     body.push(l);
   }
   const gaps = body.slice(1).map((l, k) => body[k]!.y - l.y), airy = gaps.some((g, k) => g > body[k + 1]!.size * 1.55), rows: string[][] = [];
@@ -233,7 +256,10 @@ function tableAt(lines: Line[], i: number): { rows: string[][]; next: number } |
     const row = ref.map(() => '');
     let end = -Infinity;
     for (const b of l.bits) { let c = columnOf(b.x); if (row[c] && b.x - end > l.size * 0.9 && c + 1 < row.length && !row[c + 1]) c++; row[c] = row[c] ? `${row[c]}${b.x - end > l.size * 0.15 && !row[c]!.endsWith(' ') ? ' ' : ''}${b.s}` : b.s.trimStart(); end = b.end; }
-    const same = k > 0 && (airy ? gaps[k - 1]! <= l.size * 1.55 : !row[0]!.trim());
+    // Toutes les colonnes remplies, chacune commençant comme une nouvelle valeur : c'est une autre ligne, même serrée. Sa première case vide reprend celle du dessus, fusionnée sur plusieurs lignes.
+    const told = row.filter((c, n) => n > 0 && c.trim()), fresh = k > 0 && told.length > 0 && told.length === row.length - 1 && (row[0]!.trim() ? row.length > 1 && /^[A-ZÀ-Ý0-9]/.test(row[0]!.trim()) : told.length > 1) && told.every((c) => /^[A-ZÀ-Ý0-9<>≥≤]/.test(c.trim())) && (rows.at(-1) ?? []).slice(1).every((c) => c.trim() && !/[,(]$/.test(c.trim()));
+    if (fresh && !row[0]!.trim()) row[0] = rows.at(-1)![0]!;
+    const same = k > 0 && !fresh && (airy ? gaps[k - 1]! <= l.size * 1.55 : !row[0]!.trim());
     if (same) row.forEach((c, n) => { if (c.trim()) rows.at(-1)![n] = `${rows.at(-1)![n]!.trim()} ${c.trim()}`.trim(); }); else rows.push(row.map((c) => c.trim()));
   });
   return rows.length > 1 ? { rows, next: j } : null;
@@ -301,6 +327,8 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
     passages.push({ page: cur.lines[0]!.page, section, kind: cur.kind, text: cur.kind === 'liste' ? text.replace(BULLET, '') : text });
     cur = null;
   };
+  /** Une ligne revenue à la marge, qui commence une phrase après une phrase finie, n'appartient plus à la puce. */
+  const leaves = (l: Line, before: Line): boolean => { const head = cur!.lines[0]!, text = head.bits[1]?.x ?? head.x; return l.x < head.x - head.size * 0.5 || (l.x < text - head.size * 0.5 && l.page === before.page && /[.!?;:]$/.test(before.text) && /^[A-ZÀ-Ý«"]/.test(l.text)); };
   let prev: Line | null = null;
   for (let at = 0; at < lines.length; at++) {
     const l = lines[at]!, table = l.text.includes(' | ') && !looksLikeHeading(l.text) ? tableAt(lines, at) : null;
@@ -311,7 +339,7 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
     if (heading) { flush(); section = l.text; passages.push({ page: l.page, section, kind: 'titre', text: l.text }); }
     else if (l.text.includes(' | ')) { flush(); passages.push({ page: l.page, section, kind: 'tableau', text: l.text }); }
     else if (BULLET.test(l.text)) { flush(); cur = { lines: [l], kind: 'liste' }; }
-    else if (cur && !(broken && prev?.page === l.page) && !(prev?.page !== l.page && /[.!?:]$/.test(prev!.text))) cur.lines.push(l);
+    else if (cur && !(cur.kind === 'liste' && leaves(l, prev!)) && !(broken && prev?.page === l.page) && !(prev?.page !== l.page && /[.!?:]$/.test(prev!.text))) cur.lines.push(l);
     else { flush(); cur = { lines: [l], kind: 'texte' }; }
     prev = l;
   }

@@ -49,9 +49,9 @@ export function weaker(metric: string, asked: { value: number; unit: string }, g
 export type SlaValue = Extract<FindingValue, { kind: 'sla' }>;
 const METRICS: [SlaValue['metric'], RegExp][] = [
   ['rto', /\brto\b|reprise d'activite|delai de reprise|reprise apres (?:un )?sinistre/g], ['rpo', /\brpo\b|pertes? (?:maximale |maximum |admissible |acceptable )*de donnees/g],
-  ['prise_en_charge', /(?<!(?:periode|phase|plan) de )\bpris(?:e|es)? en (?:charge|compte)\b(?! du (?:service|perimetre))|\bgti\b|(?:temps|delai) d'intervention/g], ['retablissement', /\bretabli\w*|\bresolu\w*|\bresolution\b|\bgtr\b|\brestaures?\b|\brestauree?s?\b/g],
+  ['prise_en_charge', /(?<!(?:periode|phase|plan) de )\bpris(?:e|es)? en (?:charge|compte)\b(?! du (?:service|perimetre))|\bgti\b|(?:temps|delai) d'intervention|\brepond(?:re|ra)?\b(?= (?:a |aux? )[^.;]{0,50}(?:incident|anomalie|demande|appel|ticket|sollicitation))|\b(?:temps|delai) de (?:reponse|reaction)\b(?= (?:a |aux? |sur |d'une? |des |en cas )[^.;]{0,40}(?:incident|anomalie|appel|ticket|demande|panne))/g], ['retablissement', /\bretabli\w*|\bresolu\w*|\bresolution\b|\bgtr\b|\brestaures?\b|\brestauree?s?\b|\bcorrigee?s?\b(?= (?:sous|en|dans))|\btraitee?s?\b(?= (?:sous|en|dans (?:un delai|les)))/g],
 ];
-const SCOPES: [string, RegExp][] = [['bloquant', /\bp1\b|\bbloquant\w*|\bcritiques?\b/g], ['majeur', /\bp2\b|\bmajeure?s?\b/g], ['mineur', /\bp3\b|\bmineure?s?\b|\blocalisees?\b/g], ['demande', /\bdemandes? (?:de service|standards?|courantes?|d'evolution|de changement|de travaux)\b|\b(?:toute|chaque|les|une|des) demandes?\b(?! (?:bloquante|critique))/g]];
+const SCOPES: [string, RegExp][] = [['bloquant', /\bp1\b|\b(?:priorite|gravite|severite|criticite) 1\b|\bbloquant\w*|(?<!\b(?:applications?|applicatifs?|serveurs?|services?|composants?|systemes?|sites?|bases?|environnements?|donnees|correctifs?|securite|failles?|vulnerabilites?|perimetre|fonctions?|flux|interfaces?) )\bcritiques?\b/g], ['majeur', /\bp2\b|\b(?:priorite|gravite|severite|criticite) 2\b|\bmajeure?s?\b/g], ['mineur', /\bp3\b|\b(?:priorite|gravite|severite|criticite) 3\b|\bmineure?s?\b|\blocalisees?\b/g], ['demande', /\bdemandes? (?:de service|standards?|courantes?|d'evolution|de changement|de travaux)\b|\b(?:toute|chaque|les|une|des) demandes?\b(?! (?:bloquante|critique))/g]];
 /** « Dans les deux jours qui suivent le rétablissement » : l'événement sert de repère, il n'est pas mesuré. */
 const AFTER_EVENT = /\b(?:suiv\w+|apres|depuis|a compter d[ue]|a partir d[ue]|des|avant)\s+(?:de )?(?:le |la |l'|son |sa |leur |tout )?$/;
 /** « Prise en charge des 26 applications » : un transfert de service, pas la réaction à un incident. */
@@ -65,7 +65,7 @@ const spots = <T extends string>(list: [T, RegExp][], norm: string): { key: T; a
 const PERSONAL = /disponibilites? (?:du |de la |de l'|des |d'une? |de )(?:[a-z'-]+ )?(?:directeurs?|chefs?|consultants?|architectes?|equipes?|intervenants?|profils?|responsables?|collaborateurs?|experts?|ingenieurs?|candidats?|personnes?|interlocuteurs?|developpeurs?|administrateurs?|managers?)/;
 /** Chaque durée est rattachée à l'engagement nommé juste avant elle, et au type d'incident cité au plus près. */
 export function slaValues(norm: string): SlaValue[] {
-  const out: SlaValue[] = [], pc = !PERSONAL.test(norm) && norm.match(/disponibilite[^%]*?(?<![\d.,])(\d{2,3}(?:[.,]\d+)?)\s*%/), rate = pc ? toNumber(pc[1]!) : 0;
+  const out: SlaValue[] = [], pc = !PERSONAL.test(norm) && norm.match(/disponib(?:ilites?|les?(?=[^%]*\bdu temps\b|[^%]*%[^.]*\bdu temps\b))[^%]*?(?<![\d.,])(\d{2,3}(?:[.,]\d+)?)\s*%/), rate = pc ? toNumber(pc[1]!) : 0;
   if (rate >= 80 && rate <= 100) out.push({ kind: 'sla', metric: 'disponibilite', scope: 'global', value: rate, unit: '%' });
   const metrics = METRICS.flatMap(([key, re]) => [...norm.matchAll(re)].map((m) => ({ key, at: m.index, end: m.index + m[0].length }))).filter((x) => !AFTER_EVENT.test(norm.slice(0, x.at)) && !(x.key === 'prise_en_charge' && HANDLED.test(norm.slice(x.at)))).sort((a, b) => a.at - b.at), scopes = spots(SCOPES, norm), disaster = /sinistre|reprise d'activite|\brto\b/.test(norm);
   if (!metrics.length) return out;

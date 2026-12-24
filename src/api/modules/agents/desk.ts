@@ -2,7 +2,7 @@
 import type { z } from 'zod';
 import { AGENTS, type AgentKey, type ProposalKind, type Source } from '@shared/agents.ts';
 import { truncate } from '@engine/text.ts';
-import type { AffairRow } from '../../kernel/access.ts';
+import { loadPrincipal, type AffairRow, type Principal } from '../../kernel/access.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -27,9 +27,11 @@ export function checkAct(act: Act): void {
 export class Desk {
   readonly db: Db; readonly path: string;
   proposed = 0; skipped = 0; tools = 0;
-  private position = 0; private kept = new Set<string>();
+  private position = 0; private kept = new Set<string>(); private asked?: Promise<Principal | undefined>;
   constructor(readonly host: Host, readonly affair: Affair, readonly agent: AgentKey | 'assistant', readonly runId: string, readonly userId: string | null, readonly instruction: string | null, private toolbox: Map<string, Tool>) { this.db = host.db; this.path = `/affaires/${affair.id}`; }
 
+  /** Personne au nom de qui l'agent cherche hors de l'affaire : celle qui l'a lancé, sinon celle qui porte l'affaire. */
+  reader(): Promise<Principal | undefined> { return (this.asked ??= loadPrincipal(this.db, this.userId ?? this.affair.ownerId).then((u) => u ?? loadPrincipal(this.db, this.affair.ownerId))); }
   /** Lève si quelqu'un a arrêté la mission. */
   async alive(): Promise<void> {
     // Rend la main entre deux outils : avec une base embarquée, une mission longue ne doit pas faire attendre l'écran, ni une demande d'arrêt.
