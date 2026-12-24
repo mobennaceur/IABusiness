@@ -1,46 +1,52 @@
-/** Démarrage commun aux deux hôtes : schéma, référentiels, jeu de démonstration si demandé. */
+/** Démarrage commun aux deux hôtes : schéma, contrôle du cloisonnement, réglages de la plateforme, espace de démonstration si demandé. */
 import type { Hono } from 'hono';
 import { createApi, createRunner } from '../api/app.ts';
-import { databaseBlobs, type BlobStore } from '../api/kernel/blobs.ts';
-import { Db, migrate, type RawDriver } from '../api/kernel/db.ts';
+import { databaseBlobs } from '../api/kernel/blobs.ts';
+import { createCore, type Core, type CoreOptions } from '../api/kernel/core.ts';
+import { checkIsolation, Db, migrate, type RawDriver } from '../api/kernel/db.ts';
 import { recoverJobs, enqueue } from '../api/kernel/jobs.ts';
-import type { Host } from '../api/kernel/route.ts';
-import type { AiGateway } from '../api/modules/ai/gateway.ts';
-import { installBase, isInstalled } from '../db/seed/base.ts';
+import { dropShowcase } from '../api/kernel/tables.ts';
+import { installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
 import { installDemo } from '../db/seed/demo.ts';
 
-export const VERSION = '1.0.0';
-export interface BootOptions { mode: Host['mode']; demo: boolean; driver: RawDriver; migrations: Record<string, string>; ai: AiGateway; asset: Host['asset']; blobs?: BlobStore; report?(percent: number, step: string): void }
-export interface Booted { host: Host; api: Hono; runner: ReturnType<typeof createRunner>; fresh: boolean }
-/** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : la base est vidée et le chargement reprend. Une base réelle ne le porte jamais. */
+export const VERSION = '2.0.0';
+export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; report?(percent: number, step: string): void }
+export interface Booted { core: Core; api: Hono; runner: ReturnType<typeof createRunner>; /** Espace de démonstration construit à ce démarrage. */ fresh: boolean }
+/** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : l'espace est supprimé et le chargement reprend. */
 const LOADING = 'chargement_demonstration';
-async function clearHalfLoaded(db: Db): Promise<void> {
-  if (!(await db.one(`select 1 from settings where key = $1`, [LOADING]))) return;
-  const tables = (await db.q<{ t: string }>(`select tablename as t from pg_tables where schemaname = 'public' and tablename <> 'schema_migrations'`)).map((x) => `"${x.t}"`);
-  await db.exec(`truncate ${tables.join(', ')} cascade`);
-}
+export const SHOWCASE = 'org_demonstration';
+
 export async function boot(o: BootOptions): Promise<Booted> {
-  const db = await Db.open(o.driver);
+  const root = await Db.open(o.driver);
   o.report?.(2, 'Ouverture de la base');
-  await migrate(db, o.migrations);
-  let host: Host;
-  const runner = createRunner(() => host);
-  host = { mode: o.mode, demo: o.demo, version: VERSION, db, blobs: o.blobs ?? databaseBlobs, ai: o.ai, kick: runner.kick, asset: o.asset };
-  if (o.demo) await clearHalfLoaded(db);
-  const api = createApi(host), fresh = !(await isInstalled(db));
+  await migrate(root, o.migrations);
+  await checkIsolation(root);
+  let core: Core;
+  const runner = createRunner(() => core, o.loops);
+  core = createCore({ mode: o.mode, version: VERSION, root, blobs: o.blobs ?? databaseBlobs, ai: o.ai, vault: o.vault, mail: o.mail, net: o.net, origin: o.origin, showcase: o.showcase, asset: o.asset, kick: runner.kick });
+  const api = createApi(core);
+  let fresh = false;
   try {
-    if (fresh) {
-      const template = await o.asset('modeles/bidops-reference.pptx'), base = await db.tx(async (t) => { const ids = await installBase(t, template); if (o.demo) await t.insert('settings', { key: LOADING, value: { depuis: new Date().toISOString() } }); return ids; });
-      if (o.demo) { await installDemo({ host, api, idle: runner.idle, base, report: o.report }); await db.remove('settings', { key: LOADING }); }
+    await installPlatform(core);
+    if (o.showcase) {
+      const half = await root.one(`select 1 from settings where tenant_id = $1 and key = $2`, [SHOWCASE, LOADING]);
+      if (half) await dropShowcase(root, SHOWCASE);
+      if (half || !(await root.one(`select 1 from tenants where id = $1`, [SHOWCASE]))) {
+        fresh = true;
+        const { host, base } = await provisionTenant(core, { id: SHOWCASE, name: 'Cabinet Orvelane', slug: 'orvelane', kind: 'demonstration', status: 'active', sector: 'Conseil et ingénierie informatique', sizeLabel: '250 personnes' });
+        await host.db.insert('settings', { key: LOADING, value: { depuis: new Date().toISOString() } });
+        await installDemo({ core, host, api, idle: runner.idle, base, report: o.report });
+        await host.db.remove('settings', { key: LOADING });
+      }
     }
-    await recoverJobs(db);
+    await recoverJobs(core);
   } catch (e) { runner.stop(); throw e; }
   runner.kick();
-  return { host, api, runner, fresh };
+  return { core, api, runner, fresh };
 }
-/** Une passe d'alertes au plus par heure, même si plusieurs processus partagent la base. */
-export async function scheduleAlerts(host: Host): Promise<void> {
-  if (!(await host.db.one(`select 1 from jobs where type = 'alertes' and (status in ('en_attente', 'en_cours') or created_at > now() - interval '55 minutes') limit 1`))) await enqueue(host.db, 'alertes', {});
-  await host.db.q(`delete from jobs where type = 'alertes' and finished_at < now() - interval '2 days'`);
-  host.kick();
+/** Une passe d'alertes au plus par heure et par entreprise, même si plusieurs processus partagent la base. */
+export async function scheduleAlerts(core: Core): Promise<void> {
+  const due = await core.platform.q<{ id: string }>(`select t.id from tenants t where t.status in ('essai', 'active') and not exists (select 1 from jobs j where j.tenant_id = t.id and j.type = 'alertes' and (j.status in ('en_attente', 'en_cours') or j.created_at > now() - interval '55 minutes'))`);
+  for (const t of due) await enqueue((await core.at(t.id)).db, 'alertes', {});
+  core.kick();
 }

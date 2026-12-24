@@ -19,7 +19,7 @@ export class Guard extends Component<{ at: string; children: ReactNode }, State>
 
 /** Après une mise en ligne, l'onglet se recharge de lui-même à la première page manquante. Une seule fois par minute, pour ne pas tourner en rond. */
 export function reloadWhenReplaced(): void {
-  const KEY = 'bidops.rechargement';
+  const KEY = 'adjugo.rechargement';
   addEventListener('vite:preloadError', (e) => {
     let last = 0;
     try { last = Number(sessionStorage.getItem(KEY) ?? 0); sessionStorage.setItem(KEY, String(Date.now())); } catch { return; }

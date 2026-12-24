@@ -366,7 +366,7 @@ export const pricingRoutes: Route[] = [
   }),
   route({ method: 'GET', path: '/affaires/:affairId/chiffrages/:versionId/export', tag: 'Chiffrage', summary: 'Exporter en Excel', access: { affaire: 'chiffrage.voir' }, async handler(c) { const v = await readVersion(c, c.params.versionId!), a = await affairName(c.db, c.affair.id); return file(await estimateWorkbook(c.db, v.id, c.can('chiffrage.couts.voir')), `${a.reference} Chiffrage V${v.version}.xlsx`, XLSX); } }),
   route({
-    method: 'POST', path: '/affaires/:affairId/chiffrages/:versionId/import', tag: 'Chiffrage', summary: 'Reprendre un classeur Excel modifié', access: { affaire: 'chiffrage.modifier' }, upload: { fichier: 'Classeur exporté par BidOps, puis modifié.' },
+    method: 'POST', path: '/affaires/:affairId/chiffrages/:versionId/import', tag: 'Chiffrage', summary: 'Reprendre un classeur Excel modifié', access: { affaire: 'chiffrage.modifier' }, upload: { fichier: 'Classeur exporté par Adjugo, puis modifié.' },
     async handler(c) {
       const v = await readVersion(c, c.params.versionId!), f = (await c.request.formData()).get('fichier');
       if (c.reach !== 'pilotage') throw forbidden();
@@ -440,7 +440,7 @@ const H: Style = { bold: true, color: 'FFFFFF', fill: '0D2A4A', wrap: true, vali
 const COLS = ['Réf.', 'Lot', 'Phase', 'Activité', 'Description', 'Nature', 'Profil', 'Séniorité', 'Charge basse (j)', 'Charge probable (j)', 'Charge haute (j)', 'Facteurs', 'Charge retenue (j)', 'TJM', 'Origine du TJM', 'Montant', 'Hypothèses', 'Risques', 'Confiance'];
 export async function estimateWorkbook(db: Db, versionId: string, withCosts: boolean): Promise<Uint8Array> {
   const v = (await db.one<any>(`select v.*, r.name as card from estimate_versions v left join rate_cards r on r.id = v.rate_card_id where v.id = $1`, [versionId]))!, lines = await linesOf(db, versionId), a = await affairName(db, v.affairId), s = await scaleOf(db), t = v.totals as Totals, first = 6, last = first + lines.length - 1, months = `Synthèse!$B$9`;
-  const detail: (Cell | string | null)[][] = [[{ v: `${a.reference}. Détail du chiffrage, version ${v.version}`, s: { bold: true, size: 14 } }], [{ v: 'Les cellules bleues se modifient. Le fichier peut être réimporté dans BidOps : la colonne « Réf. » sert au rapprochement, ne la changez pas.', s: { color: '4F6378' } }], [], [], [...COLS, ...(withCosts ? ['Coût journalier', 'Coût total'] : [])].map((x) => ({ v: x, s: H }))];
+  const detail: (Cell | string | null)[][] = [[{ v: `${a.reference}. Détail du chiffrage, version ${v.version}`, s: { bold: true, size: 14 } }], [{ v: 'Les cellules bleues se modifient. Le fichier peut être réimporté dans Adjugo : la colonne « Réf. » sert au rapprochement, ne la changez pas.', s: { color: '4F6378' } }], [], [], [...COLS, ...(withCosts ? ['Coût journalier', 'Coût total'] : [])].map((x) => ({ v: x, s: H }))];
   for (const [i, l] of lines.entries()) {
     const r = first + i, k = l.nature === 'recurrent' ? `*${months}` : '', days = round(l.days, 2), mult = l.nature === 'recurrent' ? v.horizonMonths : 1;
     detail.push([{ v: l.id, s: { ...T, color: '81A4BF', size: 8 } }, { v: l.lot, s: T }, { v: l.phase, s: T }, { v: l.title, s: { ...T, bold: true } }, { v: l.description, s: T }, { v: LINE_NATURES[l.nature as LineNature], s: T }, { v: l.profileName ?? 'À définir', s: T }, { v: SENIORITIES[l.seniority as Seniority], s: T }, { v: l.lowDays, s: IN }, { v: l.baseDays, s: IN }, { v: l.highDays, s: IN }, { v: l.factorPct / 100, s: P }, { v: days, f: `ROUND(J${r}*(1+L${r}),2)`, s: N }, { v: l.dailyRate, s: { ...IN, format: '#,##0 "€"' } }, { v: l.rateSource ?? l.missing ?? '', s: T }, { v: round(days * (l.dailyRate ?? 0) * mult, 2), f: `M${r}*N${r}${k}`, s: E }, { v: l.assumptions.join('\n'), s: T }, { v: l.risks.join('\n'), s: T }, { v: CONFIDENCES[l.confidence as Confidence], s: T }, ...(withCosts ? [{ v: l.dailyCost, s: E }, { v: l.dailyCost === null ? null : round(days * l.dailyCost * mult, 2), f: `IF(T${r}="","",M${r}*T${r}${k})`, s: E }] : [])]);
@@ -463,7 +463,7 @@ const cellNumber = (x: unknown): number | null => { if (typeof x === 'number') r
 const labelled = <T extends string>(o: Record<T, string>, s: unknown) => (Object.entries(o) as [T, string][]).find(([, l]) => normalize(l) === normalize(String(s ?? '')))?.[0];
 async function importWorkbook(c: Ctx<any, any>, v: any, fileName: string, bytes: Uint8Array): Promise<Imported> {
   const sheets = await readWorkbook(bytes).catch((e) => { throw invalid(e.message); }), sheet = sheets.find((s) => /d[ée]tail/i.test(s.name) && s.rows.some((r) => r.includes('Réf.'))) ?? sheets.find((s) => s.rows.some((r) => r.includes('Réf.'))), h = sheet?.rows.findIndex((r) => r.includes('Réf.') && r.includes('Activité')) ?? -1;
-  // Un classeur qui ne vient pas de BidOps est repris en entier dans une nouvelle version.
+  // Un classeur qui ne vient pas de Adjugo est repris en entier dans une nouvelle version.
   if (!sheet || h < 0) return importOwn(c, fileName, bytes, v.id);
   const at = Object.fromEntries(COLS.map((k) => [k, sheet.rows[h]!.indexOf(k)])), need = ['Réf.', 'Lot', 'Activité', 'Charge probable (j)', 'TJM'].filter((k) => at[k]! < 0);
   if (need.length) throw invalid(`Colonnes absentes : ${need.join(', ')}.`);

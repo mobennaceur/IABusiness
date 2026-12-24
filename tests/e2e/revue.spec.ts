@@ -47,7 +47,7 @@ test('la diapositive de prix ne laisse modifier que ses conditions', async ({ ap
 });
 test('un onglet ouvert avant une mise en ligne ne finit pas sur une page vide', async ({ app }) => {
   // Le fichier de l'écran a disparu du site : l'onglet se recharge une fois, puis dit ce qui se passe au lieu de tourner en rond.
-  const { page } = app; await app.as('Vasseur'); await page.evaluate(() => sessionStorage.removeItem('bidops.rechargement')); let asked = 0;
+  const { page } = app; await app.as('Vasseur'); await page.evaluate(() => sessionStorage.removeItem('adjugo.rechargement')); let asked = 0;
   await page.route(/assets\/Reporting-[^/]*\.js/, (r) => { asked++; return r.fulfill({ status: 404, body: 'absent' }); });
   // L'écran a pu être ouvert par un parcours précédent : la page repart sans rien en mémoire.
   await app.go('/'); await page.reload(); await expect(page.locator('#contenu')).toBeVisible({ timeout: 30_000 });

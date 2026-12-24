@@ -2,7 +2,7 @@
 
 ## Vision
 
-BidOps conduit une réponse à un RFI, un RFP ou un RFQ depuis la réception du dossier jusqu'au retour d'expérience. Le commercial dépose les documents, l'application en tire les exigences, répartit le travail entre les expertises du cabinet, contrôle la cohérence de l'ensemble, établit un prix justifié, le fait valider et compose la présentation à remettre.
+Adjugo conduit une réponse à un RFI, un RFP ou un RFQ depuis la réception du dossier jusqu'au retour d'expérience. Le commercial dépose les documents, l'application en tire les exigences, répartit le travail entre les expertises du cabinet, contrôle la cohérence de l'ensemble, établit un prix justifié, le fait valider et compose la présentation à remettre.
 
 Principes suivis dans toute la conception :
 
@@ -28,7 +28,7 @@ L'administrateur n'accède pas au contenu des affaires : régler la plateforme e
 
 Chacun correspond à un compte de la démonstration.
 
-**Camille Roussel, ingénieure commerciale.** Elle suit quatre ou cinq réponses en même temps, entre des rendez-vous et des réunions. Elle ouvre BidOps le matin pour savoir ce qui menace une remise. L'analyse doit lui éviter de relire quatre-vingts pages pour retrouver une clause, et le prix doit tenir devant sa direction. Un chiffre sans source lui fait perdre confiance dans tous les autres.
+**Camille Roussel, ingénieure commerciale.** Elle suit quatre ou cinq réponses en même temps, entre des rendez-vous et des réunions. Elle ouvre Adjugo le matin pour savoir ce qui menace une remise. L'analyse doit lui éviter de relire quatre-vingts pages pour retrouver une clause, et le prix doit tenir devant sa direction. Un chiffre sans source lui fait perdre confiance dans tous les autres.
 
 **Étienne Garrel, responsable architecture.** Plusieurs offres sollicitent son équipe en même temps que les projets. Il veut voir la charge de chacun avant de confier un travail, relire vite et refuser clairement. Une tâche intitulée « Rédiger la partie technique » lui fait perdre une heure.
 

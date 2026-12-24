@@ -14,7 +14,7 @@ it('restaure une sauvegarde à l’identique', async () => {
   await start({ mode: 'navigateur' }); const admin = await b.as('Noël'), { bytes } = await admin.bytes('/admin/sauvegarde'), text = new TextDecoder().decode(bytes);
   const count = async () => Object.fromEntries(await Promise.all(['affairs', 'findings', 'tasks', 'estimate_lines', 'slides', 'blobs', 'audit_log', 'knowledge'].map(async (t) => [t, (await b.db.one<any>(`select count(*)::int as n from ${t}`))!.n]))), before = await count(), blob = await b.db.one<any>(`select key, bytes from blobs order by key limit 1`);
   await b.db.q(`delete from affairs where reference like '%012'`); await b.db.q(`update clients set name = 'Altéré' where name = (select min(name) from clients)`);
-  const f = new FormData(); f.append('fichier', new File([text], 'sauvegarde.json')); await admin.upload('/admin/restauration', f);
+  const f = new FormData(); f.append('fichier', new File([text], 'sauvegarde.json')); f.append('confirmation', b.host.tenant.name); await admin.upload('/admin/restauration', f);
   const after = await count(); expect({ ...after, audit_log: 0 }).toEqual({ ...before, audit_log: 0 }); expect(after.audit_log).toBeGreaterThanOrEqual(before.audit_log);
   expect(new Uint8Array((await b.db.one<any>(`select bytes from blobs where key = $1`, [blob!.key]))!.bytes)).toEqual(new Uint8Array(blob!.bytes));
   expect((await b.db.one<any>(`select count(*)::int as n from clients where name = 'Altéré'`))!.n).toBe(0);
@@ -24,7 +24,7 @@ it('restaure une sauvegarde à l’identique', async () => {
 it('relit une sauvegarde faite avant l’ajout de colonnes', async () => {
   await start({ mode: 'navigateur' }); const admin = await b.as('Noël'), { bytes } = await admin.bytes('/admin/sauvegarde'), old = JSON.parse(new TextDecoder().decode(bytes));
   for (const [table, column] of [['users', 'must_change_password'], ['estimate_versions', 'dropped'], ['estimate_lines', 'source_key'], ['findings', 'superseded']] as const) for (const r of old.tables[table]) delete r[column];
-  const f = new FormData(); f.append('fichier', new File([JSON.stringify(old)], 'sauvegarde.json')); await admin.upload('/admin/restauration', f);
+  const f = new FormData(); f.append('fichier', new File([JSON.stringify(old)], 'sauvegarde.json')); f.append('confirmation', b.host.tenant.name); await admin.upload('/admin/restauration', f);
   expect(await b.db.one<any>(`select bool_or(must_change_password) as m, count(*)::int as n from users`)).toMatchObject({ m: false, n: old.tables.users.length }); expect((await b.db.one<any>(`select count(*)::int as n from estimate_versions where dropped = '[]'::jsonb`))!.n).toBe(old.tables.estimate_versions.length);
 });
 it('met à niveau une base déjà installée : colonnes et services de catalogue ajoutés, réglages gardés', async () => {
@@ -36,8 +36,8 @@ it('met à niveau une base déjà installée : colonnes et services de catalogue
 it('remet en ordre, à la mise à niveau, les tâches dont le document est déjà soumis', async () => {
   await start(); const id = (await b.affair('010')).id, other = (await b.affair('011')).id, all = await migrations(), of = async (affair: string) => (await b.db.one<any>(`select status, progress from tasks where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [affair]))!, untouched = await of(other);
   // L'état d'une base installée avant ce changement.
-  await b.db.q(`update tasks set status = 'en_cours', progress = 60 where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [id]); await b.db.q(`delete from schema_migrations where name like '003%'`);
-  expect(await migrate(b.db, all)).toEqual(['003_tache_du_document']); expect(await of(id)).toEqual({ status: 'a_valider', progress: 90 }); expect(await of(other)).toEqual(untouched);
+  await b.db.q(`update tasks set status = 'en_cours', progress = 60 where affair_id = $1 and family = 'Chiffrage' and kind = 'tache'`, [id]); await b.root.q(`delete from schema_migrations where name like '003%'`);
+  expect(await migrate(b.root, all)).toEqual(['003_tache_du_document']); expect(await of(id)).toEqual({ status: 'a_valider', progress: 90 }); expect(await of(other)).toEqual(untouched);
 });
 it('compte les jours à l’heure de Paris, côté base aussi', async () => {
   await start(); const { today } = await import('../../src/shared/dates.ts');
@@ -51,11 +51,15 @@ it('date la démonstration de façon cohérente, quelle que soit la précision d
   for (const x of ['tasks where validated_at < created_at', 'quality_audits where closed_at < created_at', 'estimate_versions where approved_at < created_at', 'approvals where finished_at < started_at', 'decks where validated_at < created_at']) expect(await n(x), x).toBe(0);
   expect(await n(`tasks t join affairs a on a.id = t.affair_id where a.reference like '%009' and t.created_at > now() - interval '1 day'`)).toBe(0);
 });
-it('réserve la sauvegarde applicative au mode autonome', async () => { await start(); expect((await refusal((await b.as('Noël')).get('/admin/sauvegarde'))).status).toBe(409); });
+it('demande le nom de l’entreprise avant de remplacer ses données', async () => {
+  await start(); const admin = await b.as('Noël'), { bytes } = await admin.bytes('/admin/sauvegarde'), f = new FormData();
+  f.append('fichier', new File([bytes as BlobPart], 'sauvegarde.json')); f.append('confirmation', 'Autre');
+  expect((await refusal(admin.upload('/admin/restauration', f))).message).toContain('Recopiez le nom');
+});
 it('démarre sans donnée fictive hors démonstration : ni tarif, ni client, ni consultant', async () => {
   await start({ empty: true }); const n = async (t: string) => (await b.db.one<any>(`select count(*)::int as n from ${t}`))!.n;
   expect(await Promise.all(['users', 'clients', 'consultants', 'affairs', 'rates', 'rate_cards', 'knowledge'].map(n))).toEqual([0, 0, 0, 0, 0, 0, 0]);
-  expect(await n('roles')).toBe(7); expect(await n('approval_policies')).toBeGreaterThan(3); expect(await b.anonymous.get('/etat')).toMatchObject({ demo: false, initialised: false, accounts: [] });
+  expect(await n('roles')).toBe(7); expect(await n('approval_policies')).toBeGreaterThan(3); expect(await b.anonymous.get('/etat')).toMatchObject({ showcase: false, initialised: true, accounts: [] });
   expect((await refusal(b.anonymous.post('/session/demonstration', { userId: 'x' }))).status).toBe(404);
 });
 it('contrôle les fichiers importés et garde les versions', async () => {

@@ -6,7 +6,7 @@ import { verifyJournal } from '../../src/api/kernel/journal.ts';
 import { bench, refusal, type Bench } from '../banc.ts';
 
 let b: Bench;
-const post = (path: string, body: object, headers: Record<string, string> = {}) => b.api.request(`http://bidops.local/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const post = (path: string, body: object, headers: Record<string, string> = {}) => b.api.request(`http://adjugo.local/api${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 const login = (email: string, password: string) => post('/session', { email, password }), GOOD = 'Chemin-de-ronde-47';
 beforeAll(async () => { b = await bench(); await b.db.q(`update users set password_hash = $1 where last_name in ('Perrin', 'Leclerc')`, [await hashPassword(GOOD)]); });
 afterAll(() => b.close());
@@ -15,7 +15,7 @@ const mail = (n: string) => b.people.find((p) => p.lastName === n)!.email as str
 it('ouvre une session par mot de passe dans un cookie inaccessible aux scripts', async () => {
   const r = await login(mail('Perrin').toUpperCase(), GOOD), cookie = r.headers.get('set-cookie')!;
   expect(r.status).toBe(200); expect(cookie).toMatch(/HttpOnly/); expect(cookie).toMatch(/SameSite=Strict/); expect(await r.json()).not.toHaveProperty('token');
-  const token = cookie.match(/bidops_session=([^;]+)/)![1]!, row = await b.db.one<any>(`select id from sessions order by created_at desc limit 1`);
+  const token = cookie.match(/adjugo_session=([^;]+)/)![1]!, row = await b.db.one<any>(`select id from sessions order by created_at desc limit 1`);
   expect(row!.id).not.toContain(token); // seule l'empreinte du jeton est gardée
   expect((await login(mail('Perrin'), GOOD)).headers.get('set-cookie')).not.toBe(cookie);
 });
@@ -37,7 +37,7 @@ it('ferme une session inactive depuis deux heures ou âgée de douze', async () 
   expect((await refusal(c.get('/moi'))).code).toBe('non_connecte');
 });
 it('refuse les mots de passe faibles et ferme les autres sessions au changement', async () => {
-  const token = async () => (await login(mail('Perrin'), GOOD)).headers.get('set-cookie')!.match(/bidops_session=([^;]+)/)![1]!, one = client(b.api, await token()), two = client(b.api, await token());
+  const token = async () => (await login(mail('Perrin'), GOOD)).headers.get('set-cookie')!.match(/adjugo_session=([^;]+)/)![1]!, one = client(b.api, await token()), two = client(b.api, await token());
   for (const next of ['court', 'aaaaaaaaaaaaaaaa', 'motdepasse12345']) expect((await refusal(one.put('/moi/mot-de-passe', { current: GOOD, next }))).status, next).toBe(400);
   expect((await refusal(one.put('/moi/mot-de-passe', { current: 'faux', next: 'Passerelle-du-nord-9' }))).status).toBe(400);
   await one.put('/moi/mot-de-passe', { current: GOOD, next: 'Passerelle-du-nord-9' });
@@ -45,7 +45,7 @@ it('refuse les mots de passe faibles et ferme les autres sessions au changement'
 });
 it('fait agir une clé d’API avec les droits de son compte, jusqu’à sa révocation', async () => {
   const admin = await b.as('Noël'), { id, key } = await admin.post<any>('/admin/cles', { name: 'Tableau de bord externe', userId: b.people.find((p) => p.lastName === 'Fontaine')!.id, days: 30 }), k = client(b.api, key);
-  expect(key).toMatch(/^bok/); expect((await k.get<any>('/moi')).lastName).toBe('Fontaine');
+  expect(key).toMatch(/^adj_/); expect((await k.get<any>('/moi')).lastName).toBe('Fontaine');
   expect((await refusal(k.get('/admin/journal'))).status).toBe(403);
   expect(JSON.stringify(await admin.get('/admin/cles'))).not.toContain(key);
   expect((await (await b.as('Fontaine')).get<any[]>('/notifications')).some((n) => /agit en votre nom/.test(n.title)), 'le titulaire est prévenu').toBe(true);
@@ -78,6 +78,6 @@ it('tient un journal chaîné : ni modification ni retrait, et toute altération
   const { n, last } = (await b.db.one<any>(`select count(*)::int as n, max(seq)::int as last from audit_log`))!; expect(last, 'numérotation sans trou').toBe(n);
   await expect(b.db.q(`update audit_log set summary = 'effacé' where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
   await expect(b.db.q(`delete from audit_log where seq = 5`)).rejects.toThrow(/ne se modifie pas/);
-  await b.db.tx(async (t) => { await t.q(`select set_config('bidops.reprise', 'oui', true)`); await t.q(`update audit_log set summary = 'effacé' where seq = 5`); });
+  await b.db.tx(async (t) => { await t.q(`select set_config('app.reprise', 'oui', true)`); await t.q(`update audit_log set summary = 'effacé' where seq = 5`); });
   expect(await verifyJournal(b.db)).toMatchObject({ valid: false, brokenAt: 5 });
 });

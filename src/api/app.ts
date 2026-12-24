@@ -1,9 +1,10 @@
 /** Assemblage de l'API et de la file de travaux. Le même assemblage tourne sur un serveur Node et dans le navigateur. */
 import type { Hono } from 'hono';
-import { mount, route, type Host, type Route } from './kernel/route.ts';
+import { mount, route, type Core, type Host, type Route } from './kernel/route.ts';
 import { runNext, type JobHandler } from './kernel/jobs.ts';
 import { notify } from './kernel/notify.ts';
 import { sendAlerts } from './alerts.ts';
+import { sendLetter } from './kernel/mail.ts';
 import { openapi } from './openapi.ts';
 import { adminRoutes } from './modules/admin.ts';
 import { affairRoutes } from './modules/affairs.ts';
@@ -21,17 +22,18 @@ import { staffingRoutes } from './modules/staffing.ts';
 import { taskJobs, taskRoutes } from './modules/tasks.ts';
 
 export const ROUTES: Route[] = [...sessionRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...adminRoutes];
-export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, alertes: async (host) => { await sendAlerts(host.db); } };
-const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes' };
+export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, alertes: async (host) => { await sendAlerts(host.db); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
+const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel' };
 
-export function createApi(host: Host): Hono {
-  return mount(host, [...ROUTES, route({ method: 'GET', path: '/openapi.json', tag: 'Session', summary: 'Description OpenAPI', access: 'connecte', handler: () => openapi(ROUTES, host.version) })]);
+export function createApi(core: Core): Hono {
+  return mount(core, [...ROUTES, route({ method: 'GET', path: '/openapi.json', tag: 'Session', summary: 'Description OpenAPI', access: 'connecte', handler: () => openapi(ROUTES, core.version) })]);
 }
-/** Traite les travaux un par un. `kick` relance la boucle après une écriture ; un minuteur reprend les travaux différés. */
-export function createRunner(getHost: () => Host): { kick(): void; idle(): Promise<void>; stop(): void } {
+/** Traite les travaux. `kick` relance la boucle après une écriture ; un minuteur reprend les travaux différés. Plusieurs boucles avancent de front quand la base accepte plusieurs connexions. */
+export function createRunner(getCore: () => Core, loops = 1): { kick(): void; idle(): Promise<void>; stop(): void } {
   let running: Promise<void> | null = null, again = false, stopped = false;
   const onFailure = async (host: Host, job: { type: string; createdBy: string | null; affairId: string | null }, message: string) => { await notify(host.db, [job.createdBy], { kind: 'echec', title: `${JOB_NAMES[job.type] ?? 'Un travail'} a échoué`, body: message, link: job.affairId ? `/affaires/${job.affairId}` : undefined, affairId: job.affairId }); };
-  const loop = async () => { do { again = false; while (!stopped && (await runNext(getHost(), JOBS, onFailure))); } while (again && !stopped); };
+  const drain = async () => { while (!stopped && (await runNext(getCore(), JOBS, onFailure))); };
+  const loop = async () => { do { again = false; await Promise.all(Array.from({ length: loops }, drain)); } while (again && !stopped); };
   const kick = () => { if (stopped) return; if (running) { again = true; return; } running = loop().catch((e) => console.error('[travaux]', e)).finally(() => { running = null; if (again) kick(); }); };
   const timer = setInterval(kick, 15_000);
   (timer as { unref?: () => void }).unref?.();

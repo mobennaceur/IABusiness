@@ -44,13 +44,13 @@ const fill = (p: Page) => p.evaluate((top) => {
 
 let seed = '';
 test.beforeAll(async () => {
-  seed = mkdtempSync(join(tmpdir(), 'bidops-arpente-')); const c = await chromium.launchPersistentContext(seed, options), p = await c.newPage();
+  seed = mkdtempSync(join(tmpdir(), 'adjugo-arpente-')); const c = await chromium.launchPersistentContext(seed, options), p = await c.newPage();
   await p.goto(SITE); await expect(p.getByText(/compte de démonstration/i).first()).toBeVisible({ timeout: 120_000 }); await p.waitForTimeout(2_000); await c.close();
 });
 test.afterAll(() => rmSync(seed, { recursive: true, force: true }));
 
 for (const [who, screens, before] of LIMIT ? PLAN : []) for (const screen of screens) test(`${who}, ${screen}${before ? ', depuis un brouillon' : ''}`, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'bidops-ecran-')); cpSync(seed, dir, { recursive: true, filter: (f) => !/Singleton/.test(f) });
+  const dir = mkdtempSync(join(tmpdir(), 'adjugo-ecran-')); cpSync(seed, dir, { recursive: true, filter: (f) => !/Singleton/.test(f) });
   const c = await chromium.launchPersistentContext(dir, options), p = await c.newPage(), faults: string[] = []; let path: string[] = [];
   p.on('pageerror', (e) => faults.push(`${path.join(' > ')} : ${e.message}`)); p.on('dialog', (d) => void d.dismiss());
   try {

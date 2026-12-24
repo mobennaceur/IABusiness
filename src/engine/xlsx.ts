@@ -1,4 +1,4 @@
-/** Lecture et écriture de classeurs XLSX, limitées à ce dont BidOps a besoin : valeurs, formules, styles, largeurs, volets figés. */
+/** Lecture et écriture de classeurs XLSX, limitées à ce dont Adjugo a besoin : valeurs, formules, styles, largeurs, volets figés. */
 import JSZip from 'jszip';
 import { all, attr, kid, openZip, packZip, readRels, readXml, type XEl } from './documents/ooxml.ts';
 

@@ -13,7 +13,7 @@ import { openSession } from '../../api/kernel/auth.ts';
 import { newId } from '../../api/kernel/crypto.ts';
 import type { Db } from '../../api/kernel/db.ts';
 import { reseal } from '../../api/kernel/journal.ts';
-import type { Host } from '../../api/kernel/route.ts';
+import type { Core, Host } from '../../api/kernel/core.ts';
 import { lessonsOf } from '../../api/modules/rex-form.ts';
 import type { BaseIds } from './base.ts';
 import * as dossiers from './consultations.ts';
@@ -22,7 +22,7 @@ import { LOGOS } from './logos.ts';
 import { CLIENTS, CONSULTANTS, monthsAgo, PAST, USERS } from './people.ts';
 import { DEMO_RATES } from './reference.ts';
 
-export interface Scene { host: Host; api: Hono; idle(): Promise<void>; base: BaseIds; report?(percent: number, step: string): void | Promise<void> }
+export interface Scene { core: Core; host: Host; api: Hono; idle(): Promise<void>; base: BaseIds; report?(percent: number, step: string): void | Promise<void> }
 const biz = (d: Day) => nextBusinessDay(d), RULES = { engine: 'regles' };
 
 export async function installDemo(s: Scene): Promise<void> {
@@ -41,7 +41,7 @@ export async function installDemo(s: Scene): Promise<void> {
     await t.insert('rates', Object.entries(DEMO_RATES).flatMap(([profile, by]) => Object.entries(by).map(([seniority, [dailyRate, dailyCost]]) => ({ id: newId('tar'), rateCardId: cardId, profileId: base.profiles[profile], seniority, dailyRate, dailyCost }))));
     await t.insert('consultants', CONSULTANTS.map((k) => { const skills = k.k.map(([name, years]) => ({ name, years })), experiences = k.xp.map(([role, sector, months, description]) => ({ role, sector, months, description, skills: [] })), confirmed = k.av === 'confirmee', availableFrom = k.free === null ? null : biz(addDays(now, k.free)); return { id: newId('csl'), source: 'local', firstName: k.p, lastName: k.n, title: k.t, seniority: k.s, years: k.y, city: k.c, mobility: k.mob ?? [], remote: true, dailyRate: k.r, languages: (k.lang ?? []).map(([name, level]) => ({ name, level })), certifications: k.cert ?? [], skills, experiences, availability: k.av, availableFrom: k.av === 'inconnue' ? null : availableFrom, availabilityNote: confirmed ? 'Confirmée par entretien téléphonique et courriel' : k.av === 'declaree' ? 'Déclarée par le consultant, à confirmer' : null, availabilityBy: confirmed ? user.lacaze : null, availabilityAt: confirmed ? `${previousBusinessDay(addDays(now, -2))}T09:30:00Z` : null, searchText: normalize([k.p, k.n, k.t, k.c, ...skills.map((x) => x.name), ...(k.cert ?? []), ...experiences.map((x) => `${x.role} ${x.sector}`)].join(' ')) }; }));
   });
-  for (const key of Object.keys(user)) sessions.set(key, client(api, (await openSession(db, user[key]!, new Request('http://bidops.local/'))).token));
+  for (const key of Object.keys(user)) sessions.set(key, client(api, (await openSession(db, user[key]!, new Request('http://adjugo.local/'))).token));
   const as = (key: string) => sessions.get(key)!, keyOf = new Map(Object.entries(user).map(([k, id]) => [id, k])), by = (id: string) => as(keyOf.get(id)!);
   const ACTIVITY_OF = new Map(Object.entries(base.activities).map(([k, id]) => [id, k])), leadOf = (id: string | null) => (id ? USERS.find((u) => u[4] === 'responsable_activite' && u[6] === ACTIVITY_OF.get(id))![0] : null), helper = (id: string | null) => (id ? USERS.find((u) => u[4] === 'contributeur' && u[6] === ACTIVITY_OF.get(id))?.[0] ?? null : null);
 
@@ -213,7 +213,7 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
     for (const p of [...PAST].sort((a, b) => b.months - a.months)) {
       const decision = biz(monthsAgo(now, p.months)), sent = p.outcome ? previousBusinessDay(addDays(decision, -28)) : previousBusinessDay(addDays(now, -18)), received = previousBusinessDay(addDays(sent, -p.lead)), year = received.slice(0, 4), n = (count.get(year) ?? 0) + 1, id = newId('aff'), reference = `AFF-${year}-${String(n).padStart(3, '0')}`, flow = stageFlow(p.type, 'RFP'), owner = user[p.owner]!, due = parisToIso(biz(addDays(sent, 1)), '12:00'), end = biz(addDays(decision, 10));
       count.set(year, n);
-      await t.insert('affairs', { id, reference, name: p.name, clientId: org[p.client], consultationType: 'RFP', serviceType: p.type, ownerId: owner, divisionId: base.divisions[p.division], receivedOn: received, launchedOn: biz(addDays(received, 1)), dueAt: due, priority: 'P2', stage: p.outcome ? 'cloture' : 'resultat', stageSince: `${p.outcome ? end : sent}T15:00:00Z`, goDecision: 'go', goReason: 'Décision reprise de l’historique', goBy: owner, goAt: `${biz(addDays(received, 1))}T10:00:00Z`, submittedAt: parisToIso(sent, '16:30'), submissionChannel: 'Plateforme de dématérialisation', outcome: p.outcome, outcomeOn: p.outcome ? decision : null, outcomeNote: p.rex?.motif ?? p.motif ?? null, awardedAmount: p.outcome === 'gagnee' ? Math.round(p.amount * 0.97) : null, closedAt: p.outcome ? `${end}T15:00:00Z` : null, summary: 'Affaire antérieure à la mise en service de BidOps, reprise pour l’historique.', createdBy: owner, createdAt: `${received}T09:00:00Z` });
+      await t.insert('affairs', { id, reference, name: p.name, clientId: org[p.client], consultationType: 'RFP', serviceType: p.type, ownerId: owner, divisionId: base.divisions[p.division], receivedOn: received, launchedOn: biz(addDays(received, 1)), dueAt: due, priority: 'P2', stage: p.outcome ? 'cloture' : 'resultat', stageSince: `${p.outcome ? end : sent}T15:00:00Z`, goDecision: 'go', goReason: 'Décision reprise de l’historique', goBy: owner, goAt: `${biz(addDays(received, 1))}T10:00:00Z`, submittedAt: parisToIso(sent, '16:30'), submissionChannel: 'Plateforme de dématérialisation', outcome: p.outcome, outcomeOn: p.outcome ? decision : null, outcomeNote: p.rex?.motif ?? p.motif ?? null, awardedAmount: p.outcome === 'gagnee' ? Math.round(p.amount * 0.97) : null, closedAt: p.outcome ? `${end}T15:00:00Z` : null, summary: 'Affaire antérieure à la mise en service de Adjugo, reprise pour l’historique.', createdBy: owner, createdAt: `${received}T09:00:00Z` });
       const total = businessDaysBetween(received, p.outcome ? end : now);
       const past = p.outcome ? flow : flow.slice(0, flow.indexOf('resultat') + 1);
       await t.insert('stage_history', past.map((stage, i) => ({ id: newId('stg'), affairId: id, fromStage: i ? past[i - 1] : null, toStage: stage, actorId: owner, at: `${addBusinessDays(received, Math.min(total, Math.round((i / past.length) * total)))}T14:00:00Z` })));
@@ -231,7 +231,7 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
 
 /** Étale sur les jours ouvrés écoulés les instants produits en quelques secondes par le chargement. */
 async function spread(db: Db, marks: { id: string; from: number; to: number; start: Day; end: Day }[], now: Day): Promise<void> {
-  await db.q(`select set_config('bidops.reprise', 'oui', true)`);
+  await db.q(`select set_config('app.reprise', 'oui', true)`);
   const moments = await db.q<any>(`select c.table_name, c.column_name, exists (select 1 from information_schema.columns k where k.table_schema = 'public' and k.table_name = c.table_name and k.column_name = 'affair_id') as direct from information_schema.columns c where c.table_schema = 'public' and c.data_type = 'timestamp with time zone' and c.table_name not in ('affairs', 'sessions', 'users', 'jobs', 'settings', 'schema_migrations', 'audit_log', 'clients', 'consultants', 'integrations', 'knowledge', 'rate_cards', 'deck_templates', 'api_keys', 'approval_policies', 'blobs')`);
   const LINK: Record<string, string> = { document_versions: `document_id in (select id from documents where affair_id = $3)`, deliverable_versions: `deliverable_id in (select id from deliverables where affair_id = $3)`, approval_steps: `approval_id in (select id from approvals where affair_id = $3)`, slides: `deck_id in (select id from decks where affair_id = $3)` };
   for (const m of marks) {

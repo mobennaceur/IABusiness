@@ -30,7 +30,7 @@ import { riskOf } from './pricing.ts';
 /** Intitulés vus par le client : « Prix » plutôt que « Chiffrage », terme de travail. */
 const HEADINGS: Record<string, string> = { ...SECTIONS, chiffrage: 'Prix', hypotheses: 'Hypothèses et réserves' };
 const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-export const REFERENCE = 'bidops-reference.pptx';
+export const REFERENCE = 'adjugo-reference.pptx';
 
 /* ---------- Modèles ---------- */
 export async function templateBytes(host: Host, db: Db, t: { documentId: string | null }): Promise<Uint8Array> {

@@ -58,9 +58,9 @@ describe('Sans connexion', () => {
   it('refuse un jeton inventé, une session fermée et un cookie sans en-tête d’origine', async () => {
     const { client } = await import('../../src/api/client.ts'), c = await b.as('Perrin');
     expect((await client(b.api, 'jeton-invente').raw('GET', '/moi')).status).toBe(401);
-    const cookie = { cookie: `bidops_session=${c.token}` }, call = (method: string, headers: Record<string, string>) => b.api.request('http://bidops.local/api/notifications/lecture', { method, headers: { 'content-type': 'application/json', ...cookie, ...headers }, body: '{}' });
+    const cookie = { cookie: `adjugo_session=${c.token}` }, call = (method: string, headers: Record<string, string>) => b.api.request('http://adjugo.local/api/notifications/lecture', { method, headers: { 'content-type': 'application/json', ...cookie, ...headers }, body: '{}' });
     expect((await call('POST', {})).status).toBe(403);
-    expect((await call('POST', { 'x-bidops': '1' })).status).toBe(204);
+    expect((await call('POST', { 'x-adjugo': '1' })).status).toBe(204);
     await c.del('/session');
     expect((await refusal(c.get('/moi'))).status).toBe(401);
   });

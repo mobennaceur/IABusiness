@@ -59,7 +59,7 @@ it('oublie le jeton d’une intégration dont l’adresse change, et refuse les 
   for (const bad of ['http://localhost.attaquant.exemple', 'http://localhost@attaquant.exemple', 'https://169.254.169.254', 'https://qui:quoi@competences.exemple.fr']) expect((await refusal(admin.patch(url, { baseUrl: bad }))).status, bad).toBe(400);
 });
 it('n’accepte ni connexion postée par un formulaire étranger, ni logo porteur de code, ni site web en javascript:', async () => {
-  const r = await b.api.request('http://bidops.local/api/session', { method: 'POST', headers: { 'content-type': 'text/plain', origin: 'https://ailleurs.exemple' }, body: '{"email":"a@b.fr","password":"x"}' }); expect(r.status).toBe(415);
+  const r = await b.api.request('http://adjugo.local/api/session', { method: 'POST', headers: { 'content-type': 'text/plain', origin: 'https://ailleurs.exemple' }, body: '{"email":"a@b.fr","password":"x"}' }); expect(r.status).toBe(415);
   const svg = (x: string) => plainSvg(new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${x}</svg>`));
   expect(svg('<rect width="10" height="10" fill="#0D2A4A"/>')).toBe(true); expect(svg('<defs><linearGradient id="g"/></defs><path fill="url(#g)" d="M0 0h9v9z"/>')).toBe(true);
   for (const bad of ['<script>1</script>', '<x:script>1</x:script>', '<g onload="1"/>', '<a href="javascript:1"><path/></a>', '<image href="https://ailleurs.exemple/x.png"/>', '<foreignObject/>', '<style>@import url(https://x)</style>']) expect(svg(bad), bad).toBe(false);

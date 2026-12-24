@@ -23,7 +23,7 @@ const hold = (): Promise<void> => (holding ??= new Promise((ok, ko) => {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
   navigator.locks.request(`base-${DATABASE}`, { signal: stop.signal }, () => { clearTimeout(timer); ok(); return new Promise<never>(() => {}); }).catch(() => { holding = null; ko(new Busy()); });
 }));
-class Busy extends Error { constructor() { super('BidOps est déjà ouvert dans un autre onglet de ce navigateur. Fermez-le, puis réessayez.'); } }
+class Busy extends Error { constructor() { super('Adjugo est déjà ouvert dans un autre onglet de ce navigateur. Fermez-le, puis réessayez.'); } }
 
 async function start(): Promise<void> {
   try {
@@ -31,7 +31,7 @@ async function start(): Promise<void> {
     const driver = await openPglite(`idb://${DATABASE}`);
     close = () => driver.close(); flush = driver.flush;
     booted = await boot({
-      mode: 'navigateur', demo: true, driver, migrations, ai: new AiGateway(null, true), report: (percent, step) => tell({ t: 'progression', percent, step }),
+      mode: 'navigateur', showcase: true, driver, migrations, ai: new AiGateway(null, true), report: (percent, step) => tell({ t: 'progression', percent, step }),
       async asset(name) { const r = await fetch(new URL(import.meta.env.DEV ? `/${name}` : name, import.meta.env.DEV ? self.location.origin : BASE)); if (!r.ok) throw new Error(`Ressource introuvable : ${name}`); return new Uint8Array(await r.arrayBuffer()); },
     });
     api = booted.api;
@@ -39,7 +39,7 @@ async function start(): Promise<void> {
     alerts();
   } catch (e: any) { console.error(e); tell({ t: 'panne', message: String(e?.message ?? e), occupee: e instanceof Busy }); }
 }
-const alerts = () => { if (booted && !wiping) scheduleAlerts(booted.host).catch((e) => console.warn('[alertes]', e)); };
+const alerts = () => { if (booted && !wiping) scheduleAlerts(booted.core).catch((e) => console.warn('[alertes]', e)); };
 setInterval(alerts, 15 * 60_000);
 /** Efface la base puis en reconstruit une neuve dans le même worker : un autre onglet ouvert retrouve ainsi une application en état de marche. */
 async function wipe(): Promise<void> {

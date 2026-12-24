@@ -2,7 +2,7 @@
 
 ## Vue d'ensemble
 
-BidOps est une application web en trois couches : une interface React, une API HTTP et une base relationnelle. L'API et la base existent en deux hébergements, à partir du même code.
+Adjugo est une application web en trois couches : une interface React, une API HTTP et une base relationnelle. L'API et la base existent en deux hébergements, à partir du même code.
 
 ```mermaid
 flowchart TD
@@ -51,7 +51,7 @@ Les moteurs ne lisent ni la base ni l'horloge : ils reçoivent leurs données et
 ## Traitement d'une requête
 
 1. L'hôte applique la limite de débit et la taille maximale, puis transmet l'adresse réelle du client.
-2. Le noyau authentifie l'appelant par cookie de session ou par clé d'API. Une écriture par cookie exige l'en-tête `x-bidops`, qu'un formulaire d'un autre site ne peut pas poser.
+2. Le noyau authentifie l'appelant par cookie de session ou par clé d'API. Une écriture par cookie exige l'en-tête `x-adjugo`, qu'un formulaire d'un autre site ne peut pas poser.
 3. Chaque route déclare qui peut l'appeler. Une route sans règle d'accès ne compile pas, et une route qui porte sur une affaire doit déclarer un accès par affaire.
 4. Pour une route d'affaire, l'affaire se charge à travers le prédicat de visibilité. Non visible, elle répond 404, comme si elle n'existait pas. Visible sans la permission demandée, elle répond 403.
 5. Le corps est validé par un schéma après l'accord d'accès, pour ne rien révéler de l'objet à qui n'y a pas droit.

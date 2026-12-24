@@ -83,19 +83,19 @@ La numérotation est continue. La fin de la chaîne ne se protège pas d'elle-m�
 
 ## Sauvegarde et restauration du serveur
 
-Une sauvegarde complète réunit la base et, si `BIDOPS_FILES` est renseignée, le dossier des fichiers. Les prendre au même moment : la base cite les fichiers par leur nom.
+Une sauvegarde complète réunit la base et, si `ADJUGO_FILES` est renseignée, le dossier des fichiers. Les prendre au même moment : la base cite les fichiers par leur nom.
 
 ```bash
-pg_dump --format=custom --no-owner --file=bidops.dump "$DATABASE_URL"
-cp -a "$BIDOPS_FILES/." sauvegarde/fichiers/
+pg_dump --format=custom --no-owner --file=adjugo.dump "$DATABASE_URL"
+cp -a "$ADJUGO_FILES/." sauvegarde/fichiers/
 ```
 
 La restauration se fait dans une base neuve, jamais par-dessus la base en service :
 
 ```bash
-createdb bidops_reprise
-pg_restore --no-owner --exit-on-error --dbname=postgres://…/bidops_reprise bidops.dump
-DATABASE_URL=postgres://…/bidops_reprise BIDOPS_FILES=sauvegarde/fichiers PORT=8081 npm start
+createdb adjugo_reprise
+pg_restore --no-owner --exit-on-error --dbname=postgres://…/adjugo_reprise adjugo.dump
+DATABASE_URL=postgres://…/adjugo_reprise ADJUGO_FILES=sauvegarde/fichiers PORT=8081 npm start
 ```
 
 **Essai de restauration.** Le faire une fois par trimestre, et avant chaque mise à jour importante :

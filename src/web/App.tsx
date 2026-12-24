@@ -17,7 +17,7 @@ export function App() {
   // À la sortie, l'état public est relu : la liste des comptes a pu changer, notamment après une réinitialisation depuis un autre onglet.
   const quit = useCallback(() => { setOut(true); void q.invalidateQueries({ queryKey: ['/etat'] }); }, [q]), leave = useCallback(() => { setToken(null); quit(); go('/', { replace: true }); q.removeQueries({ predicate: (x) => x.queryKey[0] !== '/etat' }); }, [q, quit, go]);
   useEffect(() => whenExpired(quit), [quit]);
-  useEffect(() => { document.title = 'BidOps'; }, []);
+  useEffect(() => { document.title = 'Adjugo'; }, []);
   if (state.error && !state.data) return <Body><Notice tone="critique" title="L’application ne répond pas">{state.error.message}</Notice></Body>;
   if (!state.data || (me.isPending && !out)) return <Body><Skeleton lines={6} /></Body>;
   // Après une session expirée, la même personne retrouve sa page ; une autre repart de son accueil.

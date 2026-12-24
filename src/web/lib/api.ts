@@ -3,7 +3,7 @@ import type { Transport } from '../../hosts/browser/transport.ts';
 
 export class ApiError extends Error { constructor(readonly status: number, readonly code: string, message: string, readonly details?: any) { super(message); } }
 let transport: Transport | null = null, token: string | null = null;
-const KEY = 'bidops-session';
+const KEY = 'adjugo-session';
 export const setTransport = (t: Transport | null) => { transport = t; try { token = t ? sessionStorage.getItem(KEY) : null; } catch { token = null; } };
 export const setToken = (t: string | null) => { token = t; try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch { /* stockage refusé : la session dure le temps de l'onglet */ } };
 export const wipeLocal = () => transport?.wipe() ?? Promise.resolve();
@@ -11,7 +11,7 @@ let onExpired: () => void = () => {};
 export const whenExpired = (f: () => void) => { onExpired = f; };
 
 async function send(method: string, path: string, body?: unknown): Promise<Response> {
-  const form = body instanceof FormData, headers: Record<string, string> = { 'x-bidops': '1', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) }, init = { method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body) };
+  const form = body instanceof FormData, headers: Record<string, string> = { 'x-adjugo': '1', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}) }, init = { method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body) };
   let r: Response;
   try { r = transport ? await transport.fetch(`/api${path}`, init) : await fetch(`/api${path}`, { ...init, credentials: 'same-origin' }); } catch { throw new ApiError(0, 'reseau', 'Le serveur ne répond pas. Vérifiez votre connexion, puis réessayez.'); }
   if (!r.ok) { const e = (await r.json().catch(() => ({}))) as any; if (r.status === 401 && e.code === 'non_connecte') { setToken(null); onExpired(); } throw new ApiError(r.status, e.code ?? 'erreur', e.message ?? 'L’opération a échoué.', e.details); }

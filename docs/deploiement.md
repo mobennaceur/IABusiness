@@ -1,6 +1,6 @@
 # Déploiement
 
-Deux façons d'exposer BidOps : la version autonome sur GitHub Pages, pour l'essayer, et le serveur, pour s'en servir.
+Deux façons d'exposer Adjugo : la version autonome sur GitHub Pages, pour l'essayer, et le serveur, pour s'en servir.
 
 | | Version autonome | Serveur |
 |---|---|---|
@@ -37,28 +37,28 @@ La première ouverture construit le jeu de démonstration, une dizaine de second
 ```bash
 npm ci
 npm run build
-export DATABASE_URL=postgres://bidops:motdepasse@base.interne:5432/bidops
-export BIDOPS_ADMIN_EMAIL=prenom.nom@cabinet.fr
-export BIDOPS_ADMIN_PASSWORD='une phrase longue et unique'
+export DATABASE_URL=postgres://adjugo:motdepasse@base.interne:5432/adjugo
+export ADJUGO_ADMIN_EMAIL=prenom.nom@cabinet.fr
+export ADJUGO_ADMIN_PASSWORD='une phrase longue et unique'
 npm start
 ```
 
-Au premier démarrage, l'application crée son schéma, ses référentiels (abaques, catalogue, rôles, circuits, modèle PowerPoint) et un compte administrateur. Sans `BIDOPS_ADMIN_PASSWORD`, un mot de passe provisoire s'affiche une seule fois dans la sortie du serveur. Aucune grille tarifaire, aucun client et aucun consultant ne sont créés : ces données se saisissent.
+Au premier démarrage, l'application crée son schéma, ses référentiels (abaques, catalogue, rôles, circuits, modèle PowerPoint) et un compte administrateur. Sans `ADJUGO_ADMIN_PASSWORD`, un mot de passe provisoire s'affiche une seule fois dans la sortie du serveur. Aucune grille tarifaire, aucun client et aucun consultant ne sont créés : ces données se saisissent.
 
-Retirer ensuite `BIDOPS_ADMIN_PASSWORD` de l'environnement.
+Retirer ensuite `ADJUGO_ADMIN_PASSWORD` de l'environnement.
 
 ### Variables
 
 | Variable | Rôle | Défaut |
 |---|---|---|
-| `DATABASE_URL` | Connexion PostgreSQL. Absente, une base embarquée s'ouvre dans `BIDOPS_DATA` : pour un essai seulement | base embarquée |
-| `BIDOPS_DATA` | Dossier de la base embarquée | `.data` |
-| `BIDOPS_FILES` | Dossier des fichiers importés. Absent, ils sont stockés en base | en base |
-| `BIDOPS_ADMIN_EMAIL`, `BIDOPS_ADMIN_PASSWORD` | Premier administrateur | `admin@localhost`, mot de passe tiré au hasard |
-| `BIDOPS_HTTPS` | `1` : cookie de session réservé au HTTPS et en-tête HSTS. À activer en production, derrière un certificat | désactivé |
-| `BIDOPS_PROXY` | `1` : l'adresse du client est lue dans l'en-tête du mandataire. À n'activer que derrière un mandataire de confiance | désactivé |
+| `DATABASE_URL` | Connexion PostgreSQL. Absente, une base embarquée s'ouvre dans `ADJUGO_DATA` : pour un essai seulement | base embarquée |
+| `ADJUGO_DATA` | Dossier de la base embarquée | `.data` |
+| `ADJUGO_FILES` | Dossier des fichiers importés. Absent, ils sont stockés en base | en base |
+| `ADJUGO_ADMIN_EMAIL`, `ADJUGO_ADMIN_PASSWORD` | Premier administrateur | `admin@localhost`, mot de passe tiré au hasard |
+| `ADJUGO_HTTPS` | `1` : cookie de session réservé au HTTPS et en-tête HSTS. À activer en production, derrière un certificat | désactivé |
+| `ADJUGO_PROXY` | `1` : l'adresse du client est lue dans l'en-tête du mandataire. À n'activer que derrière un mandataire de confiance | désactivé |
 | `ANTHROPIC_API_KEY` | Clé de l'API Claude. Absente, le moteur de règles prend le relais ; le premier jet et la reformulation d'un texte ne sont plus proposés | aucune |
-| `BIDOPS_DEMO` | `1` : charge le jeu de démonstration et la connexion sans mot de passe. Jamais en production | désactivé |
+| `ADJUGO_DEMO` | `1` : charge le jeu de démonstration et la connexion sans mot de passe. Jamais en production | désactivé |
 | `PORT`, `HOST` | Écoute | `8080`, `0.0.0.0` |
 
 Les échéances et les jours ouvrés se comptent à l'heure de Paris, quel que soit le fuseau du serveur, de la base ou du poste. Ce choix se change dans `src/shared/dates.ts` et `src/api/kernel/drivers.ts`.
@@ -70,7 +70,7 @@ Le mandataire transmet toutes les adresses à l'application, accepte des corps d
 ```nginx
 server {
   listen 443 ssl;
-  server_name bidops.cabinet.fr;
+  server_name adjugo.cabinet.fr;
   client_max_body_size 60m;
   location / {
     proxy_pass http://127.0.0.1:8080;
@@ -81,7 +81,7 @@ server {
 }
 ```
 
-Avec cette configuration : `BIDOPS_HTTPS=1` et `BIDOPS_PROXY=1`.
+Avec cette configuration : `ADJUGO_HTTPS=1` et `ADJUGO_PROXY=1`.
 
 ### Conteneur
 
@@ -100,7 +100,7 @@ docker compose up -d
 
 ### Sauvegarde
 
-Sauvegarder la base et le dossier `BIDOPS_FILES` au même moment. Les commandes, la restauration et l'essai à faire régulièrement sont décrits dans le [guide administrateur](guide-administrateur.md#sauvegarde-et-restauration-du-serveur). La sauvegarde intégrée à l'interface ne concerne que la version autonome.
+Sauvegarder la base et le dossier `ADJUGO_FILES` au même moment. Les commandes, la restauration et l'essai à faire régulièrement sont décrits dans le [guide administrateur](guide-administrateur.md#sauvegarde-et-restauration-du-serveur). La sauvegarde intégrée à l'interface ne concerne que la version autonome.
 
 ### Mise à jour
 

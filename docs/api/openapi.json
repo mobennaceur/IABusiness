@@ -1,7 +1,7 @@
 {
  "openapi": "3.1.0",
  "info": {
-  "title": "BidOps",
+  "title": "Adjugo",
   "version": "1.0.0",
   "description": "API de gestion des affaires, appels d’offres et propositions. Chaque route applique les permissions de l’appelant : une affaire non visible répond 404."
  },
@@ -8405,7 +8405,7 @@
          "fichier": {
           "type": "string",
           "contentEncoding": "binary",
-          "description": "Classeur exporté par BidOps, puis modifié."
+          "description": "Classeur exporté par Adjugo, puis modifié."
          }
         }
        }
@@ -14254,8 +14254,8 @@
    "session": {
     "type": "apiKey",
     "in": "cookie",
-    "name": "bidops_session",
-    "description": "Cookie de session. Les écritures exigent aussi l’en-tête x-bidops: 1."
+    "name": "adjugo_session",
+    "description": "Cookie de session. Les écritures exigent aussi l’en-tête x-adjugo: 1."
    }
   },
   "responses": {

@@ -8,7 +8,7 @@ RUN npm run build && npm prune --omit=dev
 
 # Exécution, sans outil de développement ni droit d'administration
 FROM node:22-bookworm-slim
-ENV NODE_ENV=production BIDOPS_FILES=/donnees/fichiers
+ENV NODE_ENV=production ADJUGO_FILES=/donnees/fichiers
 WORKDIR /app
 COPY --from=construction /app/package.json ./
 COPY --from=construction /app/node_modules ./node_modules

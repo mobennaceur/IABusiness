@@ -5,6 +5,8 @@ import { DEFAULT_ROLES, PERMISSIONS, type Permission } from '@shared/permissions
 import { formatDateTime } from '@shared/dates.ts';
 import { ofName, plural } from '@shared/format.ts';
 import { checkPlatform, connection } from '../integrations/competences.ts';
+import { API_KEY_PREFIX } from '../kernel/auth.ts';
+import { tenantTables } from '../kernel/tables.ts';
 import { hashPassword, newId, newToken, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
@@ -13,7 +15,7 @@ import { journal, verifyJournal } from '../kernel/journal.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
-import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
+import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PURPOSES, type AiSettings, type Purpose } from './ai/gateway.ts';
 import { matches, reasons, redesignate, type ApprovalContext } from './approvals.ts';
 import { PERSON } from './common.ts';
@@ -84,32 +86,44 @@ const SETTINGS: Record<string, { permission: Permission; schema: z.ZodType }> = 
 };
 
 /* ---------- Sauvegarde ---------- */
-const TABLES = ['settings', 'divisions', 'activities', 'users', 'roles', 'user_roles', 'clients', 'client_contacts', 'affairs', 'affair_members', 'stage_history', 'blobs', 'documents', 'document_versions', 'passages', 'analysis_runs', 'findings', 'briefs', 'client_questions', 'tasks', 'task_dependencies', 'task_findings', 'task_contributors', 'deliverables', 'deliverable_versions', 'comments', 'quality_audits', 'quality_findings', 'profiles', 'rate_cards', 'rates', 'effort_references', 'service_catalog', 'estimates', 'estimate_versions', 'estimate_lines', 'approval_policies', 'approvals', 'approval_steps', 'consultants', 'missions', 'candidacies', 'deck_templates', 'decks', 'slides', 'retrospectives', 'knowledge', 'knowledge_uses', 'audit_log', 'ai_calls', 'notifications', 'integrations'];
+/** Ce qui ne se sauvegarde pas : les accès ouverts, la file de travaux, et les courriels, qui portent des liens. */
+const TRANSIENT = ['sessions', 'api_keys', 'jobs', 'account_tokens', 'outbox'], SECRET = ['secret', 'totp_secret', 'recovery_codes', 'secrets'];
 const b64 = (b: Uint8Array): string => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
-export async function backup(db: Db): Promise<object> {
+/** Contenu complet de l'entreprise courante. Les tables viennent du schéma : une table ajoutée plus tard est sauvegardée sans rien changer ici. */
+export async function backup(host: Host, db: Db): Promise<object> {
   const tables: Record<string, unknown[]> = {};
-  // Les colonnes calculées et les secrets des intégrations ne quittent pas la base. Les empreintes de mots de passe y figurent, sans quoi une restauration fermerait tous les comptes.
-  for (const t of TABLES) tables[t] = (await db.q<any>(`select to_jsonb(x) - 'tsv' - 'secret'${t === 'blobs' ? ` - 'bytes'` : ''} as r${t === 'blobs' ? ', bytes' : ''} from ${t} x`)).map((x) => (t === 'blobs' ? { ...x.r, bytes: b64(new Uint8Array(x.bytes)) } : x.r));
-  return { format: 'bidops-sauvegarde', version: 1, at: new Date().toISOString(), tables };
+  // Les colonnes calculées et les secrets des connecteurs ne quittent pas la base. Les empreintes de mots de passe y figurent, sans quoi une restauration fermerait tous les comptes.
+  for (const { name } of await tenantTables(db, TRANSIENT)) tables[name] = (await db.q<any>(`select to_jsonb(x) - 'tsv' - 'tenant_id'${SECRET.map((k) => ` - '${k}'`).join('')}${name === 'blobs' ? ` - 'bytes'` : ''} as r${name === 'blobs' ? ', key' : ''} from ${name} x`)).map((x) => x.r);
+  // Le contenu des fichiers passe par le stockage choisi, en base ou sur disque.
+  const files = new Map<string, string>();
+  for (const { key } of await db.q<{ key: string }>(`select blob_key as key from document_versions union select photo_key from users where photo_key is not null`)) try { files.set(key, b64(await host.blobs.get(db, key))); } catch { /* fichier absent du stockage : la fiche du document reste sauvegardée */ }
+  delete tables.blobs;
+  return { format: 'adjugo-sauvegarde', version: 2, entreprise: host.tenant.name, at: new Date().toISOString(), tables, fichiers: Object.fromEntries(files) };
 }
-export async function restore(db: Db, data: any): Promise<number> {
-  if (data?.format !== 'bidops-sauvegarde' || data.version !== 1 || typeof data.tables !== 'object') throw invalid('Ce fichier n’est pas une sauvegarde BidOps.');
-  const unknown = Object.keys(data.tables).filter((t) => !TABLES.includes(t));
+/** Remplace le contenu de l'entreprise courante. Rien ne touche aux autres : tout passe par sa portée en base. */
+export async function restore(host: Host, db: Db, data: any): Promise<number> {
+  if (data?.format !== 'adjugo-sauvegarde' || data.version !== 2 || typeof data.tables !== 'object') throw invalid('Ce fichier n’est pas une sauvegarde Adjugo de cette version.');
+  const order = await tenantTables(db), names = new Set(order.map((t) => t.name)), unknown = Object.keys(data.tables).filter((t) => !names.has(t) || TRANSIENT.includes(t));
   if (unknown.length) throw invalid(`Contenu inattendu dans la sauvegarde : ${unknown[0]}.`);
-  await db.exec(`truncate ${[...TABLES, 'sessions', 'api_keys', 'jobs'].join(', ')} cascade`);
-  await db.exec(`alter table divisions drop constraint divisions_director_fk; alter table activities drop constraint activities_lead_fk;`);
+  await db.q(`select set_config('app.reprise', 'oui', true)`);
+  for (const t of order) for (const c of t.late) await db.q(`update ${t.name} set ${c} = null where ${c} is not null`);
+  for (const t of [...order].reverse()) await db.q(`delete from ${t.name}`);
   let n = 0;
-  for (const t of TABLES) {
-    const rows = data.tables[t] ?? [];
-    if (!Array.isArray(rows)) throw invalid(`Table illisible : ${t}.`);
-    if (t === 'blobs') { for (const r of rows) await db.insert('blobs', { key: r.key, bytes: Uint8Array.from(atob(r.bytes), (x) => x.charCodeAt(0)), createdAt: r.created_at }); n += rows.length; continue; }
-    const cols = (await db.q<any>(`select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER'`, [t])).map((x) => x.columnName as string)
+  const later: { table: string; column: string; rows: any[] }[] = [], keys = new Map<string, string>();
+  for (const [old, content] of Object.entries((data.fichiers ?? {}) as Record<string, string>)) keys.set(old, await host.blobs.put(db, Uint8Array.from(atob(content), (x) => x.charCodeAt(0)), old));
+  const moved = (row: any) => { for (const k of ['blob_key', 'photo_key']) if (row[k]) row[k] = keys.get(row[k]) ?? row[k]; return row; };
+  for (const t of order) {
+    const rows = data.tables[t.name] ?? [];
+    if (!Array.isArray(rows)) throw invalid(`Table illisible : ${t.name}.`);
+    if (!rows.length || t.name === 'blobs') continue;
+    for (const c of t.late) later.push({ table: t.name, column: c, rows: rows.filter((r: any) => r[c]).map((r: any) => ({ id: r.id, v: r[c] })) });
+    const cols = (await db.q<any>(`select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 and is_generated = 'NEVER' and column_name <> 'tenant_id'`, [t.name])).map((x) => x.columnName as string)
       // Une sauvegarde faite avant l'ajout d'une colonne ne la connaît pas : la valeur par défaut s'applique, au lieu d'un vide refusé.
-      .filter((x) => !rows.length || rows.some((r: any) => x in r)), list = cols.map((x) => `"${x}"`).join(', ');
-    for (let i = 0; i < rows.length; i += 200) await db.q(`insert into ${t} (${list}) select ${list} from jsonb_populate_recordset(null::${t}, $1::jsonb)`, [JSON.stringify(rows.slice(i, i + 200))]);
+      .filter((x) => rows.some((r: any) => x in r) && !t.late.includes(x)), list = cols.map((x) => `"${x}"`).join(', '), size = t.self ? rows.length : 200;
+    for (let i = 0; i < rows.length; i += size) await db.q(`insert into ${t.name} (${list}) select ${list} from jsonb_populate_recordset(null::${t.name}, $1::jsonb)`, [JSON.stringify(rows.slice(i, i + size).map(moved))]);
     n += rows.length;
   }
-  await db.exec(`alter table divisions add constraint divisions_director_fk foreign key (director_id) references users(id) on delete set null; alter table activities add constraint activities_lead_fk foreign key (lead_id) references users(id) on delete set null;`);
+  for (const l of later) for (const r of l.rows) await db.q(`update ${l.table} set ${l.column} = $2 where id = $1`, [r.id, r.v]);
   return n;
 }
 
@@ -141,7 +155,7 @@ export const adminRoutes: Route[] = [
   route({ method: 'GET', path: '/admin/sessions', tag: 'Administration', summary: 'Sessions ouvertes', access: { profil: 'admin.utilisateurs' }, handler: (c) => c.db.q(`select left(s.id, 16) as id, s.created_at, s.last_seen_at, s.expires_at, s.user_agent, s.ip, s.id = $1 as current, ${PERSON('u', 'person')} from sessions s join users u on u.id = s.user_id where s.revoked_at is null and s.expires_at > now() order by s.last_seen_at desc limit 200`, [c.sessionId ?? '']) }),
   route({ method: 'DELETE', path: '/admin/sessions/:id', tag: 'Administration', summary: 'Fermer une session', access: { profil: 'admin.utilisateurs' }, async handler(c) { if (!/^[0-9a-f]{16}$/.test(c.params.id!)) throw notFound('Session'); const n = await c.db.q(`update sessions set revoked_at = now() where left(id, 16) = $1 and revoked_at is null returning id`, [c.params.id]); if (!n.length) throw notFound('Session'); await log(c, 'fermer', 'session', null, 'Session fermée par un administrateur'); } }),
   route({ method: 'GET', path: '/admin/cles', tag: 'Administration', summary: 'Clés d’accès à l’API', access: { profil: 'admin.integrations' }, handler: (c) => c.db.q(`select k.id, k.name, k.prefix, k.created_at, k.expires_at, k.last_used_at, k.revoked_at, ${PERSON('u', 'person')} from api_keys k join users u on u.id = k.user_id order by k.created_at desc`) }),
-  route({ method: 'POST', path: '/admin/cles', tag: 'Administration', summary: 'Créer une clé d’API', access: { profil: 'admin.integrations' }, body: z.object({ name: z.string().trim().min(3).max(80), userId: z.string(), days: z.number().int().min(1).max(365).default(90) }), async handler(c) { const u = await c.db.one<any>(`select id, first_name, last_name, coalesce((select array_agg(distinct p) from user_roles ur join roles r on r.id = ur.role_id, unnest(r.permissions) p where ur.user_id = users.id), '{}') as permissions from users where id = $1 and active`, [c.body.userId]); if (!u) throw invalid('Compte inconnu ou inactif.'); if (u.permissions.some((p: Permission) => !c.user.permissions.has(p)) && !c.can('admin.roles')) throw new AppError(403, 'interdit', 'Ce compte a des droits supérieurs aux vôtres.'); const key = `bok${newToken()}`, id = newId('cle'); await c.db.insert('api_keys', { id, name: c.body.name, prefix: key.slice(0, 9), keyHash: await sha256(key), userId: u.id, createdBy: c.user.id, expiresAt: new Date(Date.now() + c.body.days * 86_400_000).toISOString() }); await log(c, 'creer', 'cle_api', id, `Clé d’API créée : ${c.body.name}, au nom ${ofName(`${u.firstName} ${u.lastName}`)}`); await notify(c.db, [u.id], { kind: 'securite', title: 'Une clé d’API agit en votre nom', body: `« ${c.body.name} », créée par ${c.user.firstName} ${c.user.lastName}, valable ${c.body.days} jours.` }, c.user.id); return { id, key }; } }),
+  route({ method: 'POST', path: '/admin/cles', tag: 'Administration', summary: 'Créer une clé d’API', access: { profil: 'admin.integrations' }, body: z.object({ name: z.string().trim().min(3).max(80), userId: z.string(), days: z.number().int().min(1).max(365).default(90) }), async handler(c) { const u = await c.db.one<any>(`select id, first_name, last_name, coalesce((select array_agg(distinct p) from user_roles ur join roles r on r.id = ur.role_id, unnest(r.permissions) p where ur.user_id = users.id), '{}') as permissions from users where id = $1 and active`, [c.body.userId]); if (!u) throw invalid('Compte inconnu ou inactif.'); if (u.permissions.some((p: Permission) => !c.user.permissions.has(p)) && !c.can('admin.roles')) throw new AppError(403, 'interdit', 'Ce compte a des droits supérieurs aux vôtres.'); const key = `${API_KEY_PREFIX}_${newToken()}`, id = newId('cle'); await c.db.insert('api_keys', { id, name: c.body.name, prefix: key.slice(0, 9), keyHash: await sha256(key), userId: u.id, createdBy: c.user.id, expiresAt: new Date(Date.now() + c.body.days * 86_400_000).toISOString() }); await log(c, 'creer', 'cle_api', id, `Clé d’API créée : ${c.body.name}, au nom ${ofName(`${u.firstName} ${u.lastName}`)}`); await notify(c.db, [u.id], { kind: 'securite', title: 'Une clé d’API agit en votre nom', body: `« ${c.body.name} », créée par ${c.user.firstName} ${c.user.lastName}, valable ${c.body.days} jours.` }, c.user.id); return { id, key }; } }),
   route({ method: 'DELETE', path: '/admin/cles/:id', tag: 'Administration', summary: 'Révoquer une clé d’API', access: { profil: 'admin.integrations' }, async handler(c) { if (!(await c.db.q(`update api_keys set revoked_at = now() where id = $1 and revoked_at is null returning id`, [c.params.id])).length) throw notFound('Clé'); await log(c, 'revoquer', 'cle_api', c.params.id!, 'Clé d’API révoquée'); } }),
 
   route({ method: 'GET', path: '/admin/referentiels/:nom', tag: 'Référentiels', summary: 'Lire un référentiel', access: { profil: ['admin.referentiels', 'admin.organisation', 'chiffrage.modifier'] }, handler: (c) => { const r = REFS[c.params.nom!]; if (!r) throw notFound('Référentiel'); return c.db.q(`select ${r.select ?? `d.* from ${r.table} d`} order by ${r.order.split(', ').map((x) => `d.${x}`).join(', ')}`); } }),
@@ -188,10 +202,21 @@ export const adminRoutes: Route[] = [
     async handler(c) { const p: unknown[] = [], $ = (v: unknown) => `$${p.push(v)}`, w = ['true'], q = c.query; if (q.q) w.push(`l.summary ilike ${$(`%${q.q}%`)}`); if (q.acteur) w.push(`l.actor_id = ${$(q.acteur)}`); if (q.objet) w.push(`l.object_type = ${$(q.objet)}`); if (q.affaire) w.push(`l.affair_id = ${$(q.affaire)}`); if (q.avant) w.push(`l.seq < ${$(q.avant)}`); /* Le détail d'une affaire peut contenir un prix : l'administrateur en voit la trace, pas le contenu. */ const rows = await c.db.q<any>(`select l.seq, l.at, l.actor_id, l.actor_label, l.action, l.object_type, l.object_id, l.affair_id, l.summary, l.request_id, left(l.hash, 12) as hash, case when l.affair_id is null then l.details end as details, a.reference from audit_log l left join affairs a on a.id = l.affair_id where ${w.join(' and ')} order by l.seq desc limit ${q.limite}`, p), can = (x: Permission) => c.user.permissions.has(x), see = seesOf(can); return rows.map((r) => (!r.affairId ? r : { ...r, summary: readable(r.objectType, can) ? redact(r.summary, see) : r.action })); },
   }),
   route({ method: 'GET', path: '/admin/journal/integrite', tag: 'Journaux', summary: 'Vérifier la chaîne du journal', access: { profil: 'admin.journaux' }, handler: (c) => verifyJournal(c.db) }),
-  route({ method: 'GET', path: '/admin/journal/export', tag: 'Journaux', summary: 'Exporter le journal (CSV)', access: { profil: 'admin.journaux' }, async handler(c) { const rows = await c.db.q<any>(`select l.seq, l.at, l.actor_label, l.action, l.object_type, l.object_id, a.reference, l.summary, l.hash from audit_log l left join affairs a on a.id = l.affair_id order by l.seq`), cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }, can = (x: Permission) => c.user.permissions.has(x), see = seesOf(can); return file(new TextEncoder().encode(`\ufeff${[['Numéro', 'Date', 'Auteur', 'Action', 'Objet', 'Identifiant', 'Affaire', 'Résumé', 'Empreinte'], ...rows.map((r) => [r.seq, formatDateTime(r.at), r.actorLabel, r.action, r.objectType, r.objectId, r.reference, !r.reference ? r.summary : readable(r.objectType, can) ? redact(r.summary, see) : r.action, r.hash])].map((l) => l.map(cell).join(';')).join('\r\n')}`), 'Journal BidOps.csv', 'text/csv; charset=utf-8'); } }),
+  route({ method: 'GET', path: '/admin/journal/export', tag: 'Journaux', summary: 'Exporter le journal (CSV)', access: { profil: 'admin.journaux' }, async handler(c) { const rows = await c.db.q<any>(`select l.seq, l.at, l.actor_label, l.action, l.object_type, l.object_id, a.reference, l.summary, l.hash from audit_log l left join affairs a on a.id = l.affair_id order by l.seq`), cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; }, can = (x: Permission) => c.user.permissions.has(x), see = seesOf(can); return file(new TextEncoder().encode(`\ufeff${[['Numéro', 'Date', 'Auteur', 'Action', 'Objet', 'Identifiant', 'Affaire', 'Résumé', 'Empreinte'], ...rows.map((r) => [r.seq, formatDateTime(r.at), r.actorLabel, r.action, r.objectType, r.objectId, r.reference, !r.reference ? r.summary : readable(r.objectType, can) ? redact(r.summary, see) : r.action, r.hash])].map((l) => l.map(cell).join(';')).join('\r\n')}`), 'Journal Adjugo.csv', 'text/csv; charset=utf-8'); } }),
   route({ method: 'GET', path: '/admin/travaux', tag: 'Travaux', summary: 'File des travaux', access: { profil: ['admin.journaux', 'admin.ia'] }, handler: (c) => c.db.q(`select j.id, j.type, j.status, j.attempts, j.max_attempts, j.progress, j.step, j.error, j.created_at, j.started_at, j.finished_at, a.reference, ${PERSON('u', 'person')} from jobs j left join affairs a on a.id = j.affair_id left join users u on u.id = j.created_by order by j.created_at desc limit 100`) }),
   route({ method: 'POST', path: '/admin/travaux/:id/relance', tag: 'Travaux', summary: 'Relancer un travail en échec', access: { profil: ['admin.journaux', 'admin.ia'] }, async handler(c) { if (!(await c.db.q(`update jobs set status = 'en_attente', attempts = 0, run_after = now(), error = null, finished_at = null where id = $1 and status = 'echec' returning id`, [c.params.id])).length) throw conflict('Seul un travail en échec se relance.'); await log(c, 'relancer', 'travail', c.params.id!, 'Travail relancé'); } }),
-  route({ method: 'GET', path: '/admin/sauvegarde', tag: 'Données', summary: 'Télécharger une sauvegarde complète (mode autonome)', access: { profil: 'admin.donnees' }, async handler(c) { if (c.host.mode !== 'navigateur') throw conflict('Sur un serveur, la sauvegarde se fait par pg_dump : voir le guide d’administration.'); return file(new TextEncoder().encode(JSON.stringify(await backup(c.db))), `BidOps sauvegarde ${new Date().toISOString().slice(0, 10)}.json`, 'application/json'); } }),
-  route({ method: 'POST', path: '/admin/restauration', tag: 'Données', summary: 'Restaurer une sauvegarde (mode autonome)', access: { profil: 'admin.donnees' }, upload: { fichier: 'Sauvegarde .json de la version autonome.' }, async handler(c) { if (c.host.mode !== 'navigateur') throw conflict('Sur un serveur, la restauration se fait par pg_restore.'); const f = (await c.request.formData()).get('fichier'); if (!(f instanceof File)) throw invalid('Aucun fichier reçu.'); let data: unknown; try { data = JSON.parse(await f.text()); } catch { throw invalid('Ce fichier n’est pas un JSON lisible.'); } const rows = await restore(c.db, data).catch((e) => { if (e instanceof AppError) throw e; throw invalid(`La sauvegarde n’a pas pu être restaurée, rien n’a été modifié : ${String(e?.message ?? e).slice(0, 160)}`); }); return { rows }; } }),
+  route({ method: 'GET', path: '/admin/sauvegarde', tag: 'Données', summary: 'Télécharger toutes les données de l’entreprise', access: { profil: 'admin.donnees' }, async handler(c) { await log(c, 'exporter', 'donnees', null, 'Sauvegarde complète téléchargée'); return file(new TextEncoder().encode(JSON.stringify(await backup(c.host, c.db))), `Adjugo ${c.host.tenant.slug} ${new Date().toISOString().slice(0, 10)}.json`, 'application/json'); } }),
+  route({
+    method: 'POST', path: '/admin/restauration', tag: 'Données', summary: 'Remplacer les données de l’entreprise par une sauvegarde', access: { profil: 'admin.donnees' }, always: true, upload: { fichier: 'Sauvegarde .json produite par Adjugo.', confirmation: 'Nom de l’entreprise, recopié pour confirmer.' },
+    async handler(c) {
+      const form = await c.request.formData(), f = form.get('fichier');
+      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
+      if (String(form.get('confirmation') ?? '').trim() !== c.host.tenant.name) throw invalid(`Recopiez le nom de l’entreprise, « ${c.host.tenant.name} », pour confirmer le remplacement de toutes ses données.`);
+      let data: unknown;
+      try { data = JSON.parse(await f.text()); } catch { throw invalid('Ce fichier n’est pas un JSON lisible.'); }
+      const rows = await restore(c.host, c.db, data).catch((e) => { if (e instanceof AppError) throw e; throw invalid(`La sauvegarde n’a pas pu être restaurée, rien n’a été modifié : ${String(e?.message ?? e).slice(0, 160)}`); });
+      return { rows };
+    },
+  }),
 ];
 export type { AiSettings };

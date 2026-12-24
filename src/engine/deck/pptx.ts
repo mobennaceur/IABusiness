@@ -68,7 +68,7 @@ export async function writeDeck(o: { template: Uint8Array; analysis: TemplateAna
   const media: Record<string, string> = {};
   for (const [key, img] of Object.entries(o.images)) {
     const ext = img.ext === 'jpeg' ? 'jpeg' : img.ext;
-    media[key] = `ppt/media/bidops-${key}.${ext}`;
+    media[key] = `ppt/media/adjugo-${key}.${ext}`;
     zip.file(media[key]!, img.bytes);
     if (!defaults.has(ext)) { const d = types.createElement('Default'); d.setAttribute('Extension', ext); d.setAttribute('ContentType', ext === 'svg' ? 'image/svg+xml' : `image/${ext}`); root.insertBefore(d, root.firstChild); defaults.add(ext); }
   }

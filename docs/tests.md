@@ -7,7 +7,7 @@ Relevé du 24 décembre 2026, version 1.0.0 : 269 tests sur les moteurs, l'API e
 ```bash
 npm test                                   # moteurs, API, serveur (environ deux minutes)
 npm run build:pages && npm run test:e2e    # parcours dans Chromium (environ quatre minutes)
-BIDOPS_TEST_PG=postgres://utilisateur:motdepasse@hote:5432/postgres npx vitest run tests/api
+ADJUGO_TEST_PG=postgres://utilisateur:motdepasse@hote:5432/postgres npx vitest run tests/api
 ```
 
 La dernière commande crée et supprime une base par fichier de test ; le compte doit pouvoir créer des bases. Pour les parcours, `CHROME=/chemin/vers/chrome` emploie un navigateur déjà installé. `ARPENTE=1 npm run test:e2e -- arpente` actionne en plus chaque bouton de chaque écran, en une heure environ.

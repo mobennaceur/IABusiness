@@ -22,7 +22,7 @@ export function Login({ state, onDone }: { state: any; onDone(): void }) {
   const people = (state.accounts ?? []).filter((a: any) => a.roleKey === role).sort((a: any, b: any) => +(b.lastName === FIRST[role]) - +(a.lastName === FIRST[role]));
   return <main className="flex min-h-dvh flex-col lg:flex-row">
     <section className="sur-nuit flex flex-col justify-between bg-nuit px-6 py-8 text-white lg:w-[38%] lg:max-w-xl lg:px-12 lg:py-12">
-      <div className="flex items-center gap-3"><Mark size={34} /><span className="etroit text-xl font-bold">BidOps</span></div>
+      <div className="flex items-center gap-3"><Mark size={34} /><span className="etroit text-xl font-bold">Adjugo</span></div>
       <div className="my-8 lg:my-0"><h1 className="max-w-[16ch] text-2xl lg:text-[2.5rem] lg:leading-[1.08]">De l’appel d’offres à la proposition remise</h1><p className="mt-4 max-w-[46ch] text-brume">Chaque exigence garde sa source, chaque tâche son responsable, chaque prix sa justification.</p><Chevrons /></div>
       <p className="text-xs text-brume/80">{state.firm?.name}{state.firm?.tagline ? `, ${state.firm.tagline.toLowerCase()}` : ''}. Version {state.version}.</p>
     </section>

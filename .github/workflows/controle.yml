@@ -16,11 +16,11 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: bidops
-          POSTGRES_PASSWORD: bidops
+          POSTGRES_USER: adjugo
+          POSTGRES_PASSWORD: adjugo
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U bidops"
+          --health-cmd "pg_isready -U adjugo"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
@@ -42,7 +42,7 @@ jobs:
       - name: API sur PostgreSQL
         run: npx vitest run tests/api
         env:
-          BIDOPS_TEST_PG: postgres://bidops:bidops@127.0.0.1:5432/postgres
+          ADJUGO_TEST_PG: postgres://adjugo:adjugo@127.0.0.1:5432/postgres
       - name: Parcours dans le navigateur
         run: npx playwright install --with-deps chromium && npm run test:e2e
       - uses: actions/upload-artifact@v7

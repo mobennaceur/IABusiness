@@ -6,18 +6,21 @@ import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { authenticate } from '../../api/kernel/auth.ts';
-import type { BlobStore } from '../../api/kernel/blobs.ts';
+import { COOKIE, identify, identifyOperator, PLATFORM_COOKIE } from '../../api/kernel/auth.ts';
+import { BLOB_KEY, type BlobStore } from '../../api/kernel/blobs.ts';
+import type { Core } from '../../api/kernel/core.ts';
 import { hashPassword, newId } from '../../api/kernel/crypto.ts';
-import type { Db } from '../../api/kernel/db.ts';
 import { openPglite, openPostgres } from '../../api/kernel/drivers.ts';
+import { openVault } from '../../api/kernel/vault.ts';
 import { AiGateway } from '../../api/modules/ai/gateway.ts';
+import { provisionTenant, slugOf } from '../../api/modules/platform/provision.ts';
 import { weakness } from '../../api/modules/session.ts';
 import { boot, scheduleAlerts } from '../install.ts';
+import { smtpMailer } from './mail.ts';
 
 // Une variable laissée vide, comme dans un fichier .env à compléter, vaut une variable absente.
 const env = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== '')) as NodeJS.ProcessEnv, here = dirname(fileURLToPath(import.meta.url)), first = (...p: string[]) => p.map((x) => resolve(here, x)).find(existsSync) ?? resolve(here, p[0]!);
-const WEB = first('web', '../../../dist/web'), PUBLIC = first('web', '../../../public'), MIGRATIONS = first('migrations', '../../db/migrations'), PORT = +(env.PORT ?? 8080), DEMO = env.BIDOPS_DEMO === '1', DATA = env.BIDOPS_DATA ?? '.data', MAX_BODY = 60 * 1024 * 1024;
+const WEB = first('web', '../../../dist/web'), PUBLIC = first('web', '../../../public'), MIGRATIONS = first('migrations', '../../db/migrations'), PORT = +(env.PORT ?? 8080), DEMO = env.ADJUGO_DEMO === '1', DATA = env.ADJUGO_DATA ?? '.data', MAX_BODY = 60 * 1024 * 1024;
 
 /** Sans identification, seul un corps de connexion est attendu ; un JSON reste court, un envoi de fichiers peut être lourd. */
 const SMALL_BODY = 16 * 1024, JSON_BODY = 8 * 1024 * 1024;
@@ -33,29 +36,43 @@ async function readUpTo(r: Request, max: number): Promise<Uint8Array<ArrayBuffer
   return out;
 }
 
-/** Fichiers sur disque, rangés par préfixe et nommés au hasard. */
+/** Fichiers sur disque : un dossier par entreprise, puis par préfixe, noms tirés au hasard. L'entreprise vient de la portée de la base, pas de la clé demandée. */
 function fileBlobs(root: string): BlobStore {
-  const path = (key: string) => { if (!/^blob_[0-9a-z]+$/.test(key)) throw new Error('Clé de fichier invalide'); return join(root, key.slice(5, 7), key); };
+  const path = (tenant: string, key: string) => { if (!BLOB_KEY.test(key)) throw new Error('Clé de fichier invalide'); return join(root, tenant, key.slice(5, 7), key); };
   return {
-    async put(_db, bytes) { const key = newId('blob'), p = path(key); await mkdir(dirname(p), { recursive: true }); await writeFile(`${p}.tmp`, bytes, { mode: 0o600 }); await rename(`${p}.tmp`, p); return key; },
-    async get(_db, key) { return new Uint8Array(await readFile(path(key))); },
+    async put(db, bytes, wanted) { const free = wanted && BLOB_KEY.test(wanted) && !existsSync(path(db.tenant, wanted)), key = free ? wanted : newId('blob'), p = path(db.tenant, key); await mkdir(dirname(p), { recursive: true }); await writeFile(`${p}.tmp`, bytes, { mode: 0o600 }); await rename(`${p}.tmp`, p); return key; },
+    async get(db, key) { return new Uint8Array(await readFile(path(db.tenant, key))); },
   };
 }
-/** Premier administrateur : créé une seule fois, à partir de l'environnement ou d'un mot de passe tiré au hasard et affiché au démarrage. */
-async function firstAdmin(db: Db): Promise<void> {
-  if (await db.one(`select 1 from users limit 1`)) return;
-  const email = (env.BIDOPS_ADMIN_EMAIL ?? 'admin@localhost').toLowerCase(), given = env.BIDOPS_ADMIN_PASSWORD, password = given ?? randomBytes(12).toString('base64url'), weak = given ? weakness(given, email) : null, id = newId('usr');
-  if (weak) throw new Error(`BIDOPS_ADMIN_PASSWORD refusé : ${weak}`);
-  await db.insert('users', { id, email, firstName: 'Administrateur', lastName: 'BidOps', passwordHash: await hashPassword(password), mustChangePassword: !given });
-  await db.q(`insert into user_roles (user_id, role_id) select $1, id from roles where key = 'administrateur'`, [id]);
-  console.log(given ? `Compte administrateur créé : ${email}` : `Compte administrateur créé : ${email}\nMot de passe provisoire, affiché une seule fois : ${password}`);
+/**
+ * Premier démarrage : le propriétaire de la plateforme, et une première entreprise si ADJUGO_ORGANISATION la nomme.
+ * Le mot de passe vient de l'environnement, ou il est tiré au hasard et affiché une seule fois.
+ */
+async function firstAccounts(core: Core): Promise<void> {
+  const db = core.platform;
+  if (await db.one(`select 1 from platform_users limit 1`)) return;
+  const email = (env.ADJUGO_ADMIN_EMAIL ?? 'admin@localhost').toLowerCase(), given = env.ADJUGO_ADMIN_PASSWORD, password = given ?? randomBytes(12).toString('base64url'), weak = given ? weakness(given, email) : null;
+  if (weak) throw new Error(`ADJUGO_ADMIN_PASSWORD refusé : ${weak}`);
+  const passwordHash = await hashPassword(password), who = { email, firstName: env.ADJUGO_ADMIN_FIRST_NAME ?? 'Administrateur', lastName: env.ADJUGO_ADMIN_LAST_NAME ?? 'principal', passwordHash, mustChangePassword: !given };
+  await db.insert('platform_users', { id: newId('exp'), ...who, role: 'proprietaire' });
+  const name = env.ADJUGO_ORGANISATION;
+  if (name) {
+    const { host, base } = await provisionTenant(core, { name, slug: slugOf(name), status: 'active' }), id = newId('usr');
+    await host.db.tx(async (t) => { await t.insert('users', { id, ...who }); await t.insert('user_roles', { userId: id, roleId: base.roles.administrateur }); });
+  }
+  console.log(`${name ? `Entreprise créée : ${name}. ` : ''}Compte d’administration créé : ${email}${given ? '' : `\nMot de passe provisoire, affiché une seule fois : ${password}`}`);
 }
 
 const driver = env.DATABASE_URL ? await openPostgres(env.DATABASE_URL) : (await mkdir(DATA, { recursive: true }), await openPglite(join(DATA, 'base')));
 const migrations: Record<string, string> = {};
 for (const f of await readdir(MIGRATIONS)) if (f.endsWith('.sql')) migrations[f.replace(/\.sql$/, '')] = await readFile(join(MIGRATIONS, f), 'utf8');
-const { host, api, runner, fresh } = await boot({ mode: 'serveur', demo: DEMO, driver, migrations, ai: new AiGateway(env.ANTHROPIC_API_KEY ?? null, false), asset: async (n) => new Uint8Array(await readFile(join(PUBLIC, n))), blobs: env.BIDOPS_FILES ? fileBlobs(resolve(env.BIDOPS_FILES)) : undefined, report: (p, s) => { if (p % 10 === 0 || p > 90) console.log(`Préparation ${p} % : ${s}`); } });
-if (!DEMO || fresh) await firstAdmin(host.db);
+const { core, api, runner } = await boot({
+  mode: 'serveur', showcase: DEMO, driver, migrations, ai: new AiGateway(env.ANTHROPIC_API_KEY ?? null, false), origin: (env.ADJUGO_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ''), loops: env.DATABASE_URL ? +(env.ADJUGO_WORKERS ?? 2) : 1,
+  asset: async (n) => new Uint8Array(await readFile(join(PUBLIC, n))), blobs: env.ADJUGO_FILES ? fileBlobs(resolve(env.ADJUGO_FILES)) : undefined,
+  vault: env.ADJUGO_SECRET_KEY ? await openVault(env.ADJUGO_SECRET_KEY, env.ADJUGO_SECRET_KEY_PREVIOUS) : undefined, mail: env.ADJUGO_SMTP_URL ? smtpMailer(env.ADJUGO_SMTP_URL, env.ADJUGO_MAIL_FROM ?? 'ne-pas-repondre@localhost') : undefined,
+  report: (p, s) => { if (p % 10 === 0 || p > 90) console.log(`Préparation ${p} % : ${s}`); },
+});
+await firstAccounts(core);
 
 /* ---------- Limites de débit, par adresse ---------- */
 const hits = new Map<string, { n: number; until: number }>();
@@ -69,21 +86,21 @@ const app = new Hono<{ Bindings: { incoming: import('node:http').IncomingMessage
 app.use('*', async (c, next) => {
   await next();
   for (const [k, v] of Object.entries(SECURITY)) if (!c.res.headers.has(k)) c.res.headers.set(k, v);
-  if (env.BIDOPS_HTTPS === '1') c.res.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
+  if (env.ADJUGO_HTTPS === '1') c.res.headers.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
 });
-app.get('/sante', async (c) => { try { await host.db.one('select 1 as ok'); const late = await host.db.one<any>(`select count(*)::int as n from jobs where status = 'en_attente' and run_after < now() - interval '10 minutes'`); return c.json({ statut: 'ok', version: host.version, travauxEnRetard: late!.n }); } catch { return c.json({ statut: 'base indisponible' }, 503); } });
+app.get('/sante', async (c) => { try { await core.platform.one('select 1 as ok'); const late = await core.platform.one<any>(`select count(*)::int as n from jobs where status = 'en_attente' and run_after < now() - interval '10 minutes'`); return c.json({ statut: 'ok', version: core.version, travauxEnRetard: late!.n }); } catch { return c.json({ statut: 'base indisponible' }, 503); } });
 app.all('/api/*', async (c) => {
-  // L'adresse vient de la connexion ; l'en-tête d'un mandataire n'est cru que si BIDOPS_PROXY le déclare.
-  const ip = (env.BIDOPS_PROXY === '1' && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()) || c.env.incoming.socket.remoteAddress || 'inconnue', path = new URL(c.req.url).pathname;
-  if (limited(`t|${ip}`, 900, 60) || (path.startsWith('/api/session') && c.req.method === 'POST' && limited(`s|${ip}`, 12, 60))) return c.json({ code: 'debit', message: 'Trop de requêtes. Patientez une minute.' }, 429);
-  const headers = new Headers(c.req.raw.headers), claimed = headers.has('authorization') || /bidops_session=/.test(headers.get('cookie') ?? ''), length = headers.get('content-length'), heavy = length === null ? !!c.req.raw.body : +length > SMALL_BODY,
+  // L'adresse vient de la connexion ; l'en-tête d'un mandataire n'est cru que si ADJUGO_PROXY le déclare.
+  const ip = (env.ADJUGO_PROXY === '1' && c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim()) || c.env.incoming.socket.remoteAddress || 'inconnue', path = new URL(c.req.url).pathname;
+  if (limited(`t|${ip}`, 900, 60) || (/^\/api\/(?:plateforme\/)?session/.test(path) && c.req.method === 'POST' && limited(`s|${ip}`, 12, 60))) return c.json({ code: 'debit', message: 'Trop de requêtes. Patientez une minute.' }, 429);
+  const headers = new Headers(c.req.raw.headers), claimed = headers.has('authorization') || [COOKIE, PLATFORM_COOKIE].some((n) => (headers.get('cookie') ?? '').includes(`${n}=`)), length = headers.get('content-length'), heavy = length === null ? !!c.req.raw.body : +length > SMALL_BODY,
     // Un jeton présenté n'ouvre un envoi lourd qu'une fois retrouvé : un cookie inventé ne suffit pas.
-    known = claimed && (!heavy || (await authenticate(host.db, new Request(c.req.url, { headers })).then(() => true, () => false))), max = !known ? SMALL_BODY : /^multipart\//.test(headers.get('content-type') ?? '') ? MAX_BODY : JSON_BODY;
+    known = claimed && (!heavy || (await (path.startsWith('/api/plateforme/') ? identifyOperator : identify)(core, new Request(c.req.url, { headers })).then(() => true, () => false))), max = !known ? SMALL_BODY : /^multipart\//.test(headers.get('content-type') ?? '') ? MAX_BODY : JSON_BODY;
   const body = await readUpTo(c.req.raw, max);
   if (body === null) return c.json({ code: 'taille', message: `Envoi trop volumineux : ${max >= 1024 * 1024 ? `${max / 1024 / 1024} Mo` : `${max / 1024} Ko`} au maximum.` }, 413);
   headers.set('x-client-ip', ip);
   // Derrière un mandataire HTTPS, le cookie de session est marqué « Secure » ; sans mandataire déclaré, l'en-tête reçu n'est pas cru.
-  if (env.BIDOPS_HTTPS === '1') headers.set('x-forwarded-proto', 'https'); else if (env.BIDOPS_PROXY !== '1') headers.delete('x-forwarded-proto');
+  if (env.ADJUGO_HTTPS === '1') headers.set('x-forwarded-proto', 'https'); else if (env.ADJUGO_PROXY !== '1') headers.delete('x-forwarded-proto');
   headers.delete('content-length'); headers.delete('transfer-encoding');
   return api.fetch(new Request(c.req.url, { method: c.req.method, headers, body: body.length ? body : undefined }));
 });
@@ -95,8 +112,8 @@ app.get('*', async (c) => {
   return c.body(await readFile(file), 200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream', 'cache-control': /\/assets\//.test(wanted) ? 'public, max-age=31536000, immutable' : 'no-cache' });
 });
 
-const server = serve({ fetch: app.fetch, port: PORT, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`BidOps ${host.version} écoute sur le port ${PORT} (${env.DATABASE_URL ? 'PostgreSQL' : `base embarquée, dossier ${DATA}`}${DEMO ? ', démonstration' : ''})`));
-const alerts = setInterval(() => { scheduleAlerts(host).catch((e) => console.error('[alertes]', e)); }, 15 * 60_000);
-scheduleAlerts(host).catch((e) => console.error('[alertes]', e));
+const server = serve({ fetch: app.fetch, port: PORT, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`Adjugo ${core.version} écoute sur le port ${PORT} (${env.DATABASE_URL ? 'PostgreSQL' : `base embarquée, dossier ${DATA}`}${DEMO ? ', démonstration' : ''})`));
+const alerts = setInterval(() => { scheduleAlerts(core).catch((e) => console.error('[alertes]', e)); }, 15 * 60_000);
+scheduleAlerts(core).catch((e) => console.error('[alertes]', e));
 let closing = false;
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); runner.stop(); server.close(() => { runner.idle().then(() => host.db.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); runner.stop(); server.close(() => { runner.idle().then(() => core.root.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });

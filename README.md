@@ -1,4 +1,4 @@
-# BidOps
+# Adjugo
 
 Plateforme de réponse aux RFI, RFP et RFQ pour un cabinet de conseil et d'ingénierie informatique. Elle conduit une affaire du dossier brut à la proposition chiffrée, validée et prête à remettre, puis en tire les enseignements.
 
@@ -28,7 +28,7 @@ En équipe, avec un serveur et PostgreSQL :
 
 ```bash
 npm run build
-DATABASE_URL=postgres://… BIDOPS_ADMIN_EMAIL=… BIDOPS_ADMIN_PASSWORD=… npm start
+DATABASE_URL=postgres://… ADJUGO_ADMIN_EMAIL=… ADJUGO_ADMIN_PASSWORD=… npm start
 ```
 
 Node.js 22 ou plus récent. Détails, variables et conteneur : [docs/deploiement.md](docs/deploiement.md).

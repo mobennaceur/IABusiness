@@ -1,5 +1,5 @@
 {
-  "name": "bidops",
+  "name": "adjugo",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "dev:web": "VITE_HOST=server vite",
-    "dev:server": "BIDOPS_DEMO=1 tsx watch src/hosts/node/server.ts",
+    "dev:server": "ADJUGO_DEMO=1 tsx watch src/hosts/node/server.ts",
     "build": "npm run build:web && npm run build:server",
     "build:web": "VITE_HOST=server vite build --outDir dist/web",
     "build:server": "esbuild src/hosts/node/server.ts --bundle --platform=node --target=node22 --format=esm --packages=external --alias:@shared=./src/shared --alias:@engine=./src/engine --outfile=dist/server.js && mkdir -p dist/migrations && cp src/db/migrations/*.sql dist/migrations/",
@@ -34,6 +34,7 @@
     "hono": "^5.0.5",
     "jszip": "^3.10.2",
     "lucide-react": "^1.96.0",
+    "nodemailer": "^11.1.0",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "react": "^19.3.1",
@@ -46,6 +47,7 @@
     "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

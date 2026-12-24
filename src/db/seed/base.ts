@@ -7,10 +7,10 @@ import type { Db } from '../../api/kernel/db.ts';
 import { ACTIVITIES, DEFAULT_SETTINGS, DIVISIONS, EFFORT_REFS, INTEGRATIONS, POLICIES, PROFILES, SERVICES } from './reference.ts';
 
 export interface BaseIds { divisions: Record<string, string>; activities: Record<string, string>; roles: Record<string, string>; profiles: Record<string, string> }
-export async function installBase(db: Db, template: Uint8Array): Promise<BaseIds> {
+export async function installBase(db: Db, template: Uint8Array, firm = 'Votre entreprise'): Promise<BaseIds> {
   const ids: BaseIds = { divisions: {}, activities: {}, roles: {}, profiles: {} };
   await db.tx(async (t) => {
-    await t.insert('settings', [...Object.entries(DEFAULT_SETTINGS), ['matching', DEFAULT_WEIGHTS] as const].map(([key, value]) => ({ key, value })));
+    await t.insert('settings', [...Object.entries({ ...DEFAULT_SETTINGS, cabinet: { ...DEFAULT_SETTINGS.cabinet, name: firm } }), ['matching', DEFAULT_WEIGHTS] as const].map(([key, value]) => ({ key, value })));
     await t.insert('divisions', DIVISIONS.map((d, position) => ({ id: (ids.divisions[d.key] = newId('div')), code: d.code, name: d.name, position })));
     await t.insert('activities', ACTIVITIES.map((a, position) => ({ id: (ids.activities[a.key] = newId('act')), key: a.key, name: a.name, divisionId: ids.divisions[a.division], color: a.color, description: a.description, position })));
     await t.insert('roles', Object.entries(DEFAULT_ROLES).map(([key, r]) => ({ id: (ids.roles[key] = newId('rol')), key, name: r.name, description: r.description, system: true, permissions: [...new Set(r.permissions)] })));
@@ -19,7 +19,7 @@ export async function installBase(db: Db, template: Uint8Array): Promise<BaseIds
     await t.insert('service_catalog', SERVICES.map((s, position) => ({ id: newId('srv'), ...s, position })));
     await t.insert('approval_policies', POLICIES.map((p, position) => ({ id: newId('cir'), ...p, position })));
     await t.insert('integrations', INTEGRATIONS.map((i) => ({ id: newId('int'), ...i })));
-    await t.insert('deck_templates', { id: newId('mdl'), name: 'Modèle BidOps', description: 'Modèle livré avec l’application : bleu nuit et bleu marine, Open Sans.', isDefault: true, analysis: await analyzeTemplate(template) });
+    await t.insert('deck_templates', { id: newId('mdl'), name: 'Modèle Adjugo', description: 'Modèle livré avec l’application : bleu nuit et bleu marine, Open Sans.', isDefault: true, analysis: await analyzeTemplate(template) });
   });
   return ids;
 }
