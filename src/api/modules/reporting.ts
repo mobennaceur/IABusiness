@@ -6,6 +6,7 @@ import { addDays, businessDaysBetween, dayOf, diffDays, formatDay, maxDay, minDa
 import { fullName, round } from '@shared/format.ts';
 import { writeWorkbook, type Cell, type Style } from '@engine/xlsx.ts';
 import { firmTask, rightsOn } from '../kernel/access.ts';
+import { meter } from '../kernel/tenancy.ts';
 import { forbidden, invalid } from '../kernel/errors.ts';
 import { file, route, type Ctx, type Route } from '../kernel/route.ts';
 import { listAffairs } from './affairs.ts';
@@ -96,6 +97,7 @@ export const reportingRoutes: Route[] = [
         sheet('Activités', [[{ v: 'Activités mobilisées par les affaires ouvertes', s: { bold: true, size: 14 } }], [], head(['Activité', 'Affaires', 'Contributions ouvertes', 'En retard', 'Jours restants']), ...d.byActivity.map((x: any): Cell[] => [{ v: x.label, s: T }, { v: x.affairs, s: T }, { v: x.tasks, s: T }, { v: x.late, s: T }, { v: x.days, s: T }])], [34, 12, 22, 12, 16]),
         sheet('Résultats', [[{ v: 'Résultats par mois', s: { bold: true, size: 14 } }], [], head(['Mois', 'Remises', 'Gagnées', 'Perdues', 'Montant gagné']), ...d.months.map((m: any) => [{ v: m.month, s: T }, { v: m.sent, s: T }, { v: m.won, s: T }, { v: m.lost, s: T }, { v: d.seePrice ? m.amountWon : null, s: E }])], [14, 12, 12, 12, 18]),
       ], { title: `Pilotage ${d.label}`, author: (await firm(c.db)).name });
+      await meter(c.db, 'exports');
       return file(bytes, `Pilotage ${d.label} ${d.to}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     },
   }),

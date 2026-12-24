@@ -4,6 +4,7 @@ import { BRAND } from '@shared/brand.ts';
 import { MAIL_TOPICS, type MailTopic } from '@shared/letters.ts';
 import { ofName } from '@shared/format.ts';
 import { firmTask, visibleSql } from '../kernel/access.ts';
+import { keepFile } from '../kernel/blobs.ts';
 import { COOKIE, openSession, SESSION_HOURS, type SignInMethod } from '../kernel/auth.ts';
 import type { Core, Host } from '../kernel/core.ts';
 import { hashPassword, newToken, sha256, verifyPassword } from '../kernel/crypto.ts';
@@ -171,7 +172,7 @@ export const sessionRoutes: Route[] = [
     const bytes = new Uint8Array(await f.arrayBuffer());
     if (bytes.length > 2 * 1024 * 1024) throw invalid('Image trop lourde : 2 Mo au plus.');
     if (!imageType(bytes)) throw invalid('Format non reconnu : PNG, JPEG ou WebP attendu.');
-    await c.db.update('users', c.user.id, { photoKey: await c.host.blobs.put(c.db, bytes) });
+    await c.db.update('users', c.user.id, { photoKey: await keepFile(c.host, c.db, bytes) });
   } }),
   route({ method: 'DELETE', path: '/moi/photo', tag: 'Session', summary: 'Retirer sa photo', access: 'connecte', async handler(c) { await c.db.update('users', c.user.id, { photoKey: null }); } }),
   route({ method: 'GET', path: '/personnes/:id/photo', tag: 'Session', summary: 'Photo d’une personne de l’entreprise', access: 'connecte', async handler(c) { const u = await c.db.one<any>(`select photo_key from users where id = $1`, [c.params.id]); if (!u?.photoKey) throw notFound('Photo'); const b = await c.host.blobs.get(c.db, u.photoKey); return file(b, 'photo', imageType(b) ?? 'application/octet-stream', true); } }),

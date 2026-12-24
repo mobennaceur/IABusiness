@@ -104,13 +104,14 @@ export type ReviewStatus = 'propose' | 'accepte' | 'corrige' | 'rejete';
 export const REVIEW_STATUSES: Record<ReviewStatus, string> = { propose: 'À revoir', accepte: 'Retenu', corrige: 'Corrigé', rejete: 'Écarté' };
 
 /** Qui a produit la donnée. Affiché partout où un contenu n'a pas été saisi par une personne. */
-export type Origin = 'claude' | 'regles' | 'humain' | 'import' | 'rex';
+export type Origin = 'claude' | 'regles' | 'humain' | 'import' | 'rex' | 'agent';
 export const ORIGINS: Record<Origin, { label: string; help: string }> = {
   claude: { label: 'Claude', help: 'Produit par un modèle Claude, à relire' },
   regles: { label: 'Règles', help: 'Produit par le moteur de règles, sans modèle de langage' },
   humain: { label: 'Saisi', help: 'Saisi ou réécrit par une personne' },
   import: { label: 'Importé', help: 'Repris d’un fichier importé' },
   rex: { label: 'REX', help: 'Issu d’un retour d’expérience' },
+  agent: { label: 'Agent', help: 'Proposé par un agent IA, accepté par une personne' },
 };
 
 /* ---------- Tâches ---------- */

@@ -24,9 +24,11 @@ export function checkAct(act: Act): void {
   const r = hit.route.body?.safeParse(act.body); if (r && !r.success) throw new AppError(400, 'proposition', r.error.issues.slice(0, 4).map((i) => `${i.path.join('.')} : ${i.message}`).join(' ; '));
 }
 
+/** Nombre de décisions qu'une mission peut demander à une personne. */
+export const MAX_PROPOSALS = 25;
 export class Desk {
   readonly db: Db; readonly path: string;
-  proposed = 0; skipped = 0; tools = 0;
+  proposed = 0; skipped = 0; capped = 0; tools = 0;
   private position = 0; private kept = new Set<string>(); private asked?: Promise<Principal | undefined>;
   constructor(readonly host: Host, readonly affair: Affair, readonly agent: AgentKey | 'assistant', readonly runId: string, readonly userId: string | null, readonly instruction: string | null, private toolbox: Map<string, Tool>) { this.db = host.db; this.path = `/affaires/${affair.id}`; }
 
@@ -52,6 +54,8 @@ export class Desk {
   /** Dépose une proposition. Rend ce qu'il en est : nouvelle, déjà en attente, ou déjà tranchée par quelqu'un. */
   async propose(p: Draft): Promise<string> {
     checkAct(p.act);
+    // Au-delà, personne ne lit : les premières propositions, les plus importantes, comptent seules.
+    if (this.proposed >= MAX_PROPOSALS) { this.capped++; return `limite de ${MAX_PROPOSALS} propositions atteinte pour cette mission`; }
     const same = await this.db.one<any>(`select id, status, run_id from agent_proposals where affair_id = $1 and kind = $2 and key = $3 order by created_at desc limit 1`, [this.affair.id, p.kind, p.key]);
     this.kept.add(`${p.kind}:${p.key}`);
     if (same && same.status !== 'perimee') { this.skipped++; if (same.status === 'proposee') await this.db.update('agent_proposals', same.id, { title: truncate(p.title, 200), detail: p.detail, payload: { act: p.act, view: p.view ?? null }, sources: p.sources ?? [] }); return same.status === 'proposee' ? 'déjà proposée' : same.status === 'acceptee' ? 'déjà acceptée' : 'déjà refusée'; }

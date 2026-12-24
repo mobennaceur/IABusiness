@@ -12,16 +12,19 @@ import { agentSettings, launch, launchTeam } from './runner.ts';
 import { toolsOf } from './tools.ts';
 
 const feature = 'agents' as const, tag = 'Agents IA', use = { affaire: 'agent.utiliser' as const }, key = z.enum(AGENT_KEYS as [AgentKey, ...AgentKey[]]);
-const RUN = `r.id, r.parent_id, r.affair_id, r.agent, r.trigger, r.instruction, r.target, r.status, r.engine, r.model, r.summary, r.stats, r.error, r.input_tokens, r.output_tokens, r.cost_usd, r.created_at, r.started_at, r.finished_at, ${PERSON('u', 'author')}`;
+const RUN = `r.id, r.parent_id, r.affair_id, r.agent, r.trigger, r.instruction, r.target, r.status, r.engine, r.model, r.summary, r.opinion, r.checks, r.stats, r.error, r.input_tokens, r.output_tokens, r.cost_usd, r.created_at, r.started_at, r.finished_at, ${PERSON('u', 'author')}`;
 const PROPOSAL = `p.id, p.run_id, p.affair_id, p.agent, p.kind, p.title, p.detail, p.payload, p.sources, p.confidence, p.status, p.result, p.decision_note, p.created_at, p.decided_at, r.engine, ${PERSON('d', 'decider')}`;
 /** Lire le dossier et bâtir le plan demandent le droit de piloter l'affaire. */
 const mayLaunch = (c: Ctx<any, any>, agents: AgentKey[]) => { if (agents.some((a) => a === 'analyse' || a === 'plan') && !c.can('analyse.lancer')) throw forbidden('Lancer l’analyse ou le plan revient à la personne qui porte l’affaire.'); };
 const seeCosts = (c: Ctx<any, any>, rows: any[]) => (c.user.permissions.has('agent.superviser') ? rows : rows.map(({ costUsd: _c, inputTokens: _i, outputTokens: _o, ...r }) => r));
 
+const MADE: Record<string, string> = { risque: 'findings', question: 'client_questions', tache: 'tasks' };
 /** Exécute l'appel gardé dans la proposition, avec les droits de la personne qui décide. */
 async function decide(c: Ctx<any, any>, p: any, accept: boolean, note: string | null, changes: Record<string, unknown> | null): Promise<unknown> {
   if (p.status !== 'proposee') throw conflict(p.status === 'perimee' ? 'Cette proposition n’est plus d’actualité : le dossier a changé.' : 'Cette proposition est déjà décidée.');
   const act = (p.payload as { act: Act }).act; let result: any = null; if (accept) result = (await c.call(act.method, act.path, { ...act.body, ...(changes ?? {}) })) ?? null;
+  // Ce qu'un agent a écrit garde son origine après l'accord d'une personne.
+  const made = MADE[p.kind]; if (accept && made && result?.id) await c.db.update(made, result.id, { origin: 'agent' });
   await c.db.update('agent_proposals', p.id, { status: accept ? 'acceptee' : 'refusee', decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: note, result, ...(changes && accept ? { payload: { ...p.payload, act: { ...act, body: { ...act.body, ...changes } }, changed: Object.keys(changes) } } : {}) });
   await journal(c.db, c.user, { action: accept ? 'accepter' : 'refuser', objectType: 'proposition_agent', objectId: p.id, affairId: p.affairId, summary: `${PROPOSAL_KINDS[p.kind as 'tache'].label} de « ${AGENTS[p.agent as AgentKey]?.name ?? 'l’assistant'} » ${accept ? 'acceptée' : 'refusée'} : ${truncate(p.title, 140)}`, details: { note, modifiee: changes ? Object.keys(changes) : [] } }, c.requestId); return result;
 }
@@ -61,7 +64,7 @@ export const agentRoutes: Route[] = [
   route({ method: 'GET', path: '/agents/supervision', tag, feature, summary: 'Exécutions, consommation, erreurs et utilité des agents', access: { profil: 'agent.superviser' }, query: z.object({ jours: z.coerce.number().int().min(1).max(365).default(30) }), async handler(c) {
     const n = [c.query.jours], since = `now() - make_interval(days => $1)`, status = await c.host.ai.status(c.db, 'agents');
     return {
-      days: c.query.jours, budget: { spent: status.spentUsd, limit: status.settings.monthlyBudgetUsd, ready: status.ready, reason: status.reason },
+      days: c.query.jours, budget: { spent: status.spentUsd, limit: status.budgetUsd, ready: status.ready, reason: status.reason },
       agents: await c.db.q(`select r.agent, count(*)::int as runs, count(*) filter (where r.status = 'terminee')::int as ok, count(*) filter (where r.status = 'echec')::int as failed, count(*) filter (where r.engine = 'modele')::int as with_model, avg(extract(epoch from r.finished_at - r.started_at)) filter (where r.finished_at is not null)::float8 as seconds, sum(r.input_tokens + r.output_tokens)::int as tokens, sum(r.cost_usd)::float8 as cost, (select count(*)::int from agent_proposals p where p.agent = r.agent and p.created_at > ${since}) as proposed, (select count(*)::int from agent_proposals p where p.agent = r.agent and p.created_at > ${since} and p.status = 'acceptee') as accepted, (select count(*)::int from agent_proposals p where p.agent = r.agent and p.created_at > ${since} and p.status = 'refusee') as refused from agent_runs r where r.created_at > ${since} and r.agent <> 'equipe' group by r.agent order by runs desc`, n),
       models: await c.db.q(`select coalesce(provider, 'Claude') as provider, model, purpose, count(*)::int as calls, count(*) filter (where status <> 'ok')::int as errors, sum(input_tokens)::int as input, sum(cached_tokens)::int as cached, sum(output_tokens)::int as output, sum(cost_usd)::float8 as cost, avg(duration_ms)::float8 as ms from ai_calls where at > ${since} group by 1, 2, 3 order by cost desc, calls desc`, n),
       daily: await c.db.q(`select d::date as day, (select count(*)::int from agent_runs r where r.agent <> 'equipe' and r.created_at >= d and r.created_at < d + interval '1 day') as runs, (select coalesce(sum(cost_usd), 0)::float8 from ai_calls x where x.at >= d and x.at < d + interval '1 day') as cost from generate_series(date_trunc('day', ${since}) + interval '1 day', date_trunc('day', now()), interval '1 day') d`, n),

@@ -25,7 +25,9 @@ create table agent_runs (
   status text not null default 'en_attente' check (status in ('en_attente', 'en_cours', 'terminee', 'echec', 'annulee')),
   engine text not null default 'regles',
   model text,
-  summary text,
+  summary text, -- résultat établi par les outils
+  opinion text, -- bilan rédigé par un modèle de langage : un avis, montré à part
+  checks jsonb not null default '[]', -- chiffres et dates de cet avis que les lectures ne confirment pas
   stats jsonb not null default '{}',
   error text,
   input_tokens int not null default 0,
@@ -97,6 +99,7 @@ create table assistant_messages (
   content text not null,
   sources jsonb not null default '[]',
   steps jsonb not null default '[]',
+  checks jsonb not null default '[]', -- chiffres, dates ou renvois que les lectures ne confirment pas
   engine text,
   created_at timestamptz not null default now()
 );

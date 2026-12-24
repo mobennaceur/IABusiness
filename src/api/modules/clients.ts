@@ -4,6 +4,7 @@ import { visibleSql } from '../kernel/access.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import { conflict, invalid, notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
+import { keepFile } from '../kernel/blobs.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { file, patchOf, route, type Route } from '../kernel/route.ts';
 import { listAffairs } from './affairs.ts';
@@ -71,7 +72,7 @@ export const clientRoutes: Route[] = [
       const bytes = new Uint8Array(await f.arrayBuffer());
       checkSignature(f.name, bytes);
       if (extension(f.name) === 'svg' && !plainSvg(bytes)) throw invalid('Ce SVG contient du code actif ou des éléments externes. Exportez une version simple ou un PNG.');
-      const documentId = newId('doc'), key = await c.host.blobs.put(c.db, bytes);
+      const documentId = newId('doc'), key = await keepFile(c.host, c.db, bytes);
       await c.db.insert('documents', { id: documentId, scope: 'client', clientId: client.id, kind: 'autre', name: `Logo ${client.name}`, createdBy: c.user.id });
       await c.db.insert('document_versions', { id: newId('ver'), documentId, version: 1, fileName: f.name, mime: mimeOf(f.name), size: bytes.length, sha256: await sha256(bytes), blobKey: key, parseStatus: 'sans_objet', createdBy: c.user.id });
       await c.db.update('clients', client.id, { logoDocumentId: documentId, logoSource: source, logoStatus: 'a_valider', logoValidatedBy: null, logoValidatedAt: null });

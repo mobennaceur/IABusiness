@@ -1,5 +1,6 @@
 /** Passerelle unique vers les modèles de langage : choix du fournisseur et du modèle, plafond de dépense, traçabilité, sorties structurées validées. Aucun autre module n'appelle une API de modèle. */
 import type { z } from 'zod';
+import { MODEL_PRICES, PURPOSES, type Purpose } from '@shared/models.ts';
 import { dropNulls, strictSchema } from '@engine/ai/schema.ts';
 import { PROMPT_VERSION } from '@engine/ai/prompts.ts';
 import type { Core, Host } from '../../kernel/core.ts';
@@ -9,13 +10,12 @@ import { AppError } from '../../kernel/errors.ts';
 import { FatalJobError } from '../../kernel/jobs.ts';
 import { anthropic, explain, openaiCompatible, type LlmMessage, type LlmProvider, type LlmReply, type ToolSpec } from './providers.ts';
 
-export type Purpose = 'analyse' | 'taches' | 'audit' | 'chiffrage' | 'redaction' | 'matching' | 'connaissance' | 'agents' | 'assistant';
-export const PURPOSES: Record<Purpose, string> = { analyse: 'Analyse documentaire', taches: 'Plan de travail', audit: 'Audit qualité', chiffrage: 'Aide au chiffrage', redaction: 'Rédaction et deck', matching: 'Lecture des missions', connaissance: 'Réutilisation des REX', agents: 'Missions d’agents', assistant: 'Assistant' };
+export { PURPOSES, type Purpose };
 /** `routes` : fournisseur de l'entreprise choisi pour un usage. Sans choix, le modèle de `models` part chez le fournisseur du serveur. */
 export interface AiSettings { enabled: boolean; monthlyBudgetUsd: number; models: Partial<Record<Purpose, string>>; prices: Record<string, [number, number]>; routes?: Partial<Record<Purpose, { provider: string; model: string }>>; embeddings?: { provider: string; model: string } | null }
 export interface AiRequest<T> { purpose: Purpose; system: string; /** Matière volumineuse, mise en cache entre deux appels. */ context?: string; prompt: string; schema: z.ZodType<T>; effort?: 'low' | 'medium' | 'high'; maxTokens?: number; affairId?: string | null; userId?: string | null; runId?: string | null }
 export type AiSource = 'serveur' | 'session' | 'entreprise';
-export interface AiStatus { ready: boolean; reason: string | null; source: AiSource | null; spentUsd: number; settings: AiSettings; model: string | null }
+export interface AiStatus { ready: boolean; reason: string | null; source: AiSource | null; spentUsd: number; /** Plafond appliqué : le plus bas de celui de l'entreprise et de celui de l'exploitant. */ budgetUsd: number; settings: AiSettings; model: string | null }
 export interface ProviderModel { id: string; /** Prix en dollars par million de jetons. */ input: number; output: number; embeddings?: boolean }
 interface Way { provider: LlmProvider; model: string; prices: [number, number]; source: AiSource }
 
@@ -50,13 +50,29 @@ export class AiGateway {
       const p = await db.one<any>(`select * from ai_providers where id = $1 and active`, [chosen.provider]);
       if (p) { const m = (p.models as ProviderModel[]).find((x) => x.id === chosen.model); return { provider: await this.open(p), model: chosen.model, prices: [m?.input ?? 0, m?.output ?? 0], source: 'entreprise' }; }
     }
-    const key = this.serverKey ?? this.sessionKey, model = settings.models[purpose] ?? settings.models.analyse ?? 'claude-opus-5-6';
-    return key ? { provider: anthropic({ key, browser: this.browser, ...this.options }), model, prices: settings.prices[model] ?? [0, 0], source: this.source! } : null;
+    const key = this.serverKey ?? this.sessionKey, model = settings.models[purpose] ?? settings.models.analyse ?? 'claude-opus-5-6', set = settings.prices[model] ?? [0, 0], list = this.serverKey ? (MODEL_PRICES[model] ?? [0, 0]) : [0, 0];
+    // La clé du serveur se paie au prix public : un prix saisi plus bas ferait passer sous le plafond une dépense bien réelle.
+    return key ? { provider: anthropic({ key, browser: this.browser, ...this.options }), model, prices: [Math.max(set[0], list[0]!), Math.max(set[1], list[1]!)], source: this.source! } : null;
+  }
+  /** Dépense du mois, plafond appliqué, et raison qui arrête tout appel : interrupteur de l'entreprise, son budget, ou la limite de l'exploitant. */
+  private async margin(db: Db, settings: AiSettings): Promise<{ spentUsd: number; budgetUsd: number; halt: string | null }> {
+    const spentUsd = await this.spent(db), cap = (await db.one<{ n: number | null }>(`select plafond($1, 'iaUsdMois') as n`, [db.tenant]))?.n ?? Infinity, budgetUsd = Math.min(settings.monthlyBudgetUsd, cap);
+    return { spentUsd, budgetUsd, halt: !settings.enabled ? 'L’usage de l’IA est désactivé en administration.' : spentUsd < budgetUsd ? null : cap < settings.monthlyBudgetUsd ? 'La limite mensuelle de dépense d’IA de votre abonnement est atteinte.' : 'Le budget mensuel d’IA est atteint.' };
+  }
+  /** Raison qui met en pause les appels d'un service de vecteurs, s'il y en a une. */
+  async paused(db: Db): Promise<string | null> { return (await this.margin(db, await this.settings(db))).halt; }
+  /** Vecteurs demandés à un service externe : même interrupteur, même plafond et même journal que les autres appels. */
+  async embed(db: Db, p: { name: string; kind: string; baseUrl: string | null; apiVersion: string | null; secret: string | null; models: ProviderModel[] }, model: string, texts: string[]): Promise<number[][]> {
+    const halt = await this.paused(db); if (halt) throw new AiUnavailable(halt);
+    const provider = await this.open(p), started = Date.now(); if (!provider.embed) throw new AppError(409, 'ia_erreur', `« ${p.name} » ne propose pas de vecteurs.`);
+    const write = (x: Record<string, unknown>) => db.insert('ai_calls', { id: newId('ia'), provider: provider.name, purpose: 'recherche', model, promptVersion: 'vecteurs', durationMs: Date.now() - started, ...x });
+    try { const r = await provider.embed(texts, model); await write({ inputTokens: r.tokens, cachedTokens: 0, outputTokens: 0, costUsd: (r.tokens * (p.models.find((m) => m.id === model)?.input ?? 0)) / 1e6, status: 'ok', requestId: r.requestId }); return r.vectors; }
+    catch (e) { const known = e instanceof AppError ? e : explain(e, p.name); await write({ status: 'erreur', error: known.message }); throw known; }
   }
   async status(db: Db, purpose: Purpose = 'analyse'): Promise<AiStatus> {
-    const settings = await this.settings(db), spentUsd = await this.spent(db), way = settings.enabled ? await this.way(db, purpose, settings).catch(() => null) : null;
-    const reason = !settings.enabled ? 'L’usage de l’IA est désactivé en administration.' : !way ? (this.browser ? 'Aucune clé d’API Claude n’est renseignée pour cette session.' : 'Aucun modèle n’est branché : ajoutez un fournisseur en administration, ou définissez ANTHROPIC_API_KEY sur le serveur.') : spentUsd >= settings.monthlyBudgetUsd ? 'Le budget mensuel d’IA est atteint.' : null;
-    return { ready: !reason, reason, source: way?.source ?? this.source, spentUsd, settings, model: way?.model ?? null };
+    const settings = await this.settings(db), { spentUsd, budgetUsd, halt } = await this.margin(db, settings), way = settings.enabled ? await this.way(db, purpose, settings).catch(() => null) : null;
+    const reason = !settings.enabled ? halt : !way ? (this.browser ? 'Aucune clé d’API Claude n’est renseignée pour cette session.' : 'Aucun modèle n’est branché : ajoutez un fournisseur en administration, ou définissez ANTHROPIC_API_KEY sur le serveur.') : halt;
+    return { ready: !reason, reason, source: way?.source ?? this.source, spentUsd, budgetUsd, settings, model: way?.model ?? null };
   }
 
   /** Un échange avec le modèle, compté et tracé. `converse` rend la réponse telle quelle ; `run` impose une forme et la contrôle. */

@@ -490,9 +490,13 @@ grant insert, update on usage_counters to app_entreprise;
 grant select (key, value) on platform_settings to app_entreprise;
 grant select on plans to app_entreprise;
 
+-- Plafond fixé par l'exploitant à une entreprise : le sien, sinon celui par défaut ; vide : aucun.
+create function plafond(entreprise text, cle text) returns double precision language sql stable security definer set search_path = public as $$
+  select case when t.quotas ? cle then (t.quotas->>cle)::float8 else (select (value->>cle)::float8 from platform_settings where key = 'quotas') end from tenants t where t.id = entreprise
+$$;
 -- Plafond le plus bas entre celui que l'entreprise s'est fixé et celui de l'exploitant ; vide : aucun.
 create function licences_plafond(entreprise text, propre int) returns int language sql stable security definer set search_path = public as $$
-  select least(propre, coalesce((t.quotas->>'licences')::int, (select (value->>'licences')::int from platform_settings where key = 'quotas'))) from tenants t where t.id = entreprise
+  select least(propre, plafond(entreprise, 'licences')::int)
 $$;
 -- Licences : tout changement d'un compte qui en ouvre ou en libère une laisse une trace chiffrée, dans la même transaction.
 -- Une place ajoutée au-delà de celles déjà facturées se paie au prorata des jours restants ; une place libérée se réutilise sans frais jusqu'à l'échéance.

@@ -4,6 +4,7 @@ import type { Core, Host, Mailer } from './core.ts';
 import { newId } from './crypto.ts';
 import type { Db } from './db.ts';
 import { enqueue } from './jobs.ts';
+import { meter } from './tenancy.ts';
 
 export interface Letter { to: string; userId?: string | null; kind: 'invitation' | 'reinitialisation' | 'avis' | 'synthese' | 'facturation' | 'alerte'; subject: string; body: string; link?: string | null }
 /** Boîte propre à une entreprise, ouverte par le module des connecteurs. Elle passe avant le serveur d'envoi commun. */
@@ -26,7 +27,7 @@ export async function sendLetter(host: Host, id: string): Promise<void> {
   if (!m) return;
   try {
     await ((await tenantMail.open?.(host)) ?? host.mail).send({ to: m.recipient, subject: m.subject, text: `${m.body}${m.link ? `\n\n${m.link}` : ''}`, html: letterHtml(m.subject, m.body, m.link, host.tenant.name) });
-    await host.db.q(`update outbox set status = 'envoye', sent_at = now(), attempts = attempts + 1, error = null where id = $1`, [id]);
+    await host.db.q(`update outbox set status = 'envoye', sent_at = now(), attempts = attempts + 1, error = null where id = $1`, [id]); await meter(host.db, 'messages');
   } catch (e: any) {
     await host.db.q(`update outbox set status = 'echec', attempts = attempts + 1, error = $2 where id = $1`, [id, String(e?.message ?? e).slice(0, 400)]);
     throw e;

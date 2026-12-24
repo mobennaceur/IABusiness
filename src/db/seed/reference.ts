@@ -1,4 +1,5 @@
 /** Référentiels livrés avec l'application. Les valeurs chiffrées sont des valeurs de démonstration, à remplacer par celles du cabinet. */
+import { MODEL_PRICES } from '@shared/models.ts';
 import { DEFAULT_RETENTION } from '@shared/privacy.ts';
 import type { PolicyObject, Resolver } from '@shared/domain.ts';
 import type { EffortRef, ServiceItem } from '@engine/pricing/build.ts';
@@ -90,7 +91,7 @@ export const DEFAULT_SETTINGS = {
   ia: {
     enabled: true, monthlyBudgetUsd: 200,
     models: { analyse: 'claude-opus-5-6', taches: 'claude-opus-5-6', audit: 'claude-opus-5-6', chiffrage: 'claude-opus-5-6', redaction: 'claude-sonnet-5-6', matching: 'claude-sonnet-5-6', connaissance: 'claude-haiku-5-5', agents: 'claude-opus-5-6', assistant: 'claude-sonnet-5-6' },
-    prices: { 'claude-fable-5-2': [8, 40], 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-6': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] },
+    prices: MODEL_PRICES,
   },
   agents: { off: [], notes: {}, maxSteps: 14, keepDays: 180 },
   prevision: { baseRate: 0.3 },

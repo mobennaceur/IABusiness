@@ -6,7 +6,7 @@ export interface LlmMessage { role: 'user' | 'assistant'; content: Part[] }
 export interface ToolSpec { name: string; description: string; schema: object }
 export interface LlmRequest { model: string; system: string; messages: LlmMessage[]; tools?: ToolSpec[]; /** Forme imposée de la réponse. */ schema?: object; maxTokens: number; effort: 'low' | 'medium' | 'high' }
 export interface LlmReply { text: string; calls: { id: string; name: string; input: unknown }[]; stop: 'fin' | 'outil' | 'longueur' | 'refus'; usage: { input: number; cached: number; written: number; output: number }; requestId: string | null }
-export interface LlmProvider { kind: string; name: string; call(r: LlmRequest): Promise<LlmReply>; embed?(texts: string[], model: string): Promise<number[][]> }
+export interface LlmProvider { kind: string; name: string; call(r: LlmRequest): Promise<LlmReply>; embed?(texts: string[], model: string): Promise<{ vectors: number[][]; tokens: number; requestId: string | null }> }
 
 /** Explique une erreur de façon utile, sans révéler la clé. */
 export function explain(e: any, name: string): AppError {
@@ -58,6 +58,6 @@ export function openaiCompatible(o: { key: string | null; baseURL: string; fetch
       const calls = (c?.message?.tool_calls ?? []).map((t: any) => { let input: unknown = {}; try { input = JSON.parse(t.function.arguments || '{}'); } catch { /* arguments illisibles : l'outil dira ce qui manque */ } return { id: t.id, name: t.function.name, input }; });
       return { text: c?.message?.content ?? '', calls, stop: c?.message?.refusal || c?.finish_reason === 'content_filter' ? 'refus' : c?.finish_reason === 'length' ? 'longueur' : calls.length ? 'outil' : 'fin', usage: { input: (u.prompt_tokens ?? 0) - cached, cached, written: 0, output: u.completion_tokens ?? 0 }, requestId: j.id ?? null };
     },
-    async embed(texts, model) { const j = await post('/embeddings', model, { ...(o.azure ? {} : { model }), input: texts }); return (j.data as { index: number; embedding: number[] }[]).sort((a, b) => a.index - b.index).map((d) => d.embedding); },
+    async embed(texts, model) { const j = await post('/embeddings', model, { ...(o.azure ? {} : { model }), input: texts }); return { vectors: (j.data as { index: number; embedding: number[] }[]).sort((a, b) => a.index - b.index).map((d) => d.embedding), tokens: j.usage?.prompt_tokens ?? j.usage?.total_tokens ?? 0, requestId: j.id ?? null }; },
   };
 }

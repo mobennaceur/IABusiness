@@ -14,6 +14,7 @@ import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
+import { meter } from '../kernel/tenancy.ts';
 import { canMail, postMail } from '../kernel/mail.ts';
 import { notify } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
@@ -103,6 +104,7 @@ export async function generatePlan(host: Host, affairId: string, o: { engine: st
       }
     }
     await t.insert('deliverables', fresh.flatMap((d) => d.deliverables.map((x, position) => ({ id: newId('liv'), affairId, taskId: ids.get(d.key), title: x.title, section: x.section, position }))));
+    await meter(t, 'taches', fresh.filter((d) => d.kind === 'tache').length + more.length);
     await journal(t, SYSTEM, { action: 'planifier', objectType: 'plan', affairId, summary: `Plan de travail : ${plural(fresh.length, 'tâche créée', 'tâches créées')} (${origin === 'claude' ? 'Claude' : 'moteur de règles'})${held.length ? `, ${plural(held.length, 'tâche déjà engagée ou retouchée, gardée', 'tâches déjà engagées ou retouchées, gardées')} en l’état` : ''}${more.length ? `, ${plural(more.length, 'complément', 'compléments')} pour des exigences apparues après validation (${more.join(', ')})` : ''}${plan.feasible ? '' : ', délai insuffisant'}`, details: { notes, longueur: plan.length, fenetre: plan.window } });
     // Personne n'est sollicité avant relecture : celui qui porte l'affaire garde, corrige ou retire d'abord.
     const waiting = order.filter((d) => d.kind === 'tache').length + more.length; if (waiting) await notify(t, [o.userId, a.ownerId], { kind: 'tache', title: `${plural(waiting, 'tâche générée', 'tâches générées')} à relire sur ${a.reference}`, body: `${a.name}, remise le ${formatDay(due)}. Les responsables sont prévenus dès que vous gardez leurs tâches.`, link: `/affaires/${affairId}/taches?statut=a_revoir`, affairId });

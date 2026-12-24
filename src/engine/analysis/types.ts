@@ -18,7 +18,8 @@ export interface DraftFinding {
   weight: number | null; topics: Topic[]; value: FindingValue | null; confidence: Confidence;
   passageId: string | null; excerpt: string | null; question?: string;
 }
-export interface BriefSection { title: string; items: { text: string; refs: number[] }[] }
+/** `doubt` : phrase d'un modèle qui ne cite aucun constat, ou dont un chiffre ne figure dans aucun de ceux qu'elle cite. */
+export interface BriefSection { title: string; items: { text: string; refs: number[]; doubt?: 'source' | 'chiffre' }[] }
 export interface AffairHints { /** Organisation nommée dans le dossier, à confirmer : ce n'est qu'une suggestion de fiche client. */ clientName?: string; dueDay?: string; dueTime?: string; /** Procédure en deux temps : les candidatures se déposent avant les offres. */ applicationDay?: string; applicationTime?: string; questionsDay?: string; defenseDay?: string; budget?: number; reference?: string; serviceType?: ServiceType; consultationType?: ConsultationType; name?: string }
 export interface AnalysisResult { findings: DraftFinding[]; brief: BriefSection[]; hints: AffairHints; /** Lignes de tableau dont aucune règle n'a rien tiré : à relire dans le document. */ missed?: { passageId: string; versionId: string; document: string; page: number | null; section: string | null; text: string }[] }
 export interface AnalysisContext { serviceType: ServiceType; consultationType: ConsultationType; clientName: string; affairName: string }

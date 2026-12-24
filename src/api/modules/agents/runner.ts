@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { AGENTS, PROPOSAL_KINDS, type AgentKey } from '@shared/agents.ts';
 import { plural } from '@shared/format.ts';
 import { formatDay, today } from '@shared/dates.ts';
+import { unsupported } from '@engine/evidence.ts';
 import { strictSchema, dropNulls } from '@engine/ai/schema.ts';
 import { inert, packed } from '@engine/ai/prompts.ts';
 import { truncate } from '@engine/text.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
+import { meter } from '../../kernel/tenancy.ts';
 import type { Db } from '../../kernel/db.ts';
 import { conflict } from '../../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../../kernel/jobs.ts';
@@ -16,7 +18,7 @@ import { notify } from '../../kernel/notify.ts';
 import type { LlmMessage, Part, ToolSpec } from '../ai/providers.ts';
 import { runners } from '../workflow-engine.ts';
 import { BODIES, orderOf, type Report } from './bodies.ts';
-import { Desk, Stopped, type Affair, type Tool } from './desk.ts';
+import { MAX_PROPOSALS, Desk, Stopped, type Affair, type Tool } from './desk.ts';
 import { TOOLBOX } from './tools.ts';
 
 /** Réglages propres à chaque agent, tenus par l'administrateur. */
@@ -30,7 +32,7 @@ const LIVE = `status in ('en_attente', 'en_cours')`;
 export async function launch(db: Db, o: Order): Promise<string> {
   if ((await agentSettings(db)).off.includes(o.agent)) throw conflict(`L’agent « ${AGENTS[o.agent].name} » est désactivé en administration.`);
   if (!o.parentId && (await db.one(`select 1 from agent_runs where affair_id = $1 and agent = $2 and ${LIVE} and coalesce(target, '') = $3`, [o.affairId, o.agent, o.target ?? '']))) throw conflict(`« ${AGENTS[o.agent].name} » travaille déjà sur cette affaire.`);
-  const id = newId('agr'); await db.insert('agent_runs', { id, affairId: o.affairId, parentId: o.parentId ?? null, agent: o.agent, trigger: o.trigger, instruction: o.instruction ?? null, target: o.target ?? null, createdBy: o.userId }); if (!o.parentId) await enqueue(db, 'agent', { runId: id }, { affairId: o.affairId, userId: o.userId, maxAttempts: 2 }); return id;
+  const id = newId('agr'); await db.insert('agent_runs', { id, affairId: o.affairId, parentId: o.parentId ?? null, agent: o.agent, trigger: o.trigger, instruction: o.instruction ?? null, target: o.target ?? null, createdBy: o.userId }); await meter(db, 'missions_agents'); if (!o.parentId) await enqueue(db, 'agent', { runId: id }, { affairId: o.affairId, userId: o.userId, maxAttempts: 2 }); return id;
 }
 /** Fait travailler plusieurs agents ensemble. Chacun part quand ceux dont il dépend ont fini. */
 export async function launchTeam(db: Db, o: Omit<Order, 'agent'> & { agents?: AgentKey[] }): Promise<string> {
@@ -72,16 +74,16 @@ Cadre
 Fin de mission
 - Termine par un bilan de trois phrases au plus, en français professionnel : ce que tu as trouvé, ce que tu proposes, ce qui reste incertain. Phrases courtes, verbes concrets, ni tiret long, ni superlatif.`;
 const spec = (t: Tool): ToolSpec => ({ name: t.name, description: t.description, schema: strictSchema(t.input as z.ZodType) });
-async function deepen(d: Desk, found: Report, maxSteps: number, extra: string | undefined, report: (p: number, s: string) => Promise<void>): Promise<{ summary: string; model: string } | null> {
+async function deepen(d: Desk, found: Report, maxSteps: number, extra: string | undefined, report: (p: number, s: string) => Promise<void>): Promise<{ opinion: string | null; checks: string[]; model: string } | null> {
   const persona = PERSONA[d.agent as AgentKey]; if (!persona || !(await d.host.ai.status(d.db, 'agents')).ready) return null;
   const notes = await d.notes(), open = await d.db.q<any>(`select kind, title from agent_proposals where affair_id = $1 and status in ('proposee', 'refusee') order by created_at desc limit 40`, [d.affair.id]), a = await d.db.one<any>(`select a.reference, a.name, a.service_type, a.stage, a.due_at, c.name as client, c.sector from affairs a join clients c on c.id = a.client_id where a.id = $1`, [d.affair.id]);
-  const messages: LlmMessage[] = [{ role: 'user', content: [{ type: 'text', text: `<affaire>${packed(a)}</affaire>\n<aujourdhui>${formatDay(today(), 'long')}</aujourdhui>\n<notes_des_collegues>${packed(notes.map((n) => ({ agent: n.agent, sujet: n.topic, note: n.content })))}</notes_des_collegues>\n<controle_automatique>${inert(found.summary)}</controle_automatique>\n<deja_propose_ou_refuse>${packed(open.map((p) => `${PROPOSAL_KINDS[p.kind as 'tache'].label} : ${p.title}`))}</deja_propose_ou_refuse>\n<consigne>${inert(d.instruction) || 'Mène ta mission sur cette affaire.'}</consigne>` }] }], tools = d.available().map(spec); let model = '';
+  const messages: LlmMessage[] = [{ role: 'user', content: [{ type: 'text', text: `<affaire>${packed(a)}</affaire>\n<aujourdhui>${formatDay(today(), 'long')}</aujourdhui>\n<notes_des_collegues>${packed(notes.map((n) => ({ agent: n.agent, sujet: n.topic, note: n.content })))}</notes_des_collegues>\n<controle_automatique>${inert(found.summary)}</controle_automatique>\n<deja_propose_ou_refuse>${packed(open.map((p) => `${PROPOSAL_KINDS[p.kind as 'tache'].label} : ${p.title}`))}</deja_propose_ou_refuse>\n<consigne>${inert(d.instruction) || 'Mène ta mission sur cette affaire.'}</consigne>` }] }], tools = d.available().map(spec); let model = '', seen = messages.flatMap((m) => m.content.flatMap((x) => (x.type === 'text' ? [x.text] : []))).join('\n');
   for (let step = 0; step < maxSteps; step++) {
     await d.alive(); await report(50 + Math.min(45, step * 4), step ? 'Vérification par le modèle' : 'Lecture par le modèle'); const last = step === maxSteps - 1;
     const x = await d.host.ai.converse(d.db, { purpose: 'agents', system: `${SYSTEM_BASE}\n\nTa mission\n${persona}${extra ? `\n\nConsignes de l'entreprise\n${extra}` : ''}`, messages, tools: last ? undefined : tools, effort: 'medium', maxTokens: 8000, affairId: d.affair.id, userId: d.userId, runId: d.runId }); model = x.model; await x.log('ok');
-    if (!x.reply.calls.length || last) { const text = x.reply.text.trim(); if (text) await d.step('message', text); return { summary: truncate(text || found.summary, 1200), model }; }
+    if (!x.reply.calls.length || last) { const text = x.reply.text.trim(); if (text) await d.step('message', text); return { opinion: text ? truncate(text, 1200) : null, checks: unsupported(text, seen), model }; }
     messages.push({ role: 'assistant', content: [...(x.reply.text ? [{ type: 'text', text: x.reply.text } as Part] : []), ...x.reply.calls.map((c): Part => ({ type: 'tool_use', id: c.id, name: c.name, input: c.input }))] });
-    const back: Part[] = []; for (const c of x.reply.calls) { try { if (!d.available().some((t) => t.name === c.name)) throw new Error('Cet outil n’est pas ouvert à cet agent.'); const out = await d.use(c.name, dropNulls(c.input) as object); back.push({ type: 'tool_result', id: c.id, content: inert(truncate(JSON.stringify(out), 24_000)) }); } catch (e: any) { if (e instanceof Stopped) throw e; back.push({ type: 'tool_result', id: c.id, content: String(e?.message ?? e).slice(0, 600), error: true }); } }
+    const back: Part[] = []; for (const c of x.reply.calls) { try { if (!d.available().some((t) => t.name === c.name)) throw new Error('Cet outil n’est pas ouvert à cet agent.'); const out = await d.use(c.name, dropNulls(c.input) as object); const said = truncate(JSON.stringify(out), 24_000); seen += `\n${said}`; back.push({ type: 'tool_result', id: c.id, content: inert(said) }); } catch (e: any) { if (e instanceof Stopped) throw e; back.push({ type: 'tool_result', id: c.id, content: String(e?.message ?? e).slice(0, 600), error: true }); } }
     messages.push({ role: 'user', content: back });
   }
   return null;
@@ -99,8 +101,8 @@ export const agentJobs: Record<string, JobHandler> = {
       // Le modèle complète le travail des règles. S'il échoue, le résultat des règles reste acquis et l'échec se voit.
       try { deep = await deepen(d, found, settings.maxSteps, settings.notes[key], report); } catch (e: any) { if (e instanceof Stopped) throw e; fallback = String(e?.message ?? e); await d.step('erreur', `Modèle de langage : ${fallback}`); }
       const used = (await db.one<any>(`select model from ai_calls where run_id = $1 and status = 'ok' order by at desc limit 1`, [run.id]))?.model ?? null, retired = await d.retire();
-      await end({ status: 'terminee', engine: deep || used ? 'modele' : 'regles', model: deep?.model ?? used, summary: deep?.summary ?? found.summary, error: fallback, stats: { ...found.stats, outils: d.tools, propositions: d.proposed, parLeModele: d.proposed - first, dejaVues: d.skipped, perimees: retired } });
-      if (!run.parentId) { const p = d.proposed ? ` ${plural(d.proposed, 'proposition attend', 'propositions attendent')} une décision.` : ''; await journal(db, SYSTEM, { action: 'agent', objectType: 'mission', objectId: run.id, affairId: affair.id, summary: `« ${AGENTS[key].name} » : ${truncate(deep?.summary ?? found.summary, 240)}` }); await notify(db, [run.createdBy ?? affair.ownerId], { kind: 'agent', title: `« ${AGENTS[key].name} » a terminé sur ${affair.reference}`, body: `${truncate(deep?.summary ?? found.summary, 200)}${p}`, link: `/affaires/${affair.id}/agents`, affairId: affair.id }); }
+      await end({ status: 'terminee', engine: deep || used ? 'modele' : 'regles', model: deep?.model ?? used, summary: `${found.summary}${d.capped ? ` ${plural(d.capped, 'point de moindre poids n’a pas été proposé', 'points de moindre poids n’ont pas été proposés')} : une mission s’arrête à ${MAX_PROPOSALS} propositions.` : ''}`, opinion: deep?.opinion ?? null, checks: deep?.checks ?? [], error: fallback, stats: { ...found.stats, outils: d.tools, propositions: d.proposed, parLeModele: d.proposed - first, dejaVues: d.skipped, perimees: retired } });
+      if (!run.parentId) { const p = d.proposed ? ` ${plural(d.proposed, 'proposition attend', 'propositions attendent')} une décision.` : ''; await journal(db, SYSTEM, { action: 'agent', objectType: 'mission', objectId: run.id, affairId: affair.id, summary: `« ${AGENTS[key].name} » : ${truncate(found.summary, 240)}` }); await notify(db, [run.createdBy ?? affair.ownerId], { kind: 'agent', title: `« ${AGENTS[key].name} » a terminé sur ${affair.reference}`, body: `${truncate(found.summary, 200)}${p}`, link: `/affaires/${affair.id}/agents`, affairId: affair.id }); }
     } catch (e: any) {
       if (e instanceof Stopped) return void (await end({ status: 'annulee' }));
       const final = e instanceof FatalJobError || job.attempts >= job.maxAttempts; if (final) await end({ status: 'echec', error: String(e?.message ?? e).slice(0, 600) }); else await db.update('agent_runs', run.id, { status: 'en_attente', error: String(e?.message ?? e).slice(0, 600) });

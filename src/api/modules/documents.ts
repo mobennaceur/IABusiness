@@ -15,6 +15,8 @@ import { AppError, conflict, forbidden, invalid, notFound } from '../kernel/erro
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
+import { keepFile } from '../kernel/blobs.ts';
+import { meter, usedThisMonth, withinQuota } from '../kernel/tenancy.ts';
 import { PERSON } from './common.ts';
 
 export const MAX_UPLOAD = 40 * 1024 * 1024;
@@ -23,9 +25,10 @@ export function guessKind(name: string): DocKind {
   const n = normalize(name).replace(/[_-]+/g, ' ');
   return /reglement|\brc\b|\brfi\b/.test(n) ? 'consultation' : /cctp|cahier des charges|\bcdc\b|expression de besoin|besoin|mission/.test(n) ? 'cahier_charges' : /bpu|dpgf|dqe|bordereau|prix/.test(n) ? 'bordereau_prix' : /sla|niveaux? de service/.test(n) ? 'sla' : /architecture|technique|inventaire/.test(n) ? 'technique' : /annexe/.test(n) ? 'annexe' : 'autre';
 }
-export async function storeVersion(c: { db: Db; host: Pick<Host, 'blobs'>; userId: string | null }, d: { documentId: string; version: number; fileName: string; bytes: Uint8Array }): Promise<string> {
-  const id = newId('ver');
-  await c.db.insert('document_versions', { id, documentId: d.documentId, version: d.version, fileName: d.fileName, mime: mimeOf(d.fileName), size: d.bytes.length, sha256: await sha256(d.bytes), blobKey: await c.host.blobs.put(c.db, d.bytes), parseStatus: PARSED.has(extension(d.fileName)) ? 'en_attente' : 'sans_objet', createdBy: c.userId });
+export async function storeVersion(c: { db: Db; host: Pick<Host, 'blobs' | 'tenant'>; userId: string | null }, d: { documentId: string; version: number; fileName: string; bytes: Uint8Array }): Promise<string> {
+  const id = newId('ver'), legible = PARSED.has(extension(d.fileName));
+  if (legible) { withinQuota(c.host.tenant, 'documentsMois', (await usedThisMonth(c.db, 'documents')) + 1); await meter(c.db, 'documents'); }
+  await c.db.insert('document_versions', { id, documentId: d.documentId, version: d.version, fileName: d.fileName, mime: mimeOf(d.fileName), size: d.bytes.length, sha256: await sha256(d.bytes), blobKey: await keepFile(c.host, c.db, d.bytes), parseStatus: legible ? 'en_attente' : 'sans_objet', createdBy: c.userId });
   return id;
 }
 /** Lit un fichier et enregistre ses passages. Une nouvelle lecture remplace la précédente. */
@@ -62,7 +65,7 @@ const guard = (c: Ctx, d: { kind: string; confidentiality: string }) => { if (d.
 const docOf = async (c: Ctx, id: string) => { const d = await c.db.one<any>(`select * from documents where id = $1 and affair_id = $2 and deleted_at is null`, [id, c.affair.id]); if (!d) throw notFound('Document'); guard(c, d); return d; };
 
 /** Ajoute un document à une affaire, ou une version à un document. Un contenu déjà présent est refusé, d'où qu'il vienne. */
-export async function addDocument(host: Pick<Host, 'blobs'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; kind?: string; replaces?: { id: string; currentVersion: number } | null; from?: string }, requestId?: string): Promise<{ id: string; name: string; version: number }> {
+export async function addDocument(host: Pick<Host, 'blobs' | 'tenant'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; kind?: string; replaces?: { id: string; currentVersion: number } | null; from?: string }, requestId?: string): Promise<{ id: string; name: string; version: number }> {
   try { checkSignature(o.fileName, o.bytes); } catch (e: any) { throw invalid(`${o.fileName} : ${e.message}`); }
   const sha = await sha256(o.bytes), twin = await db.one<any>(`select d.name from document_versions v join documents d on d.id = v.document_id where d.affair_id = $1 and d.deleted_at is null and v.sha256 = $2 and v.version = d.current_version`, [o.affairId, sha]);
   if (twin) throw conflict(`« ${o.fileName} » est identique au document « ${twin.name} » déjà présent.`);
@@ -79,7 +82,7 @@ export interface Deposited { id: string | null; name: string; version: number; /
  * Verse le contenu d'une archive dans une affaire. Un dossier rectifié revient souvent entier : une pièce identique est laissée,
  * une pièce du même nom au contenu différent devient une nouvelle version, le reste s'ajoute.
  */
-export async function addArchive(host: Pick<Host, 'blobs' | 'read'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; from?: string }, requestId?: string): Promise<Deposited[]> {
+export async function addArchive(host: Pick<Host, 'blobs' | 'read' | 'tenant'>, db: Db, actor: Actor, o: { affairId: string; fileName: string; bytes: Uint8Array; from?: string }, requestId?: string): Promise<Deposited[]> {
   const { files, left } = await host.read.archive(o.bytes).catch((e) => { throw invalid(`${o.fileName} : ${(e as Error).message}`); }), out: Deposited[] = [];
   for (const f of files) {
     const replaces = (await db.one<any>(`select d.id, d.current_version from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version where d.affair_id = $1 and d.deleted_at is null and d.kind not in ('livrable', 'proposition', 'chiffrage') and lower(v.file_name) = lower($2) limit 1`, [o.affairId, f.name])) ?? null;

@@ -6,6 +6,7 @@ import { rightsOn, visibleSql, type Principal } from '../kernel/access.ts';
 import type { Core, Host } from '../kernel/core.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
+import { AppError } from '../kernel/errors.ts';
 import { recordError } from '../kernel/incidents.ts';
 import { route, type Route } from '../kernel/route.ts';
 import { meter } from '../kernel/tenancy.ts';
@@ -75,7 +76,8 @@ export async function drainIndex(core: Core): Promise<boolean> {
   for (const [kind, list] of Map.groupBy(rows, (r) => r.kind)) {
     const refs = list.map((r) => r.refId);
     try { await indexRefs(host, kind, refs); await host.db.q(`delete from index_queue where kind = $1 and ref_id = any($2::text[]) and claimed_at is not null`, [kind, refs]); }
-    catch (e) { await recordError(core, { source: 'travail', place: `Indexation, ${SOURCE_KINDS[kind].toLowerCase()}`, error: e, tenant: next.tenantId }); }
+    // Plafond d'IA atteint : l'index attend une heure et la recherche se fait par les mots. Ce n'est pas une panne.
+    catch (e) { if (e instanceof AppError && e.code === 'ia_indisponible') { await host.db.q(`update index_queue set claimed_at = now() + interval '55 minutes' where kind = $1 and ref_id = any($2::text[])`, [kind, refs]); continue; } await recordError(core, { source: 'travail', place: `Indexation, ${SOURCE_KINDS[kind].toLowerCase()}`, error: e, tenant: next.tenantId }); }
   }
   return true;
 }
@@ -107,11 +109,11 @@ export async function search(host: Host, db: Db, question: string, o: SearchOpti
     if (kinds.includes('connaissance')) w.push(`(s.kind <> 'connaissance' or exists (select 1 from knowledge k where k.id = s.ref_id and (k.confidentiality = 'standard' or exists (select 1 from affairs a where a.id = k.affair_id and ${visibleSql(o.user, p)}))))`);
   }
   if (o.shared) w.push(`(s.affair_id is null or s.affair_id = ${$(o.affairId ?? null)} or exists (select 1 from affairs a where a.id = s.affair_id and a.confidentiality = 'standard'))`, `(s.kind <> 'connaissance' or exists (select 1 from knowledge k where k.id = s.ref_id and k.confidentiality = 'standard'))`);
-  const where = w.join(' and '), cols = `s.id, s.kind, s.ref_id, s.part, s.affair_id, s.title, s.place, s.page, s.text, s.vector`, ts = terms.map((t) => `${t.replace(/[^a-z0-9]/g, '')}:*`).filter((t) => t.length > 4).join(' | ');
+  const where = w.join(' and '), cols = `s.id, s.kind, s.ref_id, s.part, s.affair_id, s.title, s.place, s.page, s.text, s.model, s.vector`, ts = terms.map((t) => `${t.replace(/[^a-z0-9]/g, '')}:*`).filter((t) => t.length > 4).join(' | ');
   const base = [...p], byWords = ts ? db.q<any>(`select ${cols} from search_index s where ${where} and s.tsv @@ to_tsquery('french', $${base.length + 1}) order by ts_rank_cd(s.tsv, to_tsquery('french', $${base.length + 1})) desc limit 80`, [...base, ts]) : [];
   const bySense = isBlank(q) ? [] : db.q<any>(`select ${cols} from search_index s where ${where} and s.model = $${base.length + 1} and s.signature is not null order by bit_count(s.signature # $${base.length + 2}::bit(256)) limit 200`, [...base, model.id, signature(q)]);
   const rows = new Map<string, any>(); for (const r of [...(await byWords), ...(await bySense)]) rows.set(r.id, r);
-  let hits: Hit[] = [...rows.values()].map(({ vector, ...r }) => { const near = vector && !isBlank(q) ? Math.max(cosine(q, new Int8Array(vector.buffer, vector.byteOffset, vector.byteLength)), 0) : 0, words = containment(own, new Set(stems(`${r.title} ${r.text}`))); return { ...r, near, words, score: relevance(near, words) }; });
+  let hits: Hit[] = [...rows.values()].map(({ vector, model: from, ...r }) => { const near = vector && from === model.id && !isBlank(q) ? Math.max(cosine(q, new Int8Array(vector.buffer, vector.byteOffset, vector.byteLength)), 0) : 0, words = containment(own, new Set(stems(`${r.title} ${r.text}`))); return { ...r, near, words, score: relevance(near, words) }; });
   hits.sort((a, b) => b.score - a.score); hits = hits.filter((h) => h.score >= (o.floor ?? 0.22)).slice(0, limit * 3);
   if (o.user && hits.some((h) => h.affairId)) hits = await openHits(db, o.user, hits);
   return hits.slice(0, limit);
@@ -130,6 +132,6 @@ export const searchRoutes: Route[] = [
     const hits = await search(c.host, c.db, c.query.q, { user: c.user, limit: c.query.limite, affairId: c.query.affaire, kinds: c.query.sources?.split(',').filter((k): k is SourceKind => k in SOURCE_KINDS) }); await meter(c.db, 'recherches');
     const names = new Map((await c.db.q<any>(`select id, reference, name from affairs where id = any($1::text[])`, [hits.flatMap((h) => (h.affairId ? [h.affairId] : []))])).map((a) => [a.id, a])); return hits.map((h) => ({ ...publicHit(h), affair: h.affairId ? names.get(h.affairId) ?? null : null }));
   } }),
-  route({ method: 'GET', path: '/admin/index', tag: 'Recherche', summary: 'État de l’index de recherche', access: { profil: ['admin.ia', 'admin.journaux'] }, async handler(c) { return { model: (await embedderOf(c.host)).id, kinds: await c.db.q(`select kind, count(*)::int as entries, count(distinct ref_id)::int as sources, count(*) filter (where vector is null)::int as blank, max(updated_at) as updated_at, array_agg(distinct model) as models from search_index group by kind order by kind`), waiting: (await c.db.one<any>(`select count(*)::int as n from index_queue`))!.n }; } }),
+  route({ method: 'GET', path: '/admin/index', tag: 'Recherche', summary: 'État de l’index de recherche', access: { profil: ['admin.ia', 'admin.journaux'] }, async handler(c) { return { model: (await embedderOf(c.host)).id, kinds: await c.db.q(`select kind, count(*)::int as entries, count(distinct ref_id)::int as sources, count(*) filter (where vector is null)::int as blank, max(updated_at) as updated_at, array_agg(distinct model) as models from search_index group by kind order by kind`), waiting: (await c.db.one<any>(`select count(*)::int as n from index_queue`))!.n, paused: (await embedders.choose?.(c.host)) ? await c.host.ai.paused(c.db) : null }; } }),
   route({ method: 'POST', path: '/admin/index', tag: 'Recherche', summary: 'Reconstruire l’index', access: { profil: 'admin.ia' }, handler: async (c) => ({ sources: await rebuildIndex(c.db) }) }),
 ];

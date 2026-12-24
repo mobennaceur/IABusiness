@@ -34,7 +34,7 @@ export const aiRoutes: Route[] = [
   route({ external: true, method: 'POST', path: '/admin/ia/fournisseurs/:id/essai', tag, summary: 'Essayer un modèle par un appel réel', access, body: z.object({ model: z.string().trim().min(1).max(200) }), async handler(c) {
     const p = await of(c), m = (p.models as ProviderModel[]).find((x) => x.id === c.body.model), at = Date.now(), done = async (error: string | null) => { await c.db.update('ai_providers', p.id, { checkedAt: new Date().toISOString(), checkError: error }); return { ok: !error, message: error ?? `Réponse reçue en ${((Date.now() - at) / 1000).toFixed(1).replace('.', ',')} s`, ms: Date.now() - at }; };
     try {
-      const provider = await c.host.ai.open(p); if (m?.embeddings) { if (!provider.embed) throw new AppError(400, 'ia_erreur', 'Ce fournisseur ne propose pas de vecteurs.'); const [v] = await provider.embed(['essai de connexion'], m.id); return await done(v?.length ? null : 'Le modèle n’a rendu aucun vecteur.'); }
+      const provider = await c.host.ai.open(p); if (m?.embeddings) { if (!provider.embed) throw new AppError(400, 'ia_erreur', 'Ce fournisseur ne propose pas de vecteurs.'); const { vectors: [v] } = await provider.embed(['essai de connexion'], m.id); return await done(v?.length ? null : 'Le modèle n’a rendu aucun vecteur.'); }
       const r = await provider.call({ model: c.body.model, system: 'Réponds en français, en un mot.', messages: [{ role: 'user', content: [{ type: 'text', text: 'Écris le mot « prêt ».' }] }], maxTokens: 300, effort: 'low' }); return await done(r.text.trim() ? null : 'Le modèle a répondu sans texte.');
     } catch (e: any) { const x = e instanceof AppError ? e : explain(e, p.name); return done(x.message); }
   } }),
@@ -45,6 +45,7 @@ export const aiRoutes: Route[] = [
 ];
 /** Modèle de vecteurs choisi par l'entreprise. Sans réglage, le modèle livré travaille sur place et aucun texte ne sort. */
 embedders.choose = async (host): Promise<Embedder | null> => {
-  const s = (await host.db.one<any>(`select value->'embeddings' as e from settings where key = 'ia'`))?.e as AiSettings['embeddings']; if (!s) return null; const p = await host.db.one<any>(`select * from ai_providers where id = $1 and active`, [s.provider]); if (!p) return null;
-  return { id: `${p.id}/${s.model}`, async embed(texts) { if (!texts.length) return []; const provider = await host.ai.open(p); if (!provider.embed) throw new AppError(409, 'ia_erreur', `« ${p.name} » ne propose pas de vecteurs.`); try { return (await provider.embed(texts, s.model)).map(fromFloats); } catch (e) { throw e instanceof AppError ? e : explain(e, p.name); } } };
+  const s = (await host.db.one<{ value: AiSettings }>(`select value from settings where key = 'ia'`))?.value, chosen = s?.enabled ? s.embeddings : null; if (!chosen) return null;
+  const p = await host.db.one<any>(`select * from ai_providers where id = $1 and active`, [chosen.provider]); if (!p) return null;
+  return { id: `${p.id}/${chosen.model}`, async embed(texts) { return texts.length ? (await host.ai.embed(host.db, p, chosen.model, texts)).map(fromFloats) : []; } };
 };

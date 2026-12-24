@@ -13,6 +13,7 @@ import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
+import { meter } from '../kernel/tenancy.ts';
 import { notify } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
@@ -376,7 +377,7 @@ export const pricingRoutes: Route[] = [
       return { from: { id: a.id, version: a.version, totals: costs ? a.totals : hideCost(a.totals) }, to: { id: b.id, version: b.version, totals: costs ? b.totals : hideCost(b.totals) }, rows, factors: (b.factors as FactorRating[]).map((f) => ({ key: f.key, label: FACTORS[f.key].label, before: (a.factors as FactorRating[]).find((x) => x.key === f.key)?.level ?? 2, after: f.level })).filter((f) => f.before !== f.after) };
     },
   }),
-  route({ method: 'GET', path: '/affaires/:affairId/chiffrages/:versionId/export', tag: 'Chiffrage', summary: 'Exporter en Excel', access: { affaire: 'chiffrage.voir' }, async handler(c) { const v = await readVersion(c, c.params.versionId!), a = await affairName(c.db, c.affair.id); return file(await estimateWorkbook(c.db, v.id, c.can('chiffrage.couts.voir')), `${a.reference} Chiffrage V${v.version}.xlsx`, XLSX); } }),
+  route({ method: 'GET', path: '/affaires/:affairId/chiffrages/:versionId/export', tag: 'Chiffrage', summary: 'Exporter en Excel', access: { affaire: 'chiffrage.voir' }, async handler(c) { const v = await readVersion(c, c.params.versionId!), a = await affairName(c.db, c.affair.id); await meter(c.db, 'exports'); return file(await estimateWorkbook(c.db, v.id, c.can('chiffrage.couts.voir')), `${a.reference} Chiffrage V${v.version}.xlsx`, XLSX); } }),
   route({
     method: 'POST', path: '/affaires/:affairId/chiffrages/:versionId/import', tag: 'Chiffrage', summary: 'Reprendre un classeur Excel modifié', access: { affaire: 'chiffrage.modifier' }, upload: { fichier: 'Classeur exporté par Adjugo, puis modifié.' },
     async handler(c) {

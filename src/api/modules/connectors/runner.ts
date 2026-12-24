@@ -58,7 +58,7 @@ export async function probe(host: Host, id: string, who: string): Promise<Check[
 
 /** Durée au-delà de laquelle une synchronisation s'arrête : un service lent n'occupe pas la file de tous. */
 export const SYNC_LIMIT = { ms: 15 * 60_000 };
-export async function runSync(given: Host, connectionId: string, task: Use, o: { trigger?: string; userId?: string | null; progress?(p: number, s: string): Promise<void> } = {}): Promise<{ runId: string; report: Report } | null> {
+export async function runSync(given: Host, connectionId: string, task: Use, o: { trigger?: string; userId?: string | null; progress?(p: number, s: string): Promise<void> } = {}): Promise<{ runId: string; report: Report; /** Motif d'un passage qui n'a rien pu faire. */ failure: string | null } | null> {
   const slow = AbortSignal.timeout(SYNC_LIMIT.ms), host: Host = { ...given, net: ((input, init) => given.net(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, slow]) : slow })) as typeof fetch }, { db } = host, run = SYNCS[task];
   if (!run) throw new FatalJobError('Cet usage ne se synchronise pas.');
   if (await db.one(`select 1 from connection_runs where connection_id = $1 and task = $2 and status = 'en_cours' and started_at > now() - interval '30 minutes'`, [connectionId, task])) return null;
@@ -81,10 +81,11 @@ export async function runSync(given: Host, connectionId: string, task: Use, o: {
   if (sync) await db.q(`update connection_syncs set last_run_at = now(), last_status = $2, cursor = coalesce($3::jsonb, cursor), next_run_at = case when every_minutes is null then null else now() + make_interval(mins => every_minutes) end where id = $1`, [sync.id, status, out.cursor === undefined ? null : JSON.stringify(out.cursor)]);
   await db.q(`delete from connection_runs where connection_id = $1 and started_at < now() - interval '90 days'`, [connectionId]);
   await meter(db, 'synchronisations');
-  return { runId, report: out };
+  return { runId, report: out, failure: status === 'echec' ? message || 'Aucun élément n’a pu être traité.' : null };
 }
 export const connectorJobs: Record<string, JobHandler> = {
-  synchronisation: async (host, job, report) => { await runSync(host, job.payload.connectionId, job.payload.task, { trigger: job.payload.trigger, userId: job.createdBy, progress: report }); },
+  // Un passage en échec est un travail en échec : il se lit comme tel dans la file et dans la supervision.
+  synchronisation: async (host, job, report) => { const r = await runSync(host, job.payload.connectionId, job.payload.task, { trigger: job.payload.trigger, userId: job.createdBy, progress: report }); if (r?.failure) throw new FatalJobError(r.failure); },
   livraison: async (host, job) => deliver(host, job.payload.id, job.attempts >= job.maxAttempts),
 };
 /** Un passage coupé par un arrêt du service se lit comme tel dans l'historique, et le suivant n'attend pas. */

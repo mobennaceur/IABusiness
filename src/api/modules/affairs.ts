@@ -9,6 +9,7 @@ import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
+import { meter } from '../kernel/tenancy.ts';
 import { alphabetical } from '../kernel/order.ts';
 import { readable, redact, seesOf } from '../kernel/redact.ts';
 import { notify } from '../kernel/notify.ts';
@@ -40,7 +41,7 @@ export async function openAffair(host: Host, db: Db, actor: Actor, b: AffairInpu
   const id = newId('aff'), reference = await nextReference(db), divisionId = b.divisionId ?? (await db.one<any>(`select division_id from users where id = $1`, [b.ownerId]))?.divisionId ?? null;
   const { versionId, graph } = await pickWorkflow(db, { ...b, divisionId }, workflowId), first = stepOf(graph, graph.start)!;
   await db.insert('affairs', { ...b, id, reference, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: actor.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: first.auto });
-  await db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: actor.id });
+  await db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: actor.id }); await meter(db, 'affaires');
   await journal(db, actor, { action: 'creer', objectType: 'affaire', objectId: id, affairId: id, summary: `Affaire ${reference} créée : ${b.name}` }, requestId);
   await notify(db, [b.ownerId], { kind: 'affaire', title: `Affaire ${reference} confiée`, body: b.name, link: `/affaires/${id}`, affairId: id }, actor.id ?? undefined);
   if (first.onEnter.length) await runActions({ host, db, affair: (await db.one<any>(`select * from affairs where id = $1`, [id]))!, step: first, actor, requestId }, first.onEnter);

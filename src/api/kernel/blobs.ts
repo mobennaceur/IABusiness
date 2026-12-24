@@ -1,6 +1,7 @@
 import { newId } from './crypto.ts';
 import type { Db } from './db.ts';
 import { notFound } from './errors.ts';
+import { meter, withinQuota, type Tenant } from './tenancy.ts';
 
 /** Stockage des fichiers. En base par défaut ; sur disque côté serveur ; un stockage objet s'ajoute avec la même interface. */
 export interface BlobStore {
@@ -31,6 +32,14 @@ export const databaseBlobs: BlobStore = {
   async clear(db) { await db.q(`delete from blobs`); },
   async list(db, before) { return (await db.q<{ key: string }>(`select key from blobs where $1::timestamptz is null or created_at < $1`, [before?.toISOString() ?? null])).map((x) => x.key); },
 };
+/** Place occupée par les documents, les livrables, les offres et les pièces reçues. */
+export const storedBytes = async (db: Db): Promise<number> => (await db.one<{ n: number }>(`select (coalesce((select sum(size) from document_versions), 0) + coalesce((select sum(pdf_size) from offer_versions), 0) + coalesce((select sum(size) from offer_files), 0) + coalesce((select sum((f->>'size')::float8) from intake, jsonb_array_elements(files) f), 0))::float8 as n`))!.n;
+/** Range un fichier déposé : la place restante est vérifiée avant l'écriture, et le dépôt est compté. */
+export async function keepFile(host: { blobs: BlobStore; tenant: Tenant }, db: Db, bytes: Uint8Array): Promise<string> {
+  withinQuota(host.tenant, 'stockageGo', ((await storedBytes(db)) + bytes.length) / 1e9);
+  await meter(db, 'octets', bytes.length);
+  return host.blobs.put(db, bytes);
+}
 /** Toutes les clés de fichiers citées par les données de l'entreprise courante. Une nouvelle table qui range un fichier s'ajoute ici : la sauvegarde et le ménage en dépendent. */
 export const FILE_KEYS = `select blob_key as key from document_versions union select photo_key from users where photo_key is not null union select pdf_key from offer_versions where pdf_key is not null union select blob_key from offer_files union select blob_key from imports union select a->>'key' from imports, jsonb_array_elements(attachments) a union select f->>'key' from intake, jsonb_array_elements(files) f`;
 /** Les mêmes, avec les morceaux d'une sauvegarde ou d'une restauration en cours. */

@@ -7,6 +7,7 @@ import { convert, guessMapping, headerKey, isEmptyRow, locate } from '@engine/ta
 import { plainText } from '@engine/text.ts';
 import { writeWorkbook, type CellValue } from '@engine/xlsx.ts';
 import { newId } from '../../kernel/crypto.ts';
+import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../../kernel/errors.ts';
 import { journal } from '../../kernel/journal.ts';
@@ -172,8 +173,8 @@ export const importRoutes: Route[] = [
     if (rows.filter((r) => !isEmptyRow(r)).length > MAX_ROWS) throw invalid(`Le fichier compte plus de ${num(MAX_ROWS)} lignes. Découpez-le.`);
     if (!rows.some((r) => !isEmptyRow(r))) throw invalid('Le tableau n’a pas de ligne sous ses en-têtes.');
     const attachments: { name: string; key: string }[] = [];
-    if (kind === 'offres') for (const p of form.getAll('pieces')) if (p instanceof File && p.size) { const b = new Uint8Array(await p.arrayBuffer()); if (extension(p.name) !== 'pdf') throw invalid(`${p.name} : seuls des PDF accompagnent le catalogue d’offres.`); try { checkSignature(p.name, b); } catch (e) { throw invalid(`${p.name} : ${(e as Error).message}`); } attachments.push({ name: p.name, key: await c.host.blobs.put(c.db, b) }); }
-    const row = { id: newId('imp'), kind, affairId, fileName: f.name, blobKey: await c.host.blobs.put(c.db, bytes), sheet: hit.table.name, headers, mapping: guessMapping(headers, def.columns), rows, firstLine: hit.at + 2, attachments, createdBy: c.user.id };
+    if (kind === 'offres') for (const p of form.getAll('pieces')) if (p instanceof File && p.size) { const b = new Uint8Array(await p.arrayBuffer()); if (extension(p.name) !== 'pdf') throw invalid(`${p.name} : seuls des PDF accompagnent le catalogue d’offres.`); try { checkSignature(p.name, b); } catch (e) { throw invalid(`${p.name} : ${(e as Error).message}`); } attachments.push({ name: p.name, key: await keepFile(c.host, c.db, b) }); }
+    const row = { id: newId('imp'), kind, affairId, fileName: f.name, blobKey: await keepFile(c.host, c.db, bytes), sheet: hit.table.name, headers, mapping: guessMapping(headers, def.columns), rows, firstLine: hit.at + 2, attachments, createdBy: c.user.id };
     await c.db.insert('imports', row); const s = await stored(c, row.id);
     return show(s, (await review(c.db, s)).review);
   } }),

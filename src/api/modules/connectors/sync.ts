@@ -11,6 +11,7 @@ import type { Deal } from '../../integrations/crm.ts';
 import { accountIdOf, createIssue, issueStates, moveIssue, updateIssue } from '../../integrations/jira.ts';
 import { attachmentsOf, childrenOf, createEvent, createPlannerTask, deleteEvent, directory, download, driveOf, folderAt, mailsSince, photoOf, planBuckets, planTasks, safeName, subfolder, updateEvent, updatePlannerTask, upload, userIdOf, type CalendarEntry, type DriveItem } from '../../integrations/microsoft.ts';
 import { firmTask } from '../../kernel/access.ts';
+import { keepFile } from '../../kernel/blobs.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId, sha256 } from '../../kernel/crypto.ts';
 import type { Db } from '../../kernel/db.ts';
@@ -272,7 +273,7 @@ const annuaire: Sync = async (x) => {
     }
     const fill: Record<string, unknown> = {};
     if (p.jobTitle && p.jobTitle !== u.jobTitle) fill.jobTitle = p.jobTitle;
-    if (!u.photoKey && p.active) { const photo = await photoOf(g, p.id).catch(() => null); if (photo?.length) fill.photoKey = await host.blobs.put(db, photo); }
+    if (!u.photoKey && p.active) { const photo = await photoOf(g, p.id).catch(() => null); if (photo?.length) fill.photoKey = await keepFile(host, db, photo); }
     if (Object.keys(fill).length) { await db.update('users', u.id, fill); out.updated++; out.note(`${u.firstName} ${u.lastName} : ${[fill.jobTitle && 'fonction', fill.photoKey && 'photo'].filter(Boolean).join(' et ')}`); } else out.skipped++;
   } catch (e) { out.fail(p.email, e); }
 };

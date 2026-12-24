@@ -6,6 +6,7 @@ import { isArchive } from '@engine/documents/archive.ts';
 import { mimeOf, unread } from '@engine/documents/parse.ts';
 import type { Host } from '../../kernel/core.ts';
 import { newId } from '../../kernel/crypto.ts';
+import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError, conflict, notFound } from '../../kernel/errors.ts';
 import { journal } from '../../kernel/journal.ts';
@@ -30,7 +31,7 @@ export async function receive(host: Host, r: Received): Promise<{ id: string; st
     const old = await t.one<any>(`select id, status, files from intake where source = $1 and external_id = $2`, [r.source, r.externalId]);
     if (old && old.status !== 'a_traiter') return { id: old.id, state: 'deja_traitee' };
     const files: any[] = [];
-    for (const f of pieces) { files.push({ name: f.name, type: mimeOf(f.name), size: f.bytes.length, key: await host.blobs.put(t, f.bytes) }); }
+    for (const f of pieces) { files.push({ name: f.name, type: mimeOf(f.name), size: f.bytes.length, key: await keepFile(host, t, f.bytes) }); }
     const row = { externalUrl: r.externalUrl ?? null, title: r.title.slice(0, 200), clientName: r.clientName?.slice(0, 160) ?? null, sender: r.sender?.slice(0, 200) ?? null, summary: r.summary?.slice(0, 4000) ?? null, amount: r.amount ?? null, dueAt: r.dueAt ?? null, data: { ...(r.data as object), ...(left.length ? { ecartes: left } : {}) }, ...(r.files ? { files } : {}) };
     if (old) { await t.update('intake', old.id, row); return { id: old.id, state: 'actualisee' }; }
     const id = newId('rec');
