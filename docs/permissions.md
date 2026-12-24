@@ -30,6 +30,10 @@ Un même prédicat SQL sert à toutes les lectures qui touchent aux affaires (`v
 
 Une affaire à **diffusion restreinte** disparaît pour toute personne qui n'y est pas liée directement, y compris un directeur de division. Seule la permission « voir les affaires à diffusion restreinte » lève cette règle.
 
+Elle se tait aussi dans les traces. Le journal de l'entreprise et son export, les travaux planifiés, l'historique de l'IA, les avis, les envois des connecteurs, les réceptions, les imports et l'inventaire des données personnelles écrivent « Affaire à diffusion restreinte » à la place de son nom, y compris pour un administrateur. Chercher ce nom dans le journal ne renvoie rien. La supervision des agents donne seulement le nombre de missions qu'elle ne montre pas.
+
+La sauvegarde complète fait exception : elle contient toutes les données de l'entreprise. La permission « sauvegarder, restaurer et réinitialiser les données » se confie en conséquence.
+
 ## Données sous permission propre
 
 - **TJM des consultants** : `staffing.tjm.voir`. Sans elle, le vivier s'affiche sans tarif.

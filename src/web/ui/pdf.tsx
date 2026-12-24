@@ -8,7 +8,7 @@ import { Button, cx, IconButton } from './base.tsx';
 import { Notice, Skeleton } from './layout.tsx';
 import { Drawer } from './overlay.tsx';
 
-type Pdf = { numPages: number; getPage(n: number): Promise<any>; destroy(): Promise<void> };
+type Pdf = { numPages: number; getPage(n: number): Promise<any> };
 let lib: Promise<any> | null = null;
 const engine = () => (lib ??= (async () => { const [pdf, worker] = await Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]); pdf.GlobalWorkerOptions.workerSrc = (worker as any).default; return pdf; })());
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -17,9 +17,10 @@ export interface PdfTarget { path: string; title: string; page?: number | null; 
 export function PdfDrawer({ target, onClose }: { target: PdfTarget; onClose(): void }) {
   const [pdf, setPdf] = useState<Pdf | null>(null), [error, setError] = useState<string | null>(null), [zoom, setZoom] = useState(1), save = useDownload();
   useEffect(() => {
-    let live = true, doc: Pdf | null = null;
-    void (async () => { try { const [{ blob }, pdfjs] = await Promise.all([api.blob(target.path), engine()]); doc = (await pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise) as Pdf; if (live) setPdf(doc); else void doc.destroy(); } catch (e: any) { if (live) setError(e?.message ?? 'Lecture impossible'); } })();
-    return () => { live = false; void doc?.destroy(); };
+    // La lecture se libère par sa tâche de chargement : le document lui-même ne sait plus se fermer.
+    let live = true, task: { destroy(): Promise<void> } | null = null;
+    void (async () => { try { const [{ blob }, pdfjs] = await Promise.all([api.blob(target.path), engine()]); const data = new Uint8Array(await blob.arrayBuffer()); if (!live) return; const opened: { promise: Promise<Pdf>; destroy(): Promise<void> } = pdfjs.getDocument({ data, isEvalSupported: false }); task = opened; const doc = await opened.promise; if (live) setPdf(doc); } catch (e: any) { if (live) setError(e?.message ?? 'Lecture impossible'); } })();
+    return () => { live = false; void task?.destroy().catch(() => {}); };
   }, [target.path]);
   return <Drawer open wide onClose={onClose} label={target.title} title={<><h2 className="text-lg">{target.title}</h2><p className="text-xs text-gris">{pdf ? `${plural(pdf.numPages, 'page')}${target.page ? `, ouvert à la page ${target.page}` : ''}` : ' '}</p></>} footer={<><IconButton icon={ZoomOut} label="Réduire" disabled={zoom <= 0.6} onClick={() => setZoom(zoom - 0.2)} /><IconButton icon={ZoomIn} label="Agrandir" disabled={zoom >= 2} onClick={() => setZoom(zoom + 0.2)} /><Button icon={Download} onClick={() => void save(target.path)}>Télécharger</Button></>}>
     {error ? <Notice tone="critique" title="Ce PDF ne s’ouvre pas ici" actions={<Button small onClick={() => void save(target.path)}>Télécharger le fichier</Button>}>{error}</Notice> : !pdf ? <Skeleton lines={9} /> : <div className="-mx-6 space-y-3 overflow-x-auto bg-page px-6 py-4">{Array.from({ length: pdf.numPages }, (_, i) => <Page key={i} pdf={pdf} n={i + 1} zoom={zoom} focus={target.page === i + 1} excerpt={target.page === i + 1 || !target.page ? target.excerpt : null} />)}</div>}

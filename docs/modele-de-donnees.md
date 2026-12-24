@@ -179,6 +179,7 @@ erDiagram
 
 - Une version de chiffrage soumise ou approuvée est figée. Corriger ouvre une version suivante, qui garde un lien vers son origine.
 - `estimate_lines` porte la charge basse, probable et haute, la quantité, l'effet des facteurs, le TJM et sa source, les exigences couvertes et ce qui manque (`missing`). `source_key` dit de quel service, abaque ou profil vient la ligne, même si son titre est réécrit. Une ligne retirée passe dans `estimate_versions.dropped`, d'où elle peut revenir.
+- Les charges viennent de deux référentiels que l'entreprise tient à jour : `effort_references`, les abaques d'un projet, et `service_catalog`, les services récurrents dimensionnés par un volume. Chaque entrée porte une charge basse, probable et haute, un profil et une source, jamais un tarif : le TJM vient de `rates`.
 - `approvals` désigne l'objet validé par type et identifiant : chiffrage, shortlist ou proposition. Les valideurs sont désignés au démarrage du circuit et inscrits dans chaque étape. Une étape en attente est mise à jour quand le titulaire de la fonction change.
 
 ## Staffing

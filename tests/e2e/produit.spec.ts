@@ -32,6 +32,11 @@ test('une offre ne se publie qu’avec son PDF de référence et l’accord d’
   // Publiée, elle est lue par la recherche, page du PDF comprise.
   await app.go('/offres'); await expect(page.getByRole('link', { name: /Supervision des plateformes conteneurisées/ }).first()).toBeVisible();
 });
+test('la preuve d’une offre s’ouvre à sa page, l’extrait surligné, et se referme sans perdre l’écran', async ({ app }) => {
+  const { page } = app; await app.as('Roussel'); await app.affair(/maintenance terrain/i, 'Offres'); await page.getByRole('button', { name: /^PDF, .*page 2/ }).or(page.getByRole('link', { name: /^PDF, .*page 2/ })).first().click(); const box = page.getByRole('dialog');
+  await expect(box.getByText(/ouvert à la page 2/)).toBeVisible(); await expect(box.getByRole('img', { name: 'Page 2' })).toBeVisible(); await expect(box.locator('span[class*="ffd54a"]').first()).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(box).toHaveCount(0); await expect(page.getByText('Exigences sans offre')).toBeVisible(); expect(app.errors).toEqual([]);
+});
 test('un administrateur ajoute une étape au workflow, le simule, le publie, et la prochaine affaire le suit', async ({ app }) => {
   const { page } = app; await app.as('Noël'); await app.go('/workflows'); await page.getByRole('button', { name: 'Créer un workflow' }).click(); const box = page.getByRole('dialog'); await box.getByLabel(/^Nom/).fill('Marchés de maintenance suivis'); await box.getByRole('button', { name: 'Créer et ouvrir l’éditeur' }).click();
   await expect(page.locator('.react-flow__node').first()).toBeVisible(); const before = await page.locator('.react-flow__node').count(); await page.locator('.react-flow__node').filter({ hasText: 'Analyse' }).first().getByRole('button').first().click();

@@ -6,7 +6,7 @@ Référence pour toute évolution d'écran. Les jetons vivent dans `src/web/styl
 
 L'identité suit l'image de référence fournie avec la demande : barre latérale sombre, page bleutée, cartes blanches à angles presque droits, onglets dans l'en-tête, chiffres larges, une couleur vive et rare. Le logo, le nom et les illustrations de la référence ne sont pas repris.
 
-Trois règles tiennent l'ensemble :
+Quatre règles tiennent l'ensemble :
 
 - **La couleur porte une information.** Le framboise reste réservé à la marque, à l'onglet actif, à une nouveauté, à l'assistant et aux offres remises dans les graphiques. L'action et les liens sont en indigo. Vert, orange et rouge disent un état.
 - **Une notion garde sa couleur** d'un écran à l'autre : remis en framboise, gagné en indigo, perdu en orange, charge de travail en bleu, sous contrôle en vert, en retard en rouge.
@@ -58,6 +58,7 @@ Open Sans ne sert qu'aux présentations et aux documents Word produits.
 | `Button` | *primaire* : une seule action par écran ; *secondaire* : actions courantes ; *discret* : action répétée ; *danger* : effet irréversible |
 | `Segmented`, `SearchBox` | Deux à cinq vues d'un même contenu ; recherche dans une liste |
 | `Filters` | Tous les filtres d'une liste dans un panneau, chaque filtre posé visible à côté du bouton et retiré d'un clic. L'état reste dans l'adresse |
+| `Chip` | Un filtre posé, avec le nom de ce qu'il retient ; la croix le retire et le focus revient au bouton *Filtrer* |
 | `Field` | Tout champ : libellé visible, aide, erreur sous le champ |
 | `Avatar`, `Person`, `PersonSelect` | Une personne : photo, ou initiales si elle n'en a pas, pastille de présence, icône du rôle |
 | `Tag`, `Priority`, `Health` | Statut, priorité, situation d'une affaire |
@@ -78,6 +79,7 @@ Chaque rôle a son icône, visible sur l'avatar : commercial, responsable d'acti
 - Un message d'erreur donne la cause et la suite. Il ne s'excuse pas.
 - Une fonction indisponible dit pourquoi et ce qu'il faut pour l'ouvrir. Elle ne se cache pas derrière un bouton inerte.
 - L'origine d'un contenu s'affiche quand elle change la façon de le lire : modèle d'IA, agent, import, retour d'expérience. Le détail d'une fiche la donne toujours, moteur de règles compris.
+- Un bouton occupé ou en attente d'une condition garde le focus et annonce son état ; il n'est pas retiré du parcours au clavier.
 - Une valeur absente s'écrit « Non renseigné » ou « Sans donnée », jamais zéro.
 - Un code interne (`C016`, `T06`) aide à se repérer dans l'application. Il ne figure jamais dans un document remis au client : le contrôle de la proposition le bloque.
 
