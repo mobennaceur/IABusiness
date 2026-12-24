@@ -11,16 +11,16 @@ permissions:
 jobs:
   controle:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: bidops
-          POSTGRES_PASSWORD: bidops
+          POSTGRES_USER: adjugo
+          POSTGRES_PASSWORD: adjugo
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U bidops"
+          --health-cmd "pg_isready -U adjugo"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
@@ -33,6 +33,8 @@ jobs:
       - run: npm ci
       - name: Types
         run: npm run typecheck
+      - name: Mise en forme
+        run: npm run format:check
       - name: Documentation à jour
         run: npm run docs:api -- --verifier
       - name: Construction
@@ -42,7 +44,7 @@ jobs:
       - name: API sur PostgreSQL
         run: npx vitest run tests/api
         env:
-          BIDOPS_TEST_PG: postgres://bidops:bidops@127.0.0.1:5432/postgres
+          ADJUGO_TEST_PG: postgres://adjugo:adjugo@127.0.0.1:5432/postgres
       - name: Parcours dans le navigateur
         run: npx playwright install --with-deps chromium && npm run test:e2e
       - uses: actions/upload-artifact@v7
@@ -51,3 +53,29 @@ jobs:
           name: resultats-navigateur
           path: test-results
           retention-days: 7
+
+  # L'image de production, sa base et ses scripts, joués comme sur une machine neuve.
+  conteneur:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construire et démarrer
+        run: |
+          cp .env.example .env
+          sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 16)|; s|^ADJUGO_SECRET_KEY=.*|ADJUGO_SECRET_KEY=$(openssl rand -base64 32)|; s|^ADJUGO_ADMIN_EMAIL=.*|ADJUGO_ADMIN_EMAIL=direction@exemple.fr|; s|^ADJUGO_ADMIN_PASSWORD=.*|ADJUGO_ADMIN_PASSWORD=Essai-de-la-chaine-2026|; s|^ADJUGO_ORGANISATION=.*|ADJUGO_ORGANISATION=Cabinet d'essai|" .env
+          docker compose up --build --detach --wait --wait-timeout 180
+          curl --fail --silent http://127.0.0.1:8080/sante
+      - name: Se connecter, écrire, sauvegarder, restaurer, relire
+        run: |
+          api() { curl --fail --silent --show-error --cookie-jar /tmp/c --cookie /tmp/c -H 'content-type: application/json' -H 'x-adjugo: 1' "$@"; }
+          api -X POST http://127.0.0.1:8080/api/session -d '{"email":"direction@exemple.fr","password":"Essai-de-la-chaine-2026"}' > /dev/null
+          api -X POST http://127.0.0.1:8080/api/clients -d '{"name":"Client de la chaîne","sector":"Industrie"}' > /dev/null
+          bash scripts/sauvegarde.sh /tmp/sauvegardes
+          api -X POST http://127.0.0.1:8080/api/clients -d '{"name":"Client écrit après la sauvegarde","sector":"Industrie"}' > /dev/null
+          echo REMPLACER | bash scripts/restauration.sh "$(ls -d /tmp/sauvegardes/*)"
+          api -X POST http://127.0.0.1:8080/api/session -d '{"email":"direction@exemple.fr","password":"Essai-de-la-chaine-2026"}' > /dev/null
+          api http://127.0.0.1:8080/api/clients > /tmp/clients.json
+          grep -q 'Client de la chaîne' /tmp/clients.json && ! grep -q 'après la sauvegarde' /tmp/clients.json
+      - if: failure()
+        run: docker compose logs --no-color | tail -200

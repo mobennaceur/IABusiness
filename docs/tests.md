@@ -1,69 +1,105 @@
 # Tests
 
-Relevé du 24 décembre 2026, version 1.0.0 : 269 tests sur les moteurs, l'API et le serveur, dont 143 sur l'API rejoués sur PostgreSQL 16, et 26 parcours dans Chrome.
+Relevé du 24 décembre 2026, version 2.0.0 : 761 tests sur les moteurs, l'API et le serveur, dont 314 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
 
 ## Lancer les tests
 
 ```bash
-npm test                                   # moteurs, API, serveur (environ deux minutes)
-npm run build:pages && npm run test:e2e    # parcours dans Chromium (environ quatre minutes)
-BIDOPS_TEST_PG=postgres://utilisateur:motdepasse@hote:5432/postgres npx vitest run tests/api
+npm test                                   # moteurs, API, serveur (environ dix minutes sur deux cœurs)
+npm run build:pages && npm run test:e2e    # parcours dans Chromium (environ dix minutes)
+ADJUGO_TEST_PG=postgres://utilisateur:motdepasse@hote:5432/postgres npx vitest run tests/api
 ```
 
-La dernière commande crée et supprime une base par fichier de test ; le compte doit pouvoir créer des bases. Pour les parcours, `CHROME=/chemin/vers/chrome` emploie un navigateur déjà installé. `ARPENTE=1 npm run test:e2e -- arpente` actionne en plus chaque bouton de chaque écran, en une heure environ.
+La dernière commande crée et supprime une base par fichier de test ; le compte doit pouvoir créer des bases, sans être superutilisateur. Pour les parcours, `CHROME=/chemin/vers/chrome` emploie un navigateur déjà installé. `ARPENTE=15 npm run test:e2e -- arpente` actionne en plus chaque bouton de chaque écran.
 
-Les tests de l'API passent par les mêmes routes que l'interface, sur une copie de la base de démonstration. L'API Claude et la plateforme de compétences sont remplacées par des serveurs locaux qui respectent leur protocole. Le reste est celui de l'application.
+Les tests de l'API passent par les mêmes routes que l'interface, sur une copie de la base de démonstration. Les services extérieurs sont remplacés par des serveurs locaux qui parlent leur protocole : Claude, API compatibles OpenAI, Microsoft Graph, Salesforce, HubSpot, Dynamics, Jira, Slack, Stripe, fournisseur d'identité, messagerie. Le reste est celui de l'application.
 
-## Scénarios demandés
+L'intégration continue rejoue l'ensemble à chaque envoi, construit l'image Docker et démarre la composition avec PostgreSQL (`.github/workflows/controle.yml`).
 
-| Scénario | Fichier | Ce qui est vérifié |
+## Parcours métier
+
+| Parcours | Fichier | Ce qui est vérifié |
 |---|---|---|
-| Consultation au forfait, plusieurs activités | `api/forfait` | Du PDF brut à la clôture : lecture, analyse sourcée, plan, contributions, audit, prix, validation, présentation, remise, résultat, REX |
-| Régie, plusieurs profils | `api/regie` | Deux missions extraites, scores expliqués, TJM pris en compte, disponibilité à confirmer, validation, prix par profil |
-| Offre MCO | `api/mco` | Volumes absents laissés vides, services du catalogue seulement, prise en charge, redevance et durée séparées, aller-retour Excel |
-| Chiffrage et validation hiérarchique | `api/validation` | Ordre des étapes, refus motivé, nouvelle version, nouveau circuit au-delà de 5 %, TJM hors grille motivé, activité sans responsable |
-| Contributions en retard | `api/echeances` | Retard, blocage, effet sur la remise, alerte unique par jour, recalage |
-| Audit et incohérences | `api/audit` | Engagement inférieur au cahier des charges, choix incompatibles, date impossible, formules creuses ; aucun signalement sur un texte conforme |
-| Génération PowerPoint | `api/forfait`, `api/proposition` | Fichier relu, prix identique au chiffrage, une seule diapositive régénérée, prix repris après une révision |
-| REX réemployé | `api/forfait` | Enseignement proposé dans une affaire comparable, avec sa source et ses limites |
-| Accès non autorisés | `api/acces`, `api/session` | Toutes les routes sans session, avec chaque compte, sur l'affaire d'un autre, par un objet d'une autre affaire |
+| Consultation au forfait, plusieurs activités | `api/forfait` | Du PDF brut à la clôture : lecture, analyse sourcée, plan, contributions, audit, prix, validation, présentation, remise, résultat, retour d'expérience réemployé ailleurs |
+| Régie, plusieurs profils | `api/regie` | Missions extraites, scores expliqués, plafond de TJM, disponibilité à confirmer, prix par profil |
+| Maintien en condition opérationnelle | `api/mco` | Volumes absents laissés vides, services du catalogue seulement, redevance et durée séparées, aller-retour Excel |
+| Validation d'un prix | `api/validation`, `api/revue-prix` | Ordre des étapes, refus motivé, nouveau circuit au-delà de 5 %, TJM hors grille motivé, classeur Excel fidèle à l'écran |
+| Retards et relances | `api/echeances`, `api/plan` | Retard, blocage, effet sur la remise, relecture du plan avant annonce |
+| Audit | `api/audit` | Engagement inférieur au cahier des charges, choix incompatibles, date impossible ; aucun signalement sur un texte conforme |
+| Proposition | `api/proposition`, `api/livrables` | Prix identique au chiffrage, une seule diapositive régénérée, texte à deux mains |
 
-## Autres séries
+## Fonctions du produit
+
+| Sujet | Fichier | Ce qui est vérifié |
+|---|---|---|
+| Cloisonnement des entreprises | `api/cloisonnement` | Deux entreprises tentent d'accéder l'une à l'autre, par l'API et en SQL direct ; l'exploitant ne lit aucun contenu |
+| Droits | `api/acces`, `api/restreintes`, `api/revue-securite`, `api/revue-contre` | Toutes les routes sans session, avec chaque compte, sur l'affaire d'un autre ; une affaire restreinte ne se devine dans aucune route de lecture |
+| Comptes et connexion | `api/session`, `api/connexion-unique` | Verrouillage, second facteur, clés d'API, OpenID Connect, création de compte à la première connexion |
+| Workflows | `api/workflows`, `unit/workflow` | Édition, publication, conditions, délais, automatismes ; boucle ou étape sans issue refusée |
+| Offres | `api/offres`, `unit/couverture` | PDF obligatoire, validation par une autre personne, versions, preuve citée avec sa page, engagement inférieur retenu contre l'offre |
+| Agents et assistant | `api/agents`, `api/assistant`, `api/claude`, `unit/question` | Propositions soumises à une personne, traces, budget, extrait inventé refusé, instruction cachée neutralisée |
+| Recherche et prévision | `unit/semantic`, `unit/prevision` | Qualité mesurée sur des questions mises à l'écart ; calculs contrôlés sur des cas dont la réponse est connue |
+| Imports et exports | `api/echanges`, `api/sauvegarde` | Tous les formats, contrôle ligne à ligne, doublons, archive piégée, sauvegarde relue dans une base neuve |
+| Tableaux de bord | `api/tableaux`, `api/pilotage` | Chaque chiffre se recompte depuis la liste qu'il ouvre, dans le périmètre de la personne |
+| Connecteurs | `api/connecteurs`, `api/integration` | Ce qui part et ce qui revient, panne, jeton expiré, réponse hors contrat |
+| Abonnement et facturation | `api/facturation`, `api/abonnement`, `api/plafonds` | Vingt licences à 300 € hors taxes, prorata, avoirs, relances, suspension, résiliation, encaissement rejoué deux fois |
+| Données personnelles | `api/confidentialite` | Export et effacement d'une personne, courriels, agenda |
+| Serveur | `host/*`, `api/travaux`, `api/donnees` | Démarrage, limites, arrêt et reprise, fichier piégé isolé, adresse interne refusée, mise à niveau d'une base 1.0 |
+
+## Lecture des dossiers
 
 | Fichier | Contenu |
 |---|---|
-| `unit/moteurs`, `unit/valeurs` | Jours ouvrés, chemin critique, projection, calcul du prix, simulation, rapprochement, durées et plages comparées dans la même unité |
-| `unit/documents` | Tableaux PDF, même résultat depuis un PDF et un Word, fichiers trompeurs |
-| `unit/revue-moteurs` | Formulations difficiles : exclusions, durées, effectifs, volumes contradictoires, engagements écrits dans une autre unité, enseignements d'un REX |
-| `api/revue-cycle` | Document rectifié par le client, retour en arrière, plan régénéré sans perte, profils toujours disponibles à la remise, offre prête mais pas encore déposée, tâche qui suit le document soumis |
-| `api/saisie` | Refus de saisie en français, avec le nom du champ tel qu'il est écrit à l'écran |
-| `api/revue-prix` | Durée inconnue, lignes retirées, classeur Excel, provision, correction après approbation, offre figée après la remise |
-| `api/revue-securite` | Prix, coûts, documents et comptes : ce que chacun ne doit pas pouvoir lire ni remplacer |
-| `api/revue-contre` | Suppléance d'un valideur, retrait d'une demande, prix écrit à la main, document à diffusion restreinte, échanges réservés |
-| `api/claude` | Repli sur les règles, extrait inventé refusé, instruction cachée neutralisée, budget, erreurs de l'API |
-| `api/pilotage` | Indicateurs égaux à un calcul direct sur la base, limités aux droits, filtres, export |
-| `api/integration` | Plateforme de compétences absente, défaillante ou hors contrat |
-| `api/donnees` | Sauvegarde et restauration, sauvegarde ancienne, mise à niveau d'une base installée, installation sans donnée fictive, jours comptés à l'heure de Paris |
-| `host/serveur` | Démarrage, en-têtes, limites de débit et de volume, arrêt et reprise |
-| `host/installation` | Chargement de démonstration interrompu puis repris |
-| `e2e/parcours`, `e2e/revue` | Parcours à l'écran, du dépôt d'un dossier inconnu à la clôture d'une affaire, sans aucune erreur de script |
-| `e2e/ergonomie` | Accessibilité et débordement sur quarante-trois écrans |
+| `unit/lecture`, `unit/lecture-formes`, `unit/valeurs` | 130 phrases étiquetées à la main selon qu'elles engagent ou non ; dates, critères, volumes, durées, profils, identité du client |
+| `unit/dossier`, `unit/documents`, `unit/revue-moteurs` | Tableaux, puces mêlées, même résultat depuis un PDF et un Word, fichiers trompeurs, formulations difficiles |
+
+## Dans un navigateur
+
+| Fichier | Contenu |
+|---|---|
+| `e2e/parcours`, `e2e/revue`, `e2e/produit` | Parcours à l'écran, du dépôt d'un dossier inconnu à la clôture ; réceptions, offres, workflow, import, agents, licences, console de l'exploitant ; aucune erreur de script admise |
+| `e2e/ergonomie` | Accessibilité (règles WCAG 2.1 AA), débordement à 390 et 820 px, valeurs mal affichées, saisie conservée |
 | `e2e/onglets` | Réinitialisation depuis un onglet, l'autre restant utilisable |
-| `e2e/arpente` | Chaque bouton de chaque écran, avec huit comptes : fenêtres remplies et validées, écrans cassés relevés. Environ une heure, sur demande |
+| `e2e/arpente` | Chaque bouton de chaque écran, avec huit comptes et la console : fenêtres remplies et validées, écrans cassés relevés. Sur demande |
+
+## Lecture de dossiers jamais vus
+
+Un moteur réglé sur ses propres exemples paraît toujours bon. Trois relecteurs indépendants, qui ne connaissaient ni ses règles ni ses essais, ont donc écrit chacun leurs dossiers, figé la liste de ce qu'il fallait y trouver, puis seulement lancé la lecture.
+
+| Mesure | Dossiers | Éléments attendus | Relevés avec le bon sens | Relevés, sens voisin admis | Constats exacts | Constats exacts ou neutres |
+|---|---|---|---|---|---|---|
+| Première | 3 | 246 | 57 % | | 74 % | |
+| Deuxième, après corrections | 4 | 350 | 75 % | 82 % | 84 % | 89 % |
+| Troisième, après corrections | 3 | 338 | 72 % | 86 % | 61 % | 90 % |
+
+Chaque mesure porte sur des dossiers nouveaux et son propre juge : les lignes ne se comparent pas au point près. Elles disent la même chose. **Sur un dossier qu'il découvre, le moteur de règles relève environ trois éléments sur quatre.** Aucun extrait n'a été inventé en dix dossiers : chaque citation figure mot pour mot dans le document.
+
+Après chaque mesure, les familles d'erreurs mises au jour ont été corrigées, et ses dossiers sont devenus des dossiers d'essai. Ils ne mesurent donc plus rien : la version livrée y dépasse 95 %, un chiffre à ne pas retenir.
+
+Ce que cela implique :
+
+- la lecture fait gagner le premier dépouillement, elle ne remplace pas une relecture du dossier ;
+- les lignes de tableau dont rien n'a été tiré sont listées dans *Analyse*, à traiter en premier ;
+- un modèle de langage, une fois branché, relit les mêmes passages ; son apport n'a pas pu être mesuré, faute de clé.
+
+Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni PDF numérisé, ni présentation, ni archive.
 
 ## Vérifié à la main
 
-- Chaque bouton de chaque écran : 116 écrans parcourus avec `ARPENTE=15`, sans écran cassé ni erreur de script. Les versions intermédiaires ont reçu 4 700 actions, sur des dossiers en cours, validés et en brouillon.
-- Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul au retour de la base.
-- Mise à niveau de la version en ligne : même navigateur ouvert sur l'ancienne version puis sur la nouvelle, données saisies conservées, nouvelles fonctions présentes.
-- Sauvegarde par `pg_dump`, restauration par `pg_restore` dans une base neuve, redémarrage dessus : mêmes nombres d'affaires, de documents et de lignes de prix, journal intact, document téléchargeable.
-- Présentations produites, ouvertes dans LibreOffice et relues diapositive par diapositive.
+- Chaque écran avec huit comptes et la console de l'exploitant (`ARPENTE=15`) : 94 écrans, 997 actions, aucun écran cassé ni erreur de script.
+- Chiffrages exportés puis recalculés dans LibreOffice, valeurs enregistrées retirées : 24 classeurs, 400 formules, mêmes montants qu'à l'écran.
+- Factures passées au contrôle des règles EN 16931 : aucune erreur.
+- Présentations, documents Word et PDF produits, ouverts dans LibreOffice et relus page par page.
+- Lecture de textes hostiles, 160 documents de motifs répétés : jamais plus d'un quart de seconde.
+- Mise à niveau d'une base 1.0, sur PostgreSQL et dans le navigateur : données conservées.
+- Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul.
 
 ## Non vérifié
 
-- **API Claude avec une clé réelle.**
-- **Lecture de dossiers réels.** Les dossiers du dépôt sont fictifs, et chacun a servi à corriger au moins une règle. Aucun ne mesure donc la qualité de lecture d'un dossier inconnu. Avant usage, déposer deux ou trois consultations passées du cabinet et comparer le registre obtenu à la lecture d'une personne.
-- **Construction et exécution des conteneurs.**
-- Ouverture des présentations dans Microsoft PowerPoint : seule la conformité du format et le rendu LibreOffice ont été contrôlés.
+- **Services réels.** Aucune clé Claude, aucun compte Microsoft, Salesforce, HubSpot, Dynamics, Atlassian, Slack ou Stripe n'était disponible. Le premier raccordement de chacun doit être suivi de près.
+- **Dossiers réels.** Tous les dossiers du dépôt sont fictifs. Avant usage, déposer deux ou trois consultations passées de l'entreprise et comparer le registre obtenu à la lecture d'une personne.
+- **Charge.** Aucun essai avec plusieurs dizaines de personnes en même temps.
+- **Intrusion.** Le code a été relu et attaqué par des relecteurs indépendants du développement ; aucun test d'intrusion n'a été confié à un tiers.
+- **Transmission des factures électroniques.** Le fichier Factur-X respecte les règles EN 16931 ; son envoi par une plateforme agréée reste à raccorder, et sa conformité PDF/A-3 n'a pas été certifiée.
+- Présentations dans Microsoft PowerPoint : seuls la conformité du format et le rendu LibreOffice ont été contrôlés.
 - Lecteur d'écran, Safari et Firefox.
-- Charge : aucun essai au-delà d'un utilisateur.

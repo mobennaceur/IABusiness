@@ -1,0 +1,27 @@
+Expression de besoin - Outil de réservation de salles
+Service : moyens généraux
+Rédacteur : J. Carsol
+Version 0.3
+
+Pourquoi ce projet ?
+Aujourd'hui les 34 salles du siège se réservent par mail. On a en moyenne 60 conflits par mois et personne ne sait quelles salles sont libres.
+
+Ce qu'on attend
+- réserver une salle en moins de trois clics
+- voir en direct les salles libres sur un écran à l'entrée de chaque étage
+- libérer automatiquement une salle si personne ne s'est présenté au bout de 15 minutes
+- recevoir un rappel la veille
+- idéalement, commander un plateau-repas en même temps
+L'outil devra se brancher sur Outlook. Les droits sont donnés par le service, pas par la DSI.
+Il faut que ça marche sur téléphone.
+Le paiement en ligne ne nous intéresse pas.
+
+Contraintes
+Pas de données hors d'Europe.
+L'outil est utilisé par 900 personnes.
+Déploiement avant le 1er septembre 2027, sinon on rate la rentrée.
+Budget : 45 000 € TTC tout compris, la première année.
+La maintenance coûtera au maximum 6 000 € par an.
+
+Livrables attendus
+Maquettes, guide utilisateur, deux sessions de formation.

@@ -1,32 +1,34 @@
+# Installation sur une machine : base PostgreSQL et serveur Adjugo. Les valeurs viennent du fichier .env (modèle : .env.example).
 services:
   base:
     image: postgres:16
     restart: unless-stopped
     environment:
-      POSTGRES_USER: bidops
-      POSTGRES_DB: bidops
+      POSTGRES_USER: adjugo
+      POSTGRES_DB: adjugo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?renseigner POSTGRES_PASSWORD dans .env}
     volumes: [base:/var/lib/postgresql/data]
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U bidops']
+      test: ['CMD-SHELL', 'pg_isready -U adjugo']
       interval: 5s
       timeout: 3s
       retries: 20
-  bidops:
+  adjugo:
     build: .
+    image: adjugo:2
     restart: unless-stopped
+    init: true
     depends_on:
       base: { condition: service_healthy }
+    env_file: [{ path: .env, required: false }]
     environment:
-      DATABASE_URL: postgres://bidops:${POSTGRES_PASSWORD}@base:5432/bidops
-      BIDOPS_ADMIN_EMAIL: ${BIDOPS_ADMIN_EMAIL:-admin@localhost}
-      BIDOPS_ADMIN_PASSWORD: ${BIDOPS_ADMIN_PASSWORD:-}
-      BIDOPS_HTTPS: ${BIDOPS_HTTPS:-0}
-      BIDOPS_PROXY: ${BIDOPS_PROXY:-0}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DATABASE_URL: postgres://adjugo:${POSTGRES_PASSWORD}@base:5432/adjugo
+      ADJUGO_FILES: /donnees/fichiers
     volumes: [fichiers:/donnees]
-    # Écoute locale : le mandataire HTTPS est seul exposé.
-    ports: ['127.0.0.1:8080:8080']
+    # Écoute locale : seul le mandataire HTTPS est exposé.
+    ports: ['127.0.0.1:${ADJUGO_PORT:-8080}:8080']
+    # Laisse finir les travaux en cours avant l'arrêt.
+    stop_grace_period: 60s
 volumes:
   base:
   fichiers:

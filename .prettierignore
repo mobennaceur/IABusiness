@@ -1,0 +1,9 @@
+dist
+dist-pages
+node_modules
+test-results
+public
+docs
+*.sql
+package-lock.json
+tests/fixtures

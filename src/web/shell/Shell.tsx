@@ -1,72 +1,403 @@
-import { BarChart3, Bell, BookOpen, Briefcase, Building2, Calculator, CheckCheck, FolderKanban, KeyRound, LayoutDashboard, LogOut, Menu as MenuIcon, Network, Plus, Search, Settings2, UsersRound, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+/** Cadre de l'application, repris de la charte : en-tête blanc à onglets, barre latérale sombre, page bleutée. */
+import { CheckCheck, ChevronDown, CircleHelp, KeyRound, LogOut, Menu as MenuIcon, RotateCcw, UserRound, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
-import { formatDateTime } from '@shared/dates.ts';
-import { STAGES, type Stage } from '@shared/domain.ts';
+import { diffDays, formatDay, today } from '@shared/dates.ts';
+import { plural } from '@shared/format.ts';
+import { PRESENCES, type PresenceStatus } from '@shared/saas.ts';
 import { api, wipeLocal } from '../lib/api.ts';
-import { settingsOnly, useAct, useApi, useDebounced, useSession } from '../lib/hooks.tsx';
-import { Button, cx, Field, IconButton, initials, Input, Modal, useAsk } from '../ui/index.tsx';
-import { Mark } from './Mark.tsx';
+import { useAct, useApi, useLocal, useSession } from '../lib/hooks.tsx';
+import { Avatar, Button, Count, cx, IconButton, MenuList, Notice, PRESENCE_TONE, Swatch, useAsk, useFloat } from '../ui/index.tsx';
+import { Assistant } from './Assistant.tsx';
+import { Finder } from './Finder.tsx';
+import { Mark, Wordmark } from './Mark.tsx';
+import { Notifications } from './Notifications.tsx';
+import { useNav, useTabs, WIDE, type NavEntry } from './nav.ts';
+import { origin, remember } from './origin.ts';
 
-interface Item { to: string; label: string; icon: LucideIcon; show: boolean; count?: number }
-function useNav(): Item[] {
-  const { me, can } = useSession(), work = !settingsOnly(me);
-  return [
-    { to: '/', label: 'Vue d’ensemble', icon: LayoutDashboard, show: work },
-    { to: '/mes-affaires', label: 'Mes affaires', icon: Briefcase, show: work },
-    { to: '/portefeuille', label: 'Portefeuille des offres', icon: FolderKanban, show: can('affaire.voir.toutes') || can('affaire.voir.division') || can('affaire.voir.activite') || can('affaire.creer') },
-    { to: '/contributions', label: 'Workflow et contributions', icon: Network, show: work, count: me.counters.tasks },
-    { to: '/staffing', label: 'Staffing', icon: UsersRound, show: can('staffing.voir') },
-    { to: '/chiffrages', label: 'Chiffrage', icon: Calculator, show: can('chiffrage.voir') },
-    { to: '/validations', label: 'Validation', icon: CheckCheck, show: can('chiffrage.valider') || can('deck.valider') || can('chiffrage.modifier') || can('staffing.gerer') || me.counters.approvals > 0, count: me.counters.approvals },
-    { to: '/connaissance', label: 'Base de connaissance', icon: BookOpen, show: can('connaissance.voir') },
-    { to: '/clients', label: 'Clients', icon: Building2, show: can('client.voir') },
-    { to: '/reporting', label: 'Reporting', icon: BarChart3, show: work && (can('pilotage.activite') || can('pilotage.division') || can('pilotage.global') || can('pilotage.personnel')) },
-    { to: '/administration', label: 'Administration', icon: Settings2, show: me.permissions.some((p) => p.startsWith('admin.')) || can('modele.gerer') },
-  ].filter((i) => i.show);
-}
 export function Shell({ children }: { children: ReactNode }) {
-  const [open, set] = useState(false), nav = useNav(), { me, refs } = useSession(), where = useLocation();
-  useEffect(() => { set(false); document.getElementById('contenu')?.scrollTo(0, 0); }, [where.pathname]);
-  const list = <nav aria-label="Navigation principale" className="flex-1 overflow-y-auto px-2 py-2">{nav.map((i) => <NavLink key={i.to} to={i.to} end={i.to === '/'} className={({ isActive }) => cx('mb-0.5 flex min-h-9 items-center gap-2.5 rounded-sm px-2.5 text-sm transition-colors [font-stretch:92%]', isActive ? 'bg-white/14 font-bold text-white' : 'text-[#c3d3e1] hover:bg-white/8 hover:text-white')}><i.icon size={17} strokeWidth={1.8} aria-hidden className="shrink-0" /><span className="flex-1">{i.label}</span>{!!i.count && <span className="chiffres rounded-full bg-brume px-1.5 text-[11px] leading-4 font-bold text-nuit">{i.count}</span>}</NavLink>)}</nav>;
-  const brand = <Link to="/" className="flex items-center gap-2.5 px-4 pt-4 pb-3"><Mark size={26} /><span><span className="etroit block text-lg leading-5 font-bold">BidOps</span><span className="block text-[11px] leading-4 text-brume">{refs.firm.name}</span></span></Link>;
-  return <div className="flex h-dvh overflow-hidden">
-    <a href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById('contenu')?.focus(); }} className="sr-only z-50 bg-white px-3 py-2 focus:not-sr-only focus:absolute">Aller au contenu</a>
-    <aside className="sur-nuit hidden w-64 shrink-0 flex-col bg-nuit text-white lg:flex">{brand}{list}<Account me={me} /></aside>
-    {open && <div className="fixed inset-0 z-40 lg:hidden"><button type="button" aria-label="Fermer le menu" className="absolute inset-0 bg-nuit/50" onClick={() => set(false)} /><aside className="sur-nuit absolute inset-y-0 left-0 flex w-72 flex-col bg-nuit text-white"><div className="flex items-center justify-between pr-2">{brand}<IconButton icon={X} label="Fermer le menu" onClick={() => set(false)} className="text-white hover:bg-white/10 hover:text-white" /></div>{list}<Account me={me} /></aside></div>}
-    <div className="flex min-w-0 flex-1 flex-col">
-      <header className="barre flex h-13 shrink-0 items-center gap-2 border-b border-filet px-3 lg:px-6"><IconButton icon={MenuIcon} label="Ouvrir le menu" onClick={() => set(true)} className="lg:hidden" /><Finder /><div className="flex-1" />{me.permissions.includes('affaire.creer') && <Button kind="primaire" icon={Plus} to="/affaires/nouvelle"><span className="hidden sm:inline">Nouvelle affaire</span><span className="sm:hidden">Affaire</span></Button>}<Notifications count={me.counters.unread} /></header>
-      {/* relative : les éléments réservés aux lecteurs d’écran sont en position absolue ; sans repère ici, ils allongeraient la page entière. */}
-      <main id="contenu" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto outline-none">{children}</main>
+  const [open, set] = useState(false),
+    [slim, setSlim] = useLocal('barre-reduite', false),
+    tabs = useTabs(),
+    { me, can } = useSession(),
+    where = useLocation();
+  remember(where.pathname, where.search);
+  useEffect(() => {
+    set(false);
+    document.getElementById('contenu')?.scrollTo(0, 0);
+  }, [where.pathname]);
+  return (
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <a
+        href="#contenu"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('contenu')?.focus();
+        }}
+        className="sr-only z-50 bg-white px-3 py-2 focus:not-sr-only focus:absolute"
+      >
+        Aller au contenu
+      </a>
+      <header className="barre relative z-30 flex h-14 shrink-0 items-center bg-white shadow-[0_1px_4px_rgb(28_27_43/0.07)]">
+        <div
+          className={cx(
+            'flex h-full shrink-0 items-center pl-4 transition-[width] duration-200',
+            slim ? 'lg:w-16 lg:justify-center lg:pl-0' : 'lg:w-[14.5rem]',
+          )}
+        >
+          <Link to="/" aria-label="Adjugo, accueil" className="rounded-sm">
+            {slim ? (
+              <>
+                <span className="lg:hidden">
+                  <Wordmark />
+                </span>
+                <span className="max-lg:hidden">
+                  <Mark size={30} />
+                </span>
+              </>
+            ) : (
+              <Wordmark />
+            )}
+          </Link>
+        </div>
+        <IconButton icon={MenuIcon} label="Ouvrir le menu" onClick={() => set(true)} className="ml-1 lg:hidden" />
+        <IconButton
+          icon={MenuIcon}
+          label={slim ? 'Déployer la barre latérale' : 'Réduire la barre latérale'}
+          aria-expanded={!slim}
+          onClick={() => setSlim(!slim)}
+          className="ml-2 text-encre max-lg:hidden"
+        />
+        <nav aria-label="Vues" className="ml-4 flex h-full items-stretch gap-1 max-md:hidden">
+          {tabs.map((t) => (
+            <NavLink
+              key={t.to}
+              to={t.to}
+              end={t.end}
+              className={({ isActive }) =>
+                cx(
+                  'relative flex items-center px-4 text-sm transition-colors after:absolute after:inset-x-4 after:bottom-0 after:h-0.5',
+                  isActive ? 'font-medium text-encre after:bg-marque' : 'text-gris after:bg-transparent hover:text-encre',
+                )
+              }
+            >
+              {t.label}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-1 pr-3 sm:gap-2 sm:pr-5">
+          <Link to="/aide" className="flex items-center gap-1.5 rounded-sm px-2 py-1.5 text-sm text-gris hover:text-encre max-sm:hidden">
+            <CircleHelp size={16} strokeWidth={1.8} aria-hidden />
+            Aide
+          </Link>
+          {(can('chiffrage.valider', 'deck.valider') || me.counters.approvals > 0) && (
+            <Link
+              to="/validations"
+              aria-label={`Validations, ${me.counters.approvals} en attente`}
+              title="Validations en attente"
+              className="relative inline-flex size-9 items-center justify-center rounded-sm text-encre hover:bg-fond"
+            >
+              <CheckCheck size={18} strokeWidth={1.8} aria-hidden />
+              <span className="absolute -top-0.5 -right-0.5">
+                <Count value={me.counters.approvals} tone="succes" />
+              </span>
+            </Link>
+          )}
+          <Notifications count={me.counters.unread} />
+          <Account />
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <aside
+          className={cx(
+            'sur-sombre hidden shrink-0 flex-col bg-barre text-white transition-[width] duration-200 lg:flex',
+            slim ? 'w-16' : 'w-[14.5rem]',
+          )}
+        >
+          <Side slim={slim} />
+        </aside>
+        {open && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <button type="button" aria-label="Fermer le menu" className="absolute inset-0 bg-barre/50" onClick={() => set(false)} />
+            <aside className="sur-sombre absolute inset-y-0 left-0 flex w-72 max-w-[86vw] flex-col bg-barre text-white">
+              <div className="flex items-center justify-between py-2.5 pr-2 pl-4">
+                <Wordmark light size={26} />
+                <IconButton icon={X} label="Fermer le menu" onClick={() => set(false)} className="text-white hover:bg-white/10 hover:text-white" />
+              </div>
+              <nav aria-label="Vues" className="grid grid-cols-2 gap-1.5 px-3 pb-3">
+                {tabs.map((t) => (
+                  <NavLink
+                    key={t.to}
+                    to={t.to}
+                    end={t.end}
+                    className={({ isActive }) =>
+                      cx('rounded-sm px-3 py-2 text-sm', isActive ? 'bg-barre-actif font-medium' : 'bg-white/5 text-barre-texte')
+                    }
+                  >
+                    {t.label}
+                  </NavLink>
+                ))}
+              </nav>
+              <Side />
+            </aside>
+          </div>
+        )}
+        {/* relative : les éléments réservés aux lecteurs d’écran sont en position absolue ; sans repère ici, ils allongeraient la page entière. */}
+        <main id="contenu" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
+          <AccessNotice />
+          {children}
+        </main>
+      </div>
+      <Assistant />
     </div>
-  </div>;
+  );
 }
-function Account({ me }: { me: ReturnType<typeof useSession>['me'] }) {
-  const { leave } = useSession(), ask = useAsk(), [pass, setPass] = useState(false), local = me.host.mode === 'navigateur';
-  const out = useAct(() => api.del('/session'), { silent: true, onDone: leave });
-  const reset = useAct(() => wipeLocal(), { onDone: () => { leave(); location.reload(); } });
-  return <div className="border-t border-white/12 px-3 py-3"><div className="flex items-center gap-2.5"><span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-marine text-xs font-bold ring-1 ring-brume/50">{initials(me)}</span><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{me.firstName} {me.lastName}</p><p className="truncate text-[11px] text-brume">{me.roles.map((r) => r.name).join(', ')}</p></div><IconButton icon={LogOut} label={local ? 'Changer de compte' : 'Se déconnecter'} small onClick={() => out.mutate()} className="text-brume hover:bg-white/10 hover:text-white" /></div>
-    <div className="mt-2 flex gap-3 text-[11px] text-brume">{local && <button type="button" className="underline decoration-brume/40 underline-offset-2 hover:text-white" onClick={async () => { if ((await ask({ title: 'Repartir du jeu de démonstration', action: 'Effacer et recommencer', danger: true, body: 'Toutes les données enregistrées dans ce navigateur seront effacées, y compris vos propres affaires. Le jeu de démonstration sera reconstruit.' })) !== null) reset.mutate(); }}>Réinitialiser la démonstration</button>}{!me.host.demo && <button type="button" className="inline-flex items-center gap-1 underline decoration-brume/40 underline-offset-2 hover:text-white" onClick={() => setPass(true)}><KeyRound size={11} />Mot de passe</button>}</div>
-    <PasswordModal open={pass} onClose={() => setPass(false)} />
-  </div>;
+
+/* ---------- Barre latérale ---------- */
+function Side({ slim }: { slim?: boolean }) {
+  const { me, can } = useSession(),
+    nav = useNav(),
+    { pathname } = useLocation(),
+    inside = pathname.startsWith('/affaires/') && pathname !== '/affaires/nouvelle',
+    entries = nav.flatMap((g) => g.items.map((i) => i.to)),
+    came = origin(can(...WIDE)).path,
+    from = !inside ? null : entries.includes(came) ? came : entries.includes('/portefeuille') ? '/portefeuille' : '/mes-affaires';
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <Link to="/profil" title="Mon profil" className={cx('flex items-center gap-3 rounded-sm pt-4 pb-3.5', slim ? 'justify-center' : 'px-4')}>
+        <Avatar person={{ ...me, roles: me.roles.map((r) => r.key) }} size={slim ? 'md' : 'lg'} presence ring="#1c1b2b" />
+        {!slim && (
+          <span className="min-w-0">
+            <span className="block truncate text-md font-medium">
+              {me.firstName} {me.lastName}
+            </span>
+            <span
+              className="flex items-center gap-1.5 truncate text-xs"
+              style={{ color: { disponible: '#4bd08d', occupe: '#ffb057', absent: '#a7aebd' }[me.presence] }}
+            >
+              {PRESENCES[me.presence]}
+              {me.presence === 'absent' && me.awayUntil ? ` jusqu’au ${formatDay(me.awayUntil, 'court')}` : ''}
+            </span>
+          </span>
+        )}
+      </Link>
+      {!slim && <Finder />}
+      <nav aria-label="Navigation principale" className={cx('mt-2 min-h-0 flex-1 overflow-y-auto pb-4', slim ? 'px-2' : 'px-0')}>
+        {nav.map((g) => (
+          <div key={g.label} className="mt-3 first:mt-1">
+            {slim ? (
+              <span className="mx-3 my-2 block h-px bg-white/10 first:hidden" aria-hidden />
+            ) : (
+              <p className="px-4 pb-1 text-xs text-barre-texte/75">{g.label}</p>
+            )}
+            {g.items.map((i) => (
+              <SideLink key={i.to} item={i} slim={slim} from={from} />
+            ))}
+          </div>
+        ))}
+        {!slim && <Shortcuts />}
+      </nav>
+    </div>
+  );
 }
-function PasswordModal({ open, onClose }: { open: boolean; onClose(): void }) {
-  const [v, set] = useState({ current: '', next: '' }), act = useAct(() => api.put('/moi/mot-de-passe', v), { done: 'Mot de passe modifié. Vos autres sessions sont fermées.', onDone: () => { set({ current: '', next: '' }); onClose(); } });
-  return <Modal open={open} onClose={onClose} title="Changer de mot de passe" footer={<><Button onClick={onClose}>Annuler</Button><Button kind="primaire" busy={act.isPending} disabled={!v.current || v.next.length < 12} onClick={() => act.mutate()}>Changer le mot de passe</Button></>}><div className="space-y-3"><Field label="Mot de passe actuel">{(id) => <Input id={id} type="password" autoComplete="current-password" value={v.current} onChange={(e) => set({ ...v, current: e.target.value })} />}</Field><Field label="Nouveau mot de passe" hint="Douze caractères au moins.">{(id) => <Input id={id} type="password" autoComplete="new-password" value={v.next} onChange={(e) => set({ ...v, next: e.target.value })} />}</Field></div></Modal>;
+function SideLink({
+  item: i,
+  slim,
+  from,
+}: {
+  item: NavEntry;
+  slim?: boolean;
+  /** Dans une affaire, l'entrée d'où l'on vient. */ from: string | null;
+}) {
+  const { pathname } = useLocation(),
+    on = pathname === i.to || (i.to !== '/affaires/nouvelle' && pathname.startsWith(`${i.to}/`)) || i.to === from;
+  return (
+    <Link
+      to={i.to}
+      aria-current={on ? 'page' : undefined}
+      title={slim ? `${i.label}${i.count ? `, ${i.count}` : ''}` : undefined}
+      className={cx(
+        'relative flex min-h-9 items-center gap-3 text-sm transition-colors',
+        slim ? 'mb-0.5 justify-center rounded-sm' : 'px-4',
+        on ? 'bg-barre-actif font-medium text-white' : 'text-barre-texte hover:bg-white/6 hover:text-white',
+      )}
+    >
+      <i.icon size={17} strokeWidth={1.8} aria-hidden className={cx('shrink-0', on && 'text-[#6ea4ff]')} />
+      {slim ? (
+        <>
+          {!!i.count && <span className="absolute top-1.5 right-2 size-2 rounded-full bg-bleu" />}
+          <span className="sr-only">{i.label}</span>
+        </>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 truncate">{i.label}</span>
+          {!!i.count && <Count value={i.count} tone={i.tone ?? 'bleu'} />}
+          {i.badge && <span className="rounded-xs bg-marque-fonce px-1.5 py-0.5 text-2xs leading-none font-medium text-white">{i.badge}</span>}
+        </>
+      )}
+    </Link>
+  );
 }
-/** Recherche d'affaire, accessible au clavier par Ctrl ou Cmd + K. */
-function Finder() {
-  const [q, set] = useState(''), [open, setOpen] = useState(false), [at, setAt] = useState(0), word = useDebounced(q.trim(), 180), box = useRef<HTMLInputElement>(null), go = useNavigate(), { data = [] } = useApi<any[]>(word.length > 1 ? `/affaires?q=${encodeURIComponent(word)}` : null), rows = data.slice(0, 7);
-  useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); box.current?.focus(); } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, []);
-  const pick = (a: any) => { set(''); setOpen(false); box.current?.blur(); go(`/affaires/${a.id}`); };
-  return <div className="relative w-full max-w-sm"><Search size={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-gris" aria-hidden /><input ref={box} type="search" role="combobox" aria-expanded={open && word.length > 1} aria-controls="trouver" aria-label="Chercher une affaire, un client ou une référence" placeholder="Affaire, client ou référence" className="champ border-transparent bg-fond pl-8" value={q} onChange={(e) => { set(e.target.value); setOpen(true); setAt(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(rows.length - 1, at + 1)); } if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(0, at - 1)); } if (e.key === 'Enter' && rows[at]) pick(rows[at]); if (e.key === 'Escape') { set(''); box.current?.blur(); } }} />
-    {open && word.length > 1 && <ul id="trouver" role="listbox" className="absolute z-40 mt-1 w-full min-w-80 rounded-md bg-white py-1 shadow-flottant">{rows.map((a, i) => <li key={a.id} role="option" aria-selected={i === at}><button type="button" onMouseDown={(e) => { e.preventDefault(); pick(a); }} onMouseEnter={() => setAt(i)} className={cx('block w-full px-3 py-2 text-left', i === at && 'bg-givre')}><span className="block truncate text-sm font-semibold">{a.name}</span><span className="block truncate text-xs text-gris">{a.client.name}, {a.reference}, {STAGES[a.stage as Stage].label.toLowerCase()}</span></button></li>)}{!rows.length && <li className="px-3 py-2 text-sm text-gris">Aucune affaire visible ne correspond.</li>}</ul>}
-  </div>;
+/** Bas de la barre, comme les catégories de la référence : les activités pour qui les pilote, sinon les affaires suivies. */
+function Shortcuts() {
+  const { can, refs, me } = useSession(),
+    lead = can('pilotage.activite', 'pilotage.division', 'pilotage.global'),
+    scope = can('pilotage.global')
+      ? refs.activities
+      : refs.activities.filter((a) => me.leads.includes(a.id) || (can('pilotage.division') && !!a.divisionId && me.divisions.includes(a.divisionId))),
+    mine = useApi<any[]>(!lead ? '/affaires?portee=miennes&etat=en_cours' : null, { staleTime: 60_000 });
+  const rows = lead
+    ? scope.slice(0, 9).map((a) => ({ key: a.id, to: `/?vue=equipe&activite=${a.id}`, label: a.name, color: a.color }))
+    : (mine.data ?? []).slice(0, 5).map((a) => ({
+        key: a.id,
+        to: `/affaires/${a.id}`,
+        label: a.name,
+        color: { risque: 3, vigilance: 4, maitrisee: 5 }[a.health?.level as 'risque'] ?? 9,
+      }));
+  if (!rows.length) return null;
+  return (
+    <div className="mt-5">
+      <p className="px-4 pb-1 text-xs text-barre-texte/75">{lead ? 'Activités' : 'Affaires suivies'}</p>
+      {rows.map((r) => (
+        <Link key={r.key} to={r.to} className="flex min-h-8 items-center gap-3 px-4 text-sm text-barre-texte hover:bg-white/6 hover:text-white">
+          <span className="flex w-[17px] shrink-0 justify-center">
+            <Swatch color={r.color} />
+          </span>
+          <span className="truncate">{r.label}</span>
+        </Link>
+      ))}
+    </div>
+  );
 }
-function Notifications({ count }: { count: number }) {
-  const [open, set] = useState(false), box = useRef<HTMLDivElement>(null), go = useNavigate(), q = useApi<any[]>(open ? '/notifications' : null), read = useAct((ids?: string[]) => api.post('/notifications/lecture', ids ? { ids } : {}), { refresh: ['/notifications'], silent: true });
-  useEffect(() => { if (!open) return; const out = (e: Event) => { if (!box.current?.contains(e.target as Node)) set(false); }, esc = (e: KeyboardEvent) => e.key === 'Escape' && set(false); document.addEventListener('pointerdown', out); document.addEventListener('keydown', esc); return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', esc); }; }, [open]);
-  return <div ref={box} className="relative"><button type="button" aria-label={count ? `Notifications, ${count} non lues` : 'Notifications'} aria-expanded={open} onClick={() => set(!open)} className="relative inline-flex size-9 items-center justify-center rounded-sm text-gris hover:bg-givre hover:text-nuit"><Bell size={18} />{count > 0 && <span className="chiffres absolute top-0.5 right-0.5 min-w-4 rounded-full bg-critique px-1 text-[10px] leading-4 font-bold text-white">{count > 99 ? '99+' : count}</span>}</button>
-    {open && <div className="absolute right-0 z-40 mt-1 w-[min(25rem,calc(100vw-1.5rem))] rounded-md bg-white shadow-flottant"><div className="flex items-center justify-between border-b border-filet px-4 py-2.5"><h2 className="text-base">Notifications</h2>{count > 0 && <Button small kind="discret" onClick={() => read.mutate(undefined)}>Tout marquer comme lu</Button>}</div><ul className="max-h-[60vh] overflow-y-auto">{(q.data ?? []).map((n) => <li key={n.id} className="border-b border-filet/60 last:border-0"><button type="button" onClick={() => { read.mutate([n.id]); set(false); if (n.link) go(n.link); }} className={cx('flex w-full gap-2.5 px-4 py-2.5 text-left hover:bg-fond', !n.readAt && 'bg-givre/50')}><span aria-hidden className={cx('mt-1.5 size-2 shrink-0 rounded-full', n.readAt ? 'bg-transparent' : 'bg-acier')} /><span className="min-w-0"><span className="block text-sm font-semibold">{n.title}</span>{n.body && <span className="block text-xs text-gris">{n.body}</span>}<span className="chiffres mt-0.5 block text-[11px] text-gris-clair">{formatDateTime(n.createdAt)}{n.client ? `, ${n.client}` : ''}</span></span></button></li>)}{q.data && !q.data.length && <li className="px-4 py-5 text-sm text-gris">Rien à signaler.</li>}</ul></div>}
-  </div>;
+
+/* ---------- Compte ---------- */
+function Account() {
+  const { me, leave } = useSession(),
+    ask = useAsk(),
+    go = useNavigate(),
+    [open, set] = useState(false),
+    box = useFloat(open, () => set(false)),
+    local = me.host.mode === 'navigateur';
+  const out = useAct(() => api.del('/session'), { silent: true, onDone: leave }),
+    reset = useAct(() => wipeLocal(), {
+      onDone: () => {
+        leave();
+        location.reload();
+      },
+    }),
+    here = useAct((presence: PresenceStatus) => api.patch('/moi', { presence, awayFrom: null, awayUntil: null }), {
+      refresh: ['/moi', '/referentiels'],
+      silent: true,
+    });
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => set(!open)}
+        className="flex items-center gap-2 rounded-sm py-1 pr-1 pl-1.5 text-sm hover:bg-fond"
+      >
+        <Avatar person={{ ...me, roles: me.roles.map((r) => r.key) }} size="sm" />
+        <span className="max-w-40 truncate max-md:hidden">
+          {me.firstName} {me.lastName}
+        </span>
+        <ChevronDown size={14} className="text-gris" aria-hidden />
+      </button>
+      {open && (
+        <div className="absolute right-0 z-40 mt-1.5 w-72 rounded-md bg-white shadow-flottant">
+          <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+            <Avatar person={{ ...me, roles: me.roles.map((r) => r.key) }} size="lg" role />
+            <div className="min-w-0">
+              <p className="truncate font-medium">
+                {me.firstName} {me.lastName}
+              </p>
+              <p className="truncate text-xs text-gris">{me.roles.map((r) => r.name).join(', ')}</p>
+              <p className="truncate text-xs text-gris">{me.tenant.name}</p>
+            </div>
+          </div>
+          <div role="radiogroup" aria-label="Ma présence" className="flex gap-1.5 px-4 pb-3">
+            {(Object.keys(PRESENCES) as PresenceStatus[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="radio"
+                aria-checked={me.presence === p}
+                onClick={() => here.mutate(p)}
+                className={cx(
+                  'inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm px-1.5 py-1.5 text-xs',
+                  me.presence === p ? 'bg-voile font-medium' : 'text-gris hover:bg-fond',
+                )}
+              >
+                <span aria-hidden className="size-2 rounded-full" style={{ background: PRESENCE_TONE[p] }} />
+                {PRESENCES[p]}
+              </button>
+            ))}
+          </div>
+          <MenuList
+            close={() => set(false)}
+            className="static mt-0 rounded-t-none border-t border-filet shadow-none"
+            items={[
+              { label: 'Mon profil', icon: UserRound, run: () => go('/profil') },
+              !me.host.demo && { label: 'Mot de passe et sessions', icon: KeyRound, run: () => go('/profil/securite') },
+              { label: 'Aide', icon: CircleHelp, run: () => go('/aide') },
+              local && {
+                label: 'Réinitialiser la démonstration',
+                icon: RotateCcw,
+                run: async () => {
+                  if (
+                    (await ask({
+                      title: 'Repartir du jeu de démonstration',
+                      action: 'Effacer et recommencer',
+                      danger: true,
+                      body: 'Toutes les données enregistrées dans ce navigateur seront effacées, y compris vos propres affaires. Le jeu de démonstration sera reconstruit.',
+                    })) !== null
+                  )
+                    reset.mutate();
+                },
+              },
+              { label: me.host.demo ? 'Changer de profil' : 'Se déconnecter', icon: LogOut, run: () => out.mutate() },
+            ]}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+/** État de l'abonnement, dit à ceux qui peuvent agir et à tous quand l'accès est réduit. */
+function AccessNotice() {
+  const { me, can } = useSession(),
+    t = me.tenant,
+    left = t.status === 'essai' && t.trialEndsOn ? diffDays(today(), t.trialEndsOn) : null,
+    action = can('admin.abonnement') && (
+      <Button small to="/abonnement">
+        Voir l’abonnement
+      </Button>
+    );
+  if (t.status === 'suspendue')
+    return (
+      <div className="px-4 pt-4 sm:px-6">
+        <Notice tone="attention" title="Accès en lecture seule" actions={action}>
+          L’abonnement de {t.name} est suspendu. Les données restent consultables et exportables.
+        </Notice>
+      </div>
+    );
+  if (t.status === 'resiliee')
+    return (
+      <div className="px-4 pt-4 sm:px-6">
+        <Notice tone="critique" title="Abonnement terminé" actions={action}>
+          Téléchargez vos données avant leur suppression.
+        </Notice>
+      </div>
+    );
+  return left !== null && left <= 10 && can('admin.abonnement') ? (
+    <div className="px-4 pt-4 sm:px-6">
+      <Notice
+        title={left >= 0 ? `Période d’essai : ${plural(left, 'jour restant', 'jours restants')}` : 'La période d’essai est terminée'}
+        actions={action}
+      >
+        Commandez l’abonnement pour garder l’accès en écriture.
+      </Notice>
+    </div>
+  ) : null;
 }

@@ -1,7 +1,22 @@
 import { z } from 'zod';
 
 type Json = Record<string, any>;
-const DROP = new Set(['$schema', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'maxItems', 'uniqueItems', 'minLength', 'maxLength', 'pattern', 'format', 'default', 'title']);
+const DROP = new Set([
+  '$schema',
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'multipleOf',
+  'maxItems',
+  'uniqueItems',
+  'minLength',
+  'maxLength',
+  'pattern',
+  'format',
+  'default',
+  'title',
+]);
 /** Schéma JSON accepté par les sorties structurées de l'API Claude : objets fermés, tous les champs requis, mots-clés non pris en charge retirés. Zod revalide ensuite les bornes. */
 export function strictSchema(schema: z.ZodType): Json {
   const walk = (n: any): any => {
@@ -10,8 +25,14 @@ export function strictSchema(schema: z.ZodType): Json {
     const out: Json = {};
     for (const [k, v] of Object.entries(n)) {
       if (DROP.has(k) && typeof v !== 'object') continue;
-      if (k === 'minItems' && (v as number) > 1) { out.minItems = 1; continue; }
-      if (k === 'properties') { out.properties = Object.fromEntries(Object.entries(v as Json).map(([p, s]) => [p, walk(s)])); continue; }
+      if (k === 'minItems' && (v as number) > 1) {
+        out.minItems = 1;
+        continue;
+      }
+      if (k === 'properties') {
+        out.properties = Object.fromEntries(Object.entries(v as Json).map(([p, s]) => [p, walk(s)]));
+        continue;
+      }
       out[k === 'oneOf' ? 'anyOf' : k] = walk(v);
     }
     if (out.type === 'object' && out.properties) {
@@ -25,4 +46,13 @@ export function strictSchema(schema: z.ZodType): Json {
   return walk(z.toJSONSchema(schema, { io: 'input' }));
 }
 /** Les champs facultatifs reviennent à null dans la réponse : on les retire avant validation. */
-export const dropNulls = (v: any): any => (Array.isArray(v) ? v.map(dropNulls) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, dropNulls(x)])) : v);
+export const dropNulls = (v: any): any =>
+  Array.isArray(v)
+    ? v.map(dropNulls)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(
+          Object.entries(v)
+            .filter(([, x]) => x !== null)
+            .map(([k, x]) => [k, dropNulls(x)]),
+        )
+      : v;

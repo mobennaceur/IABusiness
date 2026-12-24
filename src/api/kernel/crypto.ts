@@ -3,7 +3,8 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 /** Identifiant non devinable : 100 bits d'aléa précédés d'un préfixe lisible. */
 export const newId = (prefix: string): string => `${prefix}_${Array.from(random(20), (b) => ALPHABET[b & 31]).join('')}`;
 export const newToken = (): string => Array.from(random(43), (b) => ALPHABET[b & 31]).join('');
-const hex = (buf: ArrayBuffer | Uint8Array) => Array.from(buf instanceof Uint8Array ? buf : new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+const hex = (buf: ArrayBuffer | Uint8Array) =>
+  Array.from(buf instanceof Uint8Array ? buf : new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 const bytes = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 export async function sha256(input: string | Uint8Array): Promise<string> {
   const data = typeof input === 'string' ? new TextEncoder().encode(input) : input;

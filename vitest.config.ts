@@ -8,7 +8,9 @@ export default defineConfig({
   test: {
     include: ['tests/{unit,api,host}/**/*.test.ts'],
     globalSetup: 'tests/socle.ts',
-    pool: 'forks', maxWorkers: 2,
-    testTimeout: 60_000, hookTimeout: 120_000,
+    pool: 'forks',
+    maxWorkers: 2,
+    testTimeout: 60_000,
+    hookTimeout: 120_000,
   },
 });

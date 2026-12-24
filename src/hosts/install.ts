@@ -1,46 +1,150 @@
-/** Démarrage commun aux deux hôtes : schéma, référentiels, jeu de démonstration si demandé. */
+/** Démarrage commun aux deux hôtes : schéma, contrôle du cloisonnement, réglages de la plateforme, espace de démonstration si demandé. */
 import type { Hono } from 'hono';
 import { createApi, createRunner } from '../api/app.ts';
-import { databaseBlobs, type BlobStore } from '../api/kernel/blobs.ts';
-import { Db, migrate, type RawDriver } from '../api/kernel/db.ts';
-import { recoverJobs, enqueue } from '../api/kernel/jobs.ts';
-import type { Host } from '../api/kernel/route.ts';
-import type { AiGateway } from '../api/modules/ai/gateway.ts';
-import { installBase, isInstalled } from '../db/seed/base.ts';
+import { databaseBlobs } from '../api/kernel/blobs.ts';
+import { createCore, type Core, type CoreOptions } from '../api/kernel/core.ts';
+import { checkIsolation, Db, migrate, type RawDriver } from '../api/kernel/db.ts';
+import { enqueue } from '../api/kernel/jobs.ts';
+import { dropShowcase } from '../api/kernel/tables.ts';
+import { ensureWorkflow } from '../api/modules/workflow-engine.ts';
+import { runBilling } from '../api/modules/platform/billing.ts';
+import { adoptTenants, installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
 import { installDemo } from '../db/seed/demo.ts';
+import { installPlatformDemo } from '../db/seed/platform.ts';
+import { today } from '@shared/dates.ts';
 
-export const VERSION = '1.0.0';
-export interface BootOptions { mode: Host['mode']; demo: boolean; driver: RawDriver; migrations: Record<string, string>; ai: AiGateway; asset: Host['asset']; blobs?: BlobStore; report?(percent: number, step: string): void }
-export interface Booted { host: Host; api: Hono; runner: ReturnType<typeof createRunner>; fresh: boolean }
-/** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : la base est vidée et le chargement reprend. Une base réelle ne le porte jamais. */
+export const VERSION = '2.0.0';
+export interface BootOptions
+  extends
+    Pick<CoreOptions, 'mode' | 'ai' | 'asset'>,
+    Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'>> {
+  driver: RawDriver;
+  migrations: Record<string, string>;
+  /** Travaux traités de front. */ loops?: number;
+  /** Plusieurs processus peuvent partager la base. */ shared?: boolean;
+  report?(percent: number, step: string): void;
+}
+export interface Booted {
+  core: Core;
+  api: Hono;
+  runner: ReturnType<typeof createRunner>;
+  /** Espace de démonstration construit à ce démarrage. */ fresh: boolean;
+}
+/** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : l'espace est supprimé et le chargement reprend. */
 const LOADING = 'chargement_demonstration';
-async function clearHalfLoaded(db: Db): Promise<void> {
-  if (!(await db.one(`select 1 from settings where key = $1`, [LOADING]))) return;
-  const tables = (await db.q<{ t: string }>(`select tablename as t from pg_tables where schemaname = 'public' and tablename <> 'schema_migrations'`)).map((x) => `"${x.t}"`);
-  await db.exec(`truncate ${tables.join(', ')} cascade`);
-}
+export const SHOWCASE = 'org_demonstration';
+
 export async function boot(o: BootOptions): Promise<Booted> {
-  const db = await Db.open(o.driver);
+  const root = await Db.open(o.driver);
   o.report?.(2, 'Ouverture de la base');
-  await migrate(db, o.migrations);
-  let host: Host;
-  const runner = createRunner(() => host);
-  host = { mode: o.mode, demo: o.demo, version: VERSION, db, blobs: o.blobs ?? databaseBlobs, ai: o.ai, kick: runner.kick, asset: o.asset };
-  if (o.demo) await clearHalfLoaded(db);
-  const api = createApi(host), fresh = !(await isInstalled(db));
+  await migrate(root, o.migrations);
+  await checkIsolation(root);
+  let core: Core;
+  const runner = createRunner(() => core, o.loops);
+  core = createCore({
+    mode: o.mode,
+    version: VERSION,
+    root,
+    blobs: o.blobs ?? databaseBlobs,
+    ai: o.ai,
+    vault: o.vault,
+    mail: o.mail,
+    read: o.read,
+    net: o.net,
+    origin: o.origin,
+    showcase: o.showcase,
+    asset: o.asset,
+    kick: runner.kick,
+  });
+  const api = createApi(core);
+  let fresh = false;
   try {
-    if (fresh) {
-      const template = await o.asset('modeles/bidops-reference.pptx'), base = await db.tx(async (t) => { const ids = await installBase(t, template); if (o.demo) await t.insert('settings', { key: LOADING, value: { depuis: new Date().toISOString() } }); return ids; });
-      if (o.demo) { await installDemo({ host, api, idle: runner.idle, base, report: o.report }); await db.remove('settings', { key: LOADING }); }
+    await installPlatform(core);
+    await adoptTenants(core);
+    if (o.showcase) {
+      const half = await root.one(`select 1 from settings where tenant_id = $1 and key = $2`, [SHOWCASE, LOADING]);
+      if (half) await unload(root, o.mode);
+      if (half || !(await root.one(`select 1 from tenants where id = $1`, [SHOWCASE]))) {
+        fresh = true;
+        const { host, base } = await provisionTenant(core, {
+          id: SHOWCASE,
+          name: 'Cabinet Orvelane',
+          slug: 'orvelane',
+          kind: 'demonstration',
+          status: 'active',
+          sector: 'Conseil et ingénierie informatique',
+          sizeLabel: '250 personnes',
+        });
+        await host.db.insert('settings', { key: LOADING, value: { depuis: new Date().toISOString() } });
+        await installDemo({ core, host, api, idle: runner.idle, base, report: o.report });
+        // Les entreprises clientes fictives n'existent que dans le navigateur : la console d'un vrai service ne montre que de vrais clients.
+        if (o.mode === 'navigateur') await installPlatformDemo(core, host, (p, t) => o.report?.(p, t));
+        await host.db.remove('settings', { key: LOADING });
+        o.report?.(100, 'Prêt');
+      }
     }
-    await recoverJobs(db);
-  } catch (e) { runner.stop(); throw e; }
+    // Entreprises ouvertes avant l'arrivée des workflows : elles reçoivent le workflow livré, et leurs affaires y sont rattachées.
+    for (const t of await root.q<{ id: string }>(
+      `select id from tenants t where purged_at is null and not exists (select 1 from workflows w where w.tenant_id = t.id)`,
+    ))
+      await (await core.at(t.id)).db.tx(ensureWorkflow);
+    await runner.recover(!o.shared);
+    if (o.shared)
+      (
+        setInterval(() => {
+          runner
+            .recover(false)
+            .then(runner.kick)
+            .catch((e) => console.error('[travaux]', e));
+        }, 60_000) as { unref?(): void }
+      ).unref?.();
+  } catch (e) {
+    runner.stop();
+    throw e;
+  }
   runner.kick();
-  return { host, api, runner, fresh };
+  return { core, api, runner, fresh };
 }
-/** Une passe d'alertes au plus par heure, même si plusieurs processus partagent la base. */
-export async function scheduleAlerts(host: Host): Promise<void> {
-  if (!(await host.db.one(`select 1 from jobs where type = 'alertes' and (status in ('en_attente', 'en_cours') or created_at > now() - interval '55 minutes') limit 1`))) await enqueue(host.db, 'alertes', {});
-  await host.db.q(`delete from jobs where type = 'alertes' and finished_at < now() - interval '2 days'`);
-  host.kick();
+/** Reprend un chargement interrompu : dans le navigateur, tout ce que porte la base vient de la démonstration. */
+async function unload(root: Db, mode: BootOptions['mode']): Promise<void> {
+  if (mode === 'navigateur') {
+    await root.q(`update tenants set kind = 'demonstration'`);
+    await root.q(`delete from platform_users where email like '%.exemple'`);
+    await root.q(`delete from error_events where fingerprint like 'demo-%'`);
+  }
+  for (const t of await root.q<{ id: string }>(mode === 'navigateur' ? `select id from tenants` : `select id from tenants where id = '${SHOWCASE}'`))
+    await dropShowcase(root, t.id);
+}
+/**
+ * Une passe d'alertes au plus par heure et par entreprise, même si plusieurs processus partagent la base.
+ * Le ménage passe aussi chez les entreprises suspendues ou parties : leurs traces et leurs archives échues doivent s'effacer comme ailleurs.
+ */
+export async function scheduleAlerts(core: Core): Promise<void> {
+  for (const [type, where, wait] of [
+    ['alertes', `t.status in ('essai', 'active')`, '55 minutes'],
+    ['menage', 't.purged_at is null', '5 hours 55 minutes'],
+  ] as const) {
+    const due = await core.platform.q<{ id: string }>(
+      `select t.id from tenants t where ${where} and not exists (select 1 from jobs j where j.tenant_id = t.id and j.type = $1 and (j.status in ('en_attente', 'en_cours') or j.created_at > now() - $2::interval))`,
+      [type, wait],
+    );
+    for (const t of due) await enqueue((await core.at(t.id)).db, type, {});
+  }
+  core.kick();
+}
+/**
+ * Cycle de facturation, une fois par jour. Les comptes de démonstration n'y passent pas d'eux-mêmes : leur histoire reste telle qu'on la présente.
+ * Le repère du jour distingue un cycle commencé d'un cycle fini : celui qu'un arrêt a coupé reprend, au démarrage suivant ou après dix minutes de silence.
+ */
+export async function scheduleBilling(
+  core: Core,
+  o: { /** Aucun autre processus ne travaille sur cette base. */ alone?: boolean; stopping?(): boolean } = {},
+): Promise<void> {
+  const day = today(),
+    mine = await core.platform.one(
+      `insert into platform_settings (key, value) values ('cycle', $1) on conflict (key) do update set value = excluded.value, updated_at = now()
+    where platform_settings.value->>'day' is distinct from $2 or (platform_settings.value->>'finishedAt' is null and (platform_settings.updated_at < now() - interval '10 minutes' or $3)) returning key`,
+      [{ day, startedAt: new Date().toISOString(), finishedAt: null, tenants: 0, notes: 0 }, day, !!o.alone],
+    );
+  if (mine) await runBilling(core, { stopping: o.stopping });
 }
