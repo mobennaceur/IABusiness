@@ -6,8 +6,10 @@ import { createCore, type Core, type CoreOptions } from '../api/kernel/core.ts';
 import { checkIsolation, Db, migrate, type RawDriver } from '../api/kernel/db.ts';
 import { recoverJobs, enqueue } from '../api/kernel/jobs.ts';
 import { dropShowcase } from '../api/kernel/tables.ts';
+import { runBilling } from '../api/modules/platform/billing.ts';
 import { installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
 import { installDemo } from '../db/seed/demo.ts';
+import { today } from '@shared/dates.ts';
 
 export const VERSION = '2.0.0';
 export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; report?(percent: number, step: string): void }
@@ -49,4 +51,12 @@ export async function scheduleAlerts(core: Core): Promise<void> {
   const due = await core.platform.q<{ id: string }>(`select t.id from tenants t where t.status in ('essai', 'active') and not exists (select 1 from jobs j where j.tenant_id = t.id and j.type = 'alertes' and (j.status in ('en_attente', 'en_cours') or j.created_at > now() - interval '55 minutes'))`);
   for (const t of due) await enqueue((await core.at(t.id)).db, 'alertes', {});
   core.kick();
+}
+/** Cycle de facturation, une fois par jour. Les comptes de démonstration n'y passent pas d'eux-mêmes : leur histoire reste telle qu'on la présente. */
+export async function scheduleBilling(core: Core): Promise<void> {
+  const last = (await core.platform.one<{ value: { day: string } }>(`select value from platform_settings where key = 'cycle'`))?.value.day;
+  if (last === today()) return;
+  // Deux processus sur la même base : un seul prend le cycle du jour.
+  const mine = await core.platform.one(`insert into platform_settings (key, value) values ('cycle', $1) on conflict (key) do update set value = excluded.value, updated_at = now() where platform_settings.value->>'day' is distinct from $2 returning key`, [{ day: today(), at: new Date().toISOString(), tenants: 0, notes: 0 }, today()]);
+  if (mine) await runBilling(core);
 }

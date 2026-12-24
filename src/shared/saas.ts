@@ -41,6 +41,11 @@ export type InvoiceStatus = 'brouillon' | 'emise' | 'payee' | 'annulee';
 export const INVOICE_STATUSES: Record<InvoiceStatus, string> = { brouillon: 'Brouillon', emise: 'À régler', payee: 'Réglée', annulee: 'Annulée par avoir' };
 export type PaymentMethod = 'virement' | 'carte' | 'prelevement' | 'cheque' | 'autre';
 export const PAYMENT_METHODS: Record<PaymentMethod, string> = { virement: 'Virement', carte: 'Carte', prelevement: 'Prélèvement SEPA', cheque: 'Chèque', autre: 'Autre' };
+/** Identité de l'émetteur des factures, saisie par l'exploitant. */
+export interface Issuer { legalName: string; legalForm: string; capital: string; registration: string; registry: string; vatNumber: string; addressLine1: string; postalCode: string; city: string; country: string; email: string; iban: string; bic: string }
+/** Règles de facturation, réglables par l'exploitant. */
+export interface BillingRules { vatRate: number; paymentDays: number; lateRate: number | null; numberPrefix: string; reminderDays: number[]; suspendAfterDays: number; retentionDays: number; trialDays: number }
+export interface BillingProfile { legalName: string | null; registration: string | null; vatNumber: string | null; addressLine1: string | null; addressLine2: string | null; postalCode: string | null; city: string | null; country: string; email: string | null; purchaseOrder: string | null; paymentMethod: 'virement' | 'carte' | 'prelevement' }
 export const PAYMENT_STATUSES = { recu: 'Reçu', en_cours: 'En cours', refuse: 'Refusé', rembourse: 'Remboursé' } as const;
 
 /* ---------- Exploitation de la plateforme ---------- */

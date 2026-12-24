@@ -27,7 +27,7 @@ export async function loadPrincipal(db: Db, userId: string): Promise<Principal |
       coalesce((select array_agg(distinct p) from user_roles ur join roles r on r.id = ur.role_id, unnest(r.permissions) p where ur.user_id = u.id), '{}') as permissions,
       coalesce((select array_agg(id) from activities where lead_id = u.id and active), '{}') as leads,
       coalesce((select array_agg(id) from divisions where director_id = u.id and active), '{}') as directed
-    from users u where u.id = $1 and u.active`, [userId]);
+    from users u where u.id = $1 and u.active and u.licensed`, [userId]);
   if (!u) return undefined;
   const { directed, ...rest } = u;
   return { ...rest, permissions: new Set(u.permissions), divisions: directed.length ? directed : u.divisionId ? [u.divisionId] : [] };

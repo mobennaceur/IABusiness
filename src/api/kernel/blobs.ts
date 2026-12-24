@@ -7,6 +7,8 @@ export interface BlobStore {
   /** `key` : clé d'origine, reprise par une restauration ; une autre est attribuée si elle est déjà prise. */
   put(db: Db, bytes: Uint8Array, key?: string): Promise<string>;
   get(db: Db, key: string): Promise<Uint8Array>;
+  /** Efface tous les fichiers de l'entreprise de la portée courante. */
+  clear(db: Db): Promise<void>;
 }
 export const BLOB_KEY = /^blob_[0-9a-z]{20}$/;
 export const databaseBlobs: BlobStore = {
@@ -21,4 +23,5 @@ export const databaseBlobs: BlobStore = {
     if (!row) throw notFound('Fichier');
     return new Uint8Array(row.bytes);
   },
+  async clear(db) { await db.q(`delete from blobs`); },
 };

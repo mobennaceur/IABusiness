@@ -14,6 +14,12 @@ const fromUtc = (ms: number): Day => new Date(ms).toISOString().slice(0, 10);
 
 export const addDays = (d: Day, n: number): Day => fromUtc(utc(d) + n * DAY_MS);
 export const diffDays = (a: Day, b: Day): number => Math.round((utc(b) - utc(a)) / DAY_MS);
+/** Même quantième, `n` mois plus tard ; ramené à la fin du mois quand il n'existe pas. */
+export function addMonths(d: Day, n: number): Day {
+  const [y, m, j] = d.split('-').map(Number) as [number, number, number], total = y * 12 + m - 1 + n, year = Math.floor(total / 12), month = total - year * 12, last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(Math.min(j, last)).padStart(2, '0')}`;
+}
+export const monthsBetween = (a: Day, b: Day): number => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
 export const minDay = (a: Day, b: Day): Day => (a < b ? a : b);
 export const maxDay = (a: Day, b: Day): Day => (a > b ? a : b);
 
@@ -72,10 +78,11 @@ const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', 
 const F_SHORT = fmt({ day: 'numeric', month: 'short' });
 const F_MEDIUM = fmt({ day: 'numeric', month: 'short', year: 'numeric' });
 const F_LONG = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const F_FULL = fmt({ day: 'numeric', month: 'long', year: 'numeric' });
 const F_NUM = fmt({ day: '2-digit', month: '2-digit', year: 'numeric' });
-export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 'long' | 'num' = 'moyen'): string {
+export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 'plein' | 'long' | 'num' = 'moyen'): string {
   if (!d) return '';
-  const day = dayOf(d), text = (style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'num' ? F_NUM : F_MEDIUM).format(new Date(utc(day)));
+  const day = dayOf(d), text = (style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'plein' ? F_FULL : style === 'num' ? F_NUM : F_MEDIUM).format(new Date(utc(day)));
   return style !== 'num' && day.endsWith('-01') ? text.replace(/(^|\s)1(?=\s)/, '$11er') : text;
 }
 /** « 17:00 » → « 17 h », « 09:30 » → « 9 h 30 », en espaces insécables. */

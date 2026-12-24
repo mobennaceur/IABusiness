@@ -19,7 +19,7 @@ import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel
 import { PURPOSES, type AiSettings, type Purpose } from './ai/gateway.ts';
 import { matches, reasons, redesignate, type ApprovalContext } from './approvals.ts';
 import { PERSON } from './common.ts';
-import { weakness } from './session.ts';
+import { inviteLink, weakness } from './session.ts';
 
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/), log = (c: Ctx<any, any>, action: string, objectType: string, objectId: string | null, summary: string, details?: unknown) => journal(c.db, c.user, { action, objectType, objectId, summary, details }, c.requestId);
 
@@ -128,22 +128,35 @@ export async function restore(host: Host, db: Db, data: any): Promise<number> {
 }
 
 export const adminRoutes: Route[] = [
-  route({ method: 'GET', path: '/admin/utilisateurs', tag: 'Administration', summary: 'Lister les comptes', access: { profil: 'admin.utilisateurs' }, handler: async (c) => alphabetical(await c.db.q<any>(`select u.id, u.email, u.first_name, u.last_name, u.job_title, u.division_id, u.activity_id, u.active, u.last_login_at, u.locked_until > now() as locked, u.password_hash is not null as has_password, d.name as division, a.name as activity, coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'key', r.key, 'name', r.name) order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles, (select count(*)::int from sessions s where s.user_id = u.id and s.revoked_at is null and s.expires_at > now()) as sessions from users u left join divisions d on d.id = u.division_id left join activities a on a.id = u.activity_id`), 'lastName', 'firstName').sort((x, y) => +y.active - +x.active) }),
-  route({ method: 'POST', path: '/admin/utilisateurs', tag: 'Administration', summary: 'Créer un compte', access: { profil: 'admin.utilisateurs' }, body: userInput, async handler(c) { const { roleIds, ...b } = c.body, id = newId('usr'), password = provisional(); await checkGrant(c, roleIds); if (await c.db.one(`select 1 from users where lower(email) = $1`, [b.email])) throw conflict('Un compte utilise déjà cette adresse.'); await c.db.insert('users', { ...b, id, passwordHash: await hashPassword(password), mustChangePassword: true }); await c.db.insert('user_roles', [...new Set(roleIds)].map((roleId) => ({ userId: id, roleId }))); await log(c, 'creer', 'utilisateur', id, `Compte créé : ${b.firstName} ${b.lastName}`, { roles: roleIds }); if (roleIds.length) await redesignate(c.db, c.user, c.requestId); return { id, password }; } }),
+  route({ method: 'GET', path: '/admin/utilisateurs', tag: 'Administration', summary: 'Lister les comptes', access: { profil: 'admin.utilisateurs' }, handler: async (c) => alphabetical(await c.db.q<any>(`select u.id, u.email, u.first_name, u.last_name, u.job_title, u.division_id, u.activity_id, u.active, u.last_login_at, u.locked_until > now() as locked, u.password_hash is not null as has_password, u.licensed, u.photo_key is not null as photo, u.presence, u.totp_confirmed_at is not null as second_factor, u.sso_subject is not null as sso, u.created_at, d.name as division, a.name as activity, coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'key', r.key, 'name', r.name) order by r.name) from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = u.id), '[]') as roles, (select count(*)::int from sessions s where s.user_id = u.id and s.revoked_at is null and s.expires_at > now()) as sessions from users u left join divisions d on d.id = u.division_id left join activities a on a.id = u.activity_id`), 'lastName', 'firstName').sort((x, y) => +y.active - +x.active) }),
   route({
-    method: 'PATCH', path: '/admin/utilisateurs/:id', tag: 'Administration', summary: 'Modifier un compte ou ses rôles', access: { profil: 'admin.utilisateurs' }, body: userInput.extend({ active: z.boolean() }).partial(),
+    method: 'POST', path: '/admin/utilisateurs', tag: 'Administration', summary: 'Créer un compte', access: { profil: 'admin.utilisateurs' }, body: userInput.extend({ licensed: z.boolean().default(true), invite: z.boolean().default(false).describe('Envoyer un lien d’invitation au lieu d’un mot de passe provisoire') }),
+    async handler(c) {
+      const { roleIds, invite, ...b } = c.body, id = newId('usr'), password = invite ? null : provisional();
+      await checkGrant(c, roleIds);
+      if (await c.db.one(`select 1 from users where lower(email) = $1`, [b.email])) throw conflict('Un compte utilise déjà cette adresse.');
+      await c.db.insert('users', { ...b, id, passwordHash: password && (await hashPassword(password)), mustChangePassword: !!password });
+      await c.db.insert('user_roles', [...new Set(roleIds)].map((roleId) => ({ userId: id, roleId })));
+      await log(c, 'creer', 'utilisateur', id, `Compte créé : ${b.firstName} ${b.lastName}${b.licensed ? '' : ', sans licence'}`, { roles: roleIds });
+      if (roleIds.length) await redesignate(c.db, c.user, c.requestId);
+      return invite ? { id, ...(await inviteLink(c.host, c.db, { id, ...b }, c.user)) } : { id, password };
+    },
+  }),
+  route({ method: 'POST', path: '/admin/utilisateurs/:id/invitation', tag: 'Administration', summary: 'Envoyer un lien pour choisir son mot de passe', access: { profil: 'admin.utilisateurs' }, async handler(c) { const u = await c.db.one<any>(`select id, email, first_name, last_name from users where id = $1 and active`, [c.params.id]); if (!u) throw notFound('Compte actif'); await notAbove(c, u.id); const made = await inviteLink(c.host, c.db, u, c.user); await log(c, 'inviter', 'utilisateur', u.id, `Lien d’accès créé pour ${u.firstName} ${u.lastName}`); return made; } }),
+  route({
+    method: 'PATCH', path: '/admin/utilisateurs/:id', tag: 'Administration', summary: 'Modifier un compte ou ses rôles', access: { profil: 'admin.utilisateurs' }, body: userInput.extend({ active: z.boolean(), licensed: z.boolean() }).partial(),
     async handler(c) {
       const u = await c.db.one<any>(`select * from users where id = $1`, [c.params.id]), { roleIds, ...b } = patchOf(c);
       if (!u) throw notFound('Compte');
-      if (u.id === c.user.id && (b.active === false || roleIds)) throw conflict('Vous ne pouvez ni désactiver votre compte ni changer vos propres rôles.');
+      if (u.id === c.user.id && (b.active === false || b.licensed === false || roleIds)) throw conflict('Vous ne pouvez ni désactiver votre compte ni changer vos propres rôles.');
       await notAbove(c, u.id);
       const before = (await c.db.q<any>(`select r.name from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = $1`, [u.id])).map((r) => r.name);
       await c.db.update('users', u.id, b);
       if (roleIds) { await checkGrant(c, roleIds); await c.db.remove('user_roles', { userId: u.id }); await c.db.insert('user_roles', [...new Set(roleIds as string[])].map((roleId) => ({ userId: u.id, roleId }))); }
-      if (b.active === false) await c.db.q(`update sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, [u.id]);
+      if (b.active === false || b.licensed === false) await c.db.q(`update sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, [u.id]);
       await keepAdmin(c.db);
       if (b.active !== undefined || roleIds) await redesignate(c.db, c.user, c.requestId);
-      await log(c, b.active === false ? 'desactiver' : 'modifier', 'utilisateur', u.id, `Compte modifié : ${u.firstName} ${u.lastName}${roleIds ? ', rôles' : ''}${b.active === false ? ', désactivé' : ''}`, { avant: Object.fromEntries(Object.keys(b).map((k) => [k, u[k] ?? null])), apres: b, ...(roleIds ? { rolesAvant: before, rolesApres: (await c.db.q<any>(`select name from roles where id = any($1::text[])`, [roleIds])).map((r) => r.name) } : {}) });
+      await log(c, b.active === false ? 'desactiver' : 'modifier', 'utilisateur', u.id, `Compte modifié : ${u.firstName} ${u.lastName}${roleIds ? ', rôles' : ''}${b.active === false ? ', désactivé' : ''}${b.licensed === false ? ', licence retirée' : b.licensed ? ', licence attribuée' : ''}`, { avant: Object.fromEntries(Object.keys(b).map((k) => [k, u[k] ?? null])), apres: b, ...(roleIds ? { rolesAvant: before, rolesApres: (await c.db.q<any>(`select name from roles where id = any($1::text[])`, [roleIds])).map((r) => r.name) } : {}) });
     },
   }),
   route({ method: 'POST', path: '/admin/utilisateurs/:id/mot-de-passe', tag: 'Administration', summary: 'Attribuer un mot de passe provisoire', access: { profil: 'admin.utilisateurs' }, async handler(c) { const u = await c.db.one<any>(`select first_name, last_name, email from users where id = $1`, [c.params.id]); if (!u) throw notFound('Compte'); await notAbove(c, c.params.id!); let password = provisional(); while (weakness(password, u.email)) password = provisional(); await c.db.update('users', c.params.id!, { passwordHash: await hashPassword(password), mustChangePassword: true, failedLogins: 0, lockedUntil: null }); await c.db.q(`update sessions set revoked_at = now() where user_id = $1 and revoked_at is null`, [c.params.id]); await log(c, 'mot_de_passe', 'utilisateur', c.params.id!, `Mot de passe réinitialisé pour ${u.firstName} ${u.lastName}`); await notify(c.db, [c.params.id!], { kind: 'securite', title: 'Votre mot de passe a été réinitialisé', body: `Par ${c.user.firstName} ${c.user.lastName}. Vos sessions ouvertes ont été fermées.` }, c.user.id); return { password }; } }),

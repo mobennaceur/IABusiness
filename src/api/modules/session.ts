@@ -69,6 +69,11 @@ export async function accountLink(core: Core, db: Db, userId: string, kind: Link
   await db.insert('account_tokens', { id: await sha256(token), userId, kind, createdBy: by, expiresAt: new Date(Date.now() + LIFE[kind] * 3_600_000).toISOString() });
   return `${core.origin}/#/${kind === 'invitation' ? 'invitation' : 'mot-de-passe'}/${token}`;
 }
+/** Invite une personne à choisir son mot de passe. Sans serveur d'envoi, le lien est rendu à qui invite, pour qu'il le transmette. */
+export async function inviteLink(core: Host, db: Db, u: { id: string; email: string; firstName: string; lastName: string }, by: { id: string; firstName: string; lastName: string } | null, kind: LinkKind = 'invitation'): Promise<{ link: string; sent: boolean }> {
+  const link = await accountLink(core, db, u.id, kind, by?.id ?? null), { sent } = await postMail(core, db, { to: u.email, userId: u.id, kind, subject: `${core.tenant.name} vous ouvre un accès à ${BRAND.name}`, body: `Bonjour ${u.firstName},\n\n${by ? `${by.firstName} ${by.lastName} vous invite` : 'Vous êtes invité'} à rejoindre l’espace ${core.tenant.name} sur ${BRAND.name}.\n\nChoisissez votre mot de passe avec le lien ci-dessous. Il sert une fois et expire dans sept jours.`, link });
+  return { link, sent };
+}
 async function openLink(core: Core, token: string): Promise<{ host: Host; user: any; kind: LinkKind; id: string }> {
   const t = await core.platform.one<any>(`select id, tenant_id, user_id, kind from account_tokens where id = $1 and used_at is null and expires_at > now()`, [await sha256(token)]);
   if (!t) throw new AppError(410, 'lien', 'Ce lien a expiré ou a déjà servi. Demandez-en un nouveau.');

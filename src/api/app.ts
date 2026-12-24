@@ -14,14 +14,16 @@ import { clientRoutes } from './modules/clients.ts';
 import { deckJobs, deckRoutes } from './modules/decks.ts';
 import { documentJobs, documentRoutes } from './modules/documents.ts';
 import { knowledgeRoutes } from './modules/knowledge.ts';
+import { platformRoutes } from './modules/platform/routes.ts';
 import { pricingJobs, pricingRoutes } from './modules/pricing.ts';
 import { auditJobs, qualityRoutes } from './modules/quality.ts';
 import { reportingRoutes } from './modules/reporting.ts';
 import { sessionRoutes } from './modules/session.ts';
 import { staffingRoutes } from './modules/staffing.ts';
+import { subscriptionRoutes } from './modules/subscription.ts';
 import { taskJobs, taskRoutes } from './modules/tasks.ts';
 
-export const ROUTES: Route[] = [...sessionRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...adminRoutes];
+export const ROUTES: Route[] = [...sessionRoutes, ...affairRoutes, ...clientRoutes, ...documentRoutes, ...analysisRoutes, ...taskRoutes, ...staffingRoutes, ...qualityRoutes, ...pricingRoutes, ...approvalRoutes, ...deckRoutes, ...knowledgeRoutes, ...reportingRoutes, ...subscriptionRoutes, ...platformRoutes, ...adminRoutes];
 export const JOBS: Record<string, JobHandler> = { ...documentJobs, ...analysisJobs, ...taskJobs, ...auditJobs, ...pricingJobs, ...deckJobs, alertes: async (host) => { await sendAlerts(host.db); }, courriel: async (host, job) => sendLetter(host, job.payload.id) };
 const JOB_NAMES: Record<string, string> = { 'document.lire': 'La lecture d’un document', analyse: 'L’analyse du dossier', plan: 'La génération du plan', audit: 'L’audit qualité', chiffrage: 'Le chiffrage', proposition: 'La composition de la proposition', alertes: 'L’envoi des alertes', courriel: 'L’envoi d’un courriel' };
 

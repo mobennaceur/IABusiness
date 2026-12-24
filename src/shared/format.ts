@@ -2,6 +2,8 @@ const EUR0 = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR'
 const NUM = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const COMPACT = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
 export const euros = (n: number | null | undefined): string => (n === null || n === undefined || Number.isNaN(n) ? '' : EUR0.format(Math.round(n)));
+/** Montant exact, en centimes : « 1 234,56 € ». */
+export const cents = (n: number | null | undefined): string => (n === null || n === undefined ? '' : new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(n) / 100));
 export const eurosCompact = (n: number | null | undefined): string => (n === null || n === undefined ? '' : `${COMPACT.format(n)} €`);
 export const num = (n: number | null | undefined): string => (n === null || n === undefined ? '' : NUM.format(n));
 export const days = (n: number | null | undefined): string => (n === null || n === undefined ? '' : `${NUM.format(n)} j`);

@@ -85,6 +85,18 @@ export class Db {
     if (this.inTx) return fn(this);
     return this.driver.transaction((c) => fn(new Db(c, this.driver, this.catalog, this.scope, true)));
   }
+  /**
+   * Agit dans une autre portée le temps d'un appel, sans quitter la transaction : les deux écritures aboutissent ou échouent ensemble.
+   * À employer pour tout ce qui touche l'exploitation depuis une transaction d'entreprise ; ouvrir une seconde connexion bloquerait une base qui n'en a qu'une.
+   */
+  async under<T>(scope: Scope, fn: (db: Db) => Promise<T>): Promise<T> {
+    if (!this.inTx) return this.as(scope).tx(fn);
+    await this.client.exec(scopeSql(scope));
+    const out = await fn(new Db(this.client, this.driver, this.catalog, scope, true));
+    // Après une erreur, l'annulation de la transaction rend d'elle-même sa portée à la connexion.
+    await this.client.exec(scopeSql(this.scope));
+    return out;
+  }
   close(): Promise<void> {
     return this.driver.close();
   }

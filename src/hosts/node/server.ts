@@ -1,7 +1,7 @@
 /** Hôte serveur : HTTP, fichiers statiques, en-têtes de sécurité, limites, base PostgreSQL ou PGlite sur disque. */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, writeFile, rm } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
@@ -15,7 +15,7 @@ import { openVault } from '../../api/kernel/vault.ts';
 import { AiGateway } from '../../api/modules/ai/gateway.ts';
 import { provisionTenant, slugOf } from '../../api/modules/platform/provision.ts';
 import { weakness } from '../../api/modules/session.ts';
-import { boot, scheduleAlerts } from '../install.ts';
+import { boot, scheduleAlerts, scheduleBilling } from '../install.ts';
 import { smtpMailer } from './mail.ts';
 
 // Une variable laissée vide, comme dans un fichier .env à compléter, vaut une variable absente.
@@ -42,6 +42,7 @@ function fileBlobs(root: string): BlobStore {
   return {
     async put(db, bytes, wanted) { const free = wanted && BLOB_KEY.test(wanted) && !existsSync(path(db.tenant, wanted)), key = free ? wanted : newId('blob'), p = path(db.tenant, key); await mkdir(dirname(p), { recursive: true }); await writeFile(`${p}.tmp`, bytes, { mode: 0o600 }); await rename(`${p}.tmp`, p); return key; },
     async get(db, key) { return new Uint8Array(await readFile(path(db.tenant, key))); },
+    async clear(db) { await rm(join(root, db.tenant), { recursive: true, force: true }); },
   };
 }
 /**
@@ -115,5 +116,7 @@ app.get('*', async (c) => {
 const server = serve({ fetch: app.fetch, port: PORT, hostname: env.HOST ?? '0.0.0.0' }, () => console.log(`Adjugo ${core.version} écoute sur le port ${PORT} (${env.DATABASE_URL ? 'PostgreSQL' : `base embarquée, dossier ${DATA}`}${DEMO ? ', démonstration' : ''})`));
 const alerts = setInterval(() => { scheduleAlerts(core).catch((e) => console.error('[alertes]', e)); }, 15 * 60_000);
 scheduleAlerts(core).catch((e) => console.error('[alertes]', e));
+const billing = setInterval(() => { scheduleBilling(core).catch((e) => console.error('[facturation]', e)); }, 30 * 60_000);
+scheduleBilling(core).catch((e) => console.error('[facturation]', e));
 let closing = false;
-for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); runner.stop(); server.close(() => { runner.idle().then(() => core.root.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });
+for (const s of ['SIGTERM', 'SIGINT'] as const) process.on(s, () => { if (closing) return; closing = true; clearInterval(alerts); clearInterval(billing); runner.stop(); server.close(() => { runner.idle().then(() => core.root.close()).finally(() => process.exit(0)); }); setTimeout(() => process.exit(0), 10_000).unref(); });

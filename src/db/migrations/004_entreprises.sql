@@ -173,6 +173,7 @@ create table invoices (
   kind text not null default 'facture' check (kind in ('facture', 'avoir')),
   status text not null default 'brouillon' check (status in ('brouillon', 'emise', 'payee', 'annulee')),
   corrects_id text references invoices(id),
+  reason text,
   issued_on date,
   due_on date,
   period_start date,
@@ -183,6 +184,7 @@ create table invoices (
   vat_cents bigint not null default 0,
   total_cents bigint not null default 0,
   paid_cents bigint not null default 0,
+  credited_cents bigint not null default 0, -- montant repris par des avoirs
   vat_note text,
   seller jsonb not null default '{}', -- mentions figées à l'émission
   buyer jsonb not null default '{}',
