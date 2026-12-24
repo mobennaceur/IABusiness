@@ -42,3 +42,15 @@ export function completeness(o: OfferContent, pdf: boolean): number {
 export type CoverageLevel = 'couverte' | 'partielle';
 export interface CoveredRequirement { findingId: string; code: string; title: string; obligation: string; level: CoverageLevel; near: number; evidence: { place: string; page: number | null; excerpt: string; source: 'pdf' | 'fiche' } }
 export interface RequirementGap { findingId: string; code: string; title: string; obligation: string }
+/** Ce que l'entreprise sait démontrer pour une exigence, ce que la réponse en dit, et l'état d'une compétence demandée. */
+export const CAPABILITIES = { couverte: 'Couverte', partielle: 'En partie', aucune: 'Aucune preuve' } as const;
+export const RESPONSES = { validee: 'Validée', redigee: 'Rédigée', prevue: 'Prévue', absente: 'Aucune' } as const;
+export const SKILL_STATES = { couverte: 'Couverte', a_confirmer: 'Disponibilité à confirmer', approchee: 'Compétence proche', manquante: 'Manquante' } as const;
+/** Engagement demandé par le client, comparé au meilleur engagement publié. */
+export type Verdict = 'tenu' | 'a_verifier' | 'insuffisant' | 'non_documente';
+export const VERDICTS: Record<Verdict, { label: string; help: string }> = {
+  tenu: { label: 'Tenu', help: 'Une offre publiée s’engage au moins à ce niveau' },
+  a_verifier: { label: 'À vérifier', help: 'Les deux engagements ne se comptent pas sur la même base, heures ouvrées ou non' },
+  insuffisant: { label: 'Insuffisant', help: 'Le meilleur engagement publié reste en dessous de la demande' },
+  non_documente: { label: 'Non documenté', help: 'Aucune offre publiée ne prend d’engagement sur ce point' },
+};

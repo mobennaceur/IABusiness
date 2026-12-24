@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { parseMarkdown } from '@engine/deck/outline.ts';
 
-const inline = (s: string): ReactNode[] => s.split(/(\*\*[^*]+\*\*|\[(?:à|a) compléter[^\]]*\])/gi).map((x, i) => (x.startsWith('**') ? <strong key={i}>{x.slice(2, -2)}</strong> : /^\[(à|a) compléter/i.test(x) ? <mark key={i} className="rounded-sm bg-attention-fond px-1 font-semibold text-attention-texte">{x}</mark> : <Fragment key={i}>{x}</Fragment>));
+const inline = (s: string): ReactNode[] => s.split(/(\*\*[^*]+\*\*|\[(?:à|a) compléter[^\]]*\])/gi).map((x, i) => (x.startsWith('**') ? <strong key={i}>{x.slice(2, -2)}</strong> : /^\[(à|a) compléter/i.test(x) ? <mark key={i} className="rounded-sm bg-attention-fond px-1 font-medium text-attention-texte">{x}</mark> : <Fragment key={i}>{x}</Fragment>));
 /** « Intitulé : explication » : l'intitulé est mis en avant, comme dans la proposition. */
 const lead = (s: string): ReactNode => { const m = s.match(/^([^:.]{3,60}?)\s*:\s+(.+)$/s); return m && !s.startsWith('**') ? <><strong>{m[1]} :</strong> {inline(m[2]!)}</> : inline(s); };
 /** Texte d'une contribution. Le HTML éventuel est affiché tel quel, jamais interprété. */

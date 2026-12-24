@@ -1,5 +1,6 @@
 /** Comparaison entre ce que le client exige et ce que l'entreprise a écrit savoir tenir : engagements chiffrés et compétences. Calcul pur. */
 import { SENIORITIES } from '@shared/domain.ts';
+import type { Verdict } from '@shared/offers.ts';
 import { certificationsIn, technologiesIn } from './analysis/rules.ts';
 import { coverage, slaValues, UNIT_LABEL, weaker, type SlaValue } from './analysis/values.ts';
 import { skillFit } from './matching.ts';
@@ -14,13 +15,7 @@ export interface Asked { id: string; code: string; title: string; obligation: st
 export function commitmentsIn(text: string, from: Omit<Commitment, 'metric' | 'scope' | 'value' | 'unit' | 'excerpt'>): Commitment[] {
   return text.split(/(?<=[.;!?])\s+|\n/).flatMap((s) => { const n = normalize(s), range = coverage(n); return [...slaValues(n).map((v) => ({ ...from, metric: v.metric as string, scope: v.scope, value: v.value, unit: v.unit as string, excerpt: s.trim() })), ...(range?.hours ? [{ ...from, metric: 'plage', scope: 'global', value: range.hours, unit: 'h/sem', excerpt: s.trim() }] : [])]; });
 }
-export type Verdict = 'tenu' | 'a_verifier' | 'insuffisant' | 'non_documente';
-export const VERDICTS: Record<Verdict, { label: string; help: string }> = {
-  tenu: { label: 'Tenu', help: 'Une offre publiée s’engage au moins à ce niveau' },
-  a_verifier: { label: 'À vérifier', help: 'Les deux engagements ne se comptent pas sur la même base, heures ouvrées ou non' },
-  insuffisant: { label: 'Insuffisant', help: 'Le meilleur engagement publié reste en dessous de la demande' },
-  non_documente: { label: 'Non documenté', help: 'Aucune offre publiée ne prend d’engagement sur ce point' },
-};
+export { VERDICTS, type Verdict } from '@shared/offers.ts';
 export interface Comparison { findingId: string; code: string; title: string; obligation: string; metric: string; scope: string; asked: string; verdict: Verdict; best: (Commitment & { text: string }) | null }
 const show = (metric: string, value: number, unit: string) => (metric === 'plage' ? (value >= 168 ? '24 h sur 24' : `${value} h par semaine`) : `${String(value).replace('.', ',')}${UNIT_LABEL[unit] ?? ` ${unit}`}`);
 /** Le meilleur engagement est celui qu'aucun autre ne dépasse. Un engagement pris sans préciser le type d'incident vaut pour tous. */

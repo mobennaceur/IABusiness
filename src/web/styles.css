@@ -1,88 +1,129 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/open-sans/wdth.css';
+@import '@fontsource-variable/roboto/wght.css';
 
-/* static : les couleurs utilisées seulement en style calculé restent émises. */
+/*
+ * Charte d'Adjugo. Une seule source pour les couleurs, les tailles et les ombres ; docs/interface.md en donne l'usage.
+ * static : les couleurs employées seulement en style calculé restent émises.
+ */
 @theme static {
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
   --color-white: #ffffff;
-  --color-nuit: #0d2a4a;
-  --color-marine: #1a3a5c;
-  --color-acier: #2a5286;
-  --color-acier-fonce: #1f4070;
-  --color-brume: #81a4bf;
-  --color-givre: #e6eef5;
-  --color-fond: #f4f6fa;
-  --color-filet: #d3dde8;
-  --color-gris: #4f6378;
-  --color-gris-clair: #5d7085;
-  --color-critique: #b91c1c;
-  --color-critique-fond: #fbeceb;
-  --color-attention: #c2620a;
-  --color-attention-texte: #9a4c06;
-  --color-attention-fond: #fdf1e5;
-  --color-succes: #1a7a3a;
-  --color-succes-fond: #e8f3ec;
-  --color-act-1: #00938a;
-  --color-act-2: #6a4cc8;
-  --color-act-3: #4c8c2f;
-  --color-act-4: #2a6cb8;
-  --color-act-5: #c2553f;
-  --color-act-6: #4a9ad9;
-  --color-act-7: #b8860b;
-  --color-act-8: #a8478f;
-  --color-act-9: #5b6b7e;
-  --font-sans: 'Open Sans Variable', 'Open Sans', 'Segoe UI', sans-serif;
+
+  /* Structure : barre latérale sombre, page bleutée, cartes blanches. */
+  --color-barre: #1c1b2b;
+  --color-barre-creux: #0f0f1b;
+  --color-barre-actif: #3b3a48;
+  --color-barre-texte: #b9b9c9;
+  --color-page: #e8eff9;
+  --color-fond: #f5f8fd;
+  --color-voile: #edf2fc;
+  --color-filet: #e3e9f2;
+  --color-pilule: #e6e8ee;
+  --color-brume: #aebacb;
+
+  /* Texte. */
+  --color-encre: #22212f;
+  --color-gris: #585f73;
+  --color-gris-clair: #6a7186;
+
+  /* Marque et action. Le framboise reste rare : marque, onglet actif, nouveauté, assistant. */
+  --color-marque: #f30253;
+  --color-marque-fonce: #d10047;
+  --color-accent: #3423c2;
+  --color-accent-fonce: #281a98;
+  --color-bleu: #2f7df6;
+  --color-bleu-fonce: #1a63d6;
+
+  /* États : toujours accompagnés d'une icône ou d'un mot. */
+  --color-critique: #d32a2a;
+  --color-critique-fond: #fdecec;
+  --color-attention: #f0820a;
+  --color-attention-texte: #9c5000;
+  --color-attention-fond: #fff3e3;
+  --color-succes: #1a8550;
+  --color-succes-vif: #1eb16a;
+  --color-succes-fond: #e5f6ed;
+
+  /* Séries des graphiques, dans l'ordre d'emploi, puis activités. */
+  --color-serie-1: #3423c2;
+  --color-serie-2: #f30253;
+  --color-serie-3: #ff8a1e;
+  --color-serie-4: #1eb16a;
+  --color-serie-5: #2f7df6;
+  --color-serie-fond: #bdc9d5;
+  --color-act-1: #3423c2;
+  --color-act-2: #2f7df6;
+  --color-act-3: #f30253;
+  --color-act-4: #ff8a1e;
+  --color-act-5: #1e9960;
+  --color-act-6: #8b5cf6;
+  --color-act-7: #0fa3a3;
+  --color-act-8: #b7791f;
+  --color-act-9: #64748b;
+
+  --font-sans: 'Roboto Variable', Roboto, 'Segoe UI', Arial, sans-serif;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1.4;
   --text-xs: 0.75rem;
-  --text-xs--line-height: 1.4;
+  --text-xs--line-height: 1.45;
   --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.45;
+  --text-sm--line-height: 1.5;
   --text-base: 0.875rem;
-  --text-base--line-height: 1.5;
-  --text-lg: 1rem;
-  --text-lg--line-height: 1.4;
-  --text-xl: 1.3125rem;
-  --text-xl--line-height: 1.25;
-  --text-2xl: 1.75rem;
-  --text-2xl--line-height: 1.15;
+  --text-base--line-height: 1.55;
+  --text-md: 0.9375rem;
+  --text-md--line-height: 1.4;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.35;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.625rem;
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 2.125rem;
+  --text-3xl--line-height: 1.1;
+
+  --radius-xs: 2px;
   --radius-sm: 3px;
-  --radius-md: 5px;
-  --shadow-flottant: 0 8px 28px -8px rgb(13 42 74 / 0.28), 0 0 0 1px rgb(13 42 74 / 0.08);
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --shadow-carte: 0 1px 2px rgb(28 27 43 / 0.05);
+  --shadow-flottant: 0 12px 32px -10px rgb(28 27 43 / 0.32), 0 0 0 1px rgb(28 27 43 / 0.06);
   --ease-net: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 @layer base {
   html { font-size: 16px; -webkit-text-size-adjust: 100%; }
-  body { @apply bg-white font-sans text-base text-nuit; font-synthesis: none; }
-  h1, h2, h3, .etroit { font-stretch: 87%; letter-spacing: -0.005em; }
+  body { @apply bg-page font-sans text-base text-encre; font-synthesis: none; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   h1 { @apply text-xl font-bold; text-wrap: balance; }
-  h2 { @apply text-lg font-bold; }
+  h2 { @apply text-md font-bold; }
   h3 { @apply text-base font-bold; }
-  table, .serre { font-stretch: 92%; }
   .chiffres, td, time { font-variant-numeric: tabular-nums; }
-  button, [role='button'], summary, select, label[for], input[type='checkbox'], input[type='radio'] { cursor: pointer; }
+  button, [role='button'], summary, select, label[for], input[type='checkbox'], input[type='radio'], input[type='range'] { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
+  input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--color-accent); }
   /* Un cadre qui défile sert de repère à ses textes réservés aux lecteurs d'écran ; sans quoi, placés hors du cadre, ils élargissent la page. */
   .overflow-x-auto, .overflow-y-auto { position: relative; }
-  :focus-visible { outline: 2px solid var(--color-acier); outline-offset: 2px; border-radius: 3px; }
-  .sur-nuit :focus-visible { outline-color: var(--color-brume); }
-  ::selection { background: #cfe0ee; }
-  * { scrollbar-width: thin; scrollbar-color: #b9c8d6 transparent; }
+  :focus-visible { outline: 2px solid var(--color-bleu); outline-offset: 2px; border-radius: 3px; }
+  .sur-sombre :focus-visible { outline-color: #8fb8ff; }
+  ::selection { background: #cddcff; }
+  * { scrollbar-width: thin; scrollbar-color: #b7c2d2 transparent; }
+  .sur-sombre * { scrollbar-color: #4a495b transparent; }
   a { color: inherit; }
 }
 
-@utility lien { @apply text-acier underline decoration-filet underline-offset-3 hover:decoration-acier; }
-@utility champ { @apply w-full rounded-sm border border-filet bg-white px-2.5 py-1.5 text-base text-nuit placeholder:text-gris-clair hover:border-brume focus:border-acier focus:outline-none focus:ring-2 focus:ring-acier/20 disabled:bg-fond disabled:text-gris aria-invalid:border-critique; }
+@utility lien { @apply text-accent hover:underline underline-offset-3; }
+@utility champ { @apply w-full rounded-sm border border-[#cfd8e5] bg-white px-3 py-1.5 text-base text-encre placeholder:text-gris-clair hover:border-brume focus:border-bleu focus:outline-none focus:ring-2 focus:ring-bleu/20 disabled:bg-fond disabled:text-gris aria-[invalid=true]:border-critique; min-height: 2.25rem; }
+@utility carte { @apply rounded-md bg-white shadow-carte; }
 
 /* Hors couche : doit primer sur la marge intérieure de « champ ». */
-select.champ { appearance: none; padding-right: 1.75rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%234F6378' stroke-width='1.6'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.55rem center; text-overflow: ellipsis; }
+select.champ { appearance: none; padding-right: 1.875rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23585F73' stroke-width='1.6'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.625rem center; }
 
 /* Hors couche aussi : la largeur minimale posée sur chaque tableau ne vaut plus sur un téléphone. */
 @media (max-width: 40rem) {
   .empile > .grille, .empile > .grille > tbody, .empile > .grille > tfoot { display: block; min-width: 0; }
   .empile > .grille > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .empile > .grille > tbody > tr, .empile > .grille > tfoot > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.875rem; border-bottom: 1px solid var(--color-filet); padding: 0.625rem 0.25rem; }
+  .empile > .grille > tbody > tr, .empile > .grille > tfoot > tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.875rem; border-bottom: 1px solid var(--color-filet); padding: 0.75rem 0; }
   .empile > .grille > * > tr > :is(td, th) { display: block; width: auto; max-width: none; border: 0; padding: 0; text-align: left; white-space: normal; }
   .empile > .grille > * > tr > :is(td, th):empty { display: none; }
   .empile > .grille > * > tr > [data-titre] { flex: 1 1 72%; }
@@ -91,23 +132,28 @@ select.champ { appearance: none; padding-right: 1.75rem; background-image: url("
 }
 
 @layer components {
-  /* Tableaux : filets horizontaux, en-tête discret, aucune carte. */
+  /* Tableaux de la charte : en-têtes en gras, lignes aérées, séparation légère. */
   .grille { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-  .grille th { @apply border-b border-brume/60 px-3 py-2 text-left align-bottom text-xs font-semibold text-gris; }
-  .grille td { @apply border-b border-filet/70 px-3 py-2.5 align-top; }
+  .grille th { @apply border-b border-filet px-3 pt-1 pb-2.5 text-left align-bottom text-xs font-bold text-encre; }
+  .grille td { @apply border-b border-filet/80 px-3 py-3 align-top; }
+  .grille tr > :first-child { padding-left: 0; }
+  .grille tr > :last-child { padding-right: 0; }
+  .grille tbody tr:last-child > td, .grille tbody tr:last-child > th { border-bottom-color: transparent; }
   .grille th.num, .grille td.num { text-align: right; white-space: nowrap; }
-  .grille tbody tr.ouvrable:hover { background: var(--color-fond); }
-  .grille tbody tr[aria-selected='true'] { background: var(--color-givre); }
+  .grille tbody tr.ouvrable:hover > * { background: var(--color-fond); }
+  .grille tbody tr[aria-selected='true'] > * { background: var(--color-voile); }
+
+  /* Liste à lignes séparées : la dernière ne porte pas de trait. */
+  .liste > :last-child { border-bottom-width: 0; }
 
   .react-flow__node { transition: transform 460ms var(--ease-net), opacity 260ms linear; }
-  .react-flow__node.dragging { transition: none; }
+  .react-flow__node.dragging, .atelier .react-flow__node { transition: none; }
   .react-flow__edge { transition: opacity 260ms linear; }
   .react-flow__attribution { display: none; }
 
   dialog:focus { outline: none; }
-  dialog.panneau::backdrop { background: rgb(13 42 74 / 0.34); }
+  dialog.panneau::backdrop, dialog.fenetre::backdrop { background: rgb(28 27 43 / 0.42); }
   dialog.panneau[open] { animation: glisser 220ms var(--ease-net); }
-  dialog.fenetre::backdrop { background: rgb(13 42 74 / 0.34); }
   dialog.fenetre[open] { animation: monter 180ms var(--ease-net); }
 }
 @keyframes glisser { from { transform: translateX(28px); opacity: 0; } }
@@ -120,4 +166,5 @@ select.champ { appearance: none; padding-right: 1.75rem; background-image: url("
 }
 @media print {
   aside, header.barre, .sans-impression { display: none !important; }
+  body { background: #fff; }
 }

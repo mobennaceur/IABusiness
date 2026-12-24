@@ -10,7 +10,7 @@ import { cx } from '../ui/index.tsx';
 import type { Point, PointState } from './points.ts';
 
 const ICONS: Record<string, LucideIcon> = { reception: Inbox, decision: Scale, questions: CircleHelp, revue: Eye, audit: ShieldCheck, validation: FileCheck2, proposition: CircleCheck, remise: Send, soutenance: Presentation, resultat: Trophy };
-const INK: Record<PointState, string> = { fait: 'var(--color-marine)', encours: 'var(--color-acier)', avenir: 'var(--color-gris)', retard: 'var(--color-critique)' };
+const INK: Record<PointState, string> = { fait: 'var(--color-encre)', encours: 'var(--color-accent)', avenir: 'var(--color-gris)', retard: 'var(--color-critique)' };
 
 /** Échelle par morceaux : proportionnelle au temps, sauf pour les segments trop courts qui reçoivent une largeur minimale. */
 export function scaleOf(days: Day[], width: number, min: number): (d: Day) => number {
@@ -52,8 +52,8 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
   return <div ref={box} className="relative select-none" style={{ height }} role="img" aria-label={`Calendrier : ${points.map((p) => `${p.label} le ${formatDay(p.day)}`).join(', ')}`}>
     <svg width={w} height={height} className="absolute inset-0" aria-hidden>
       {groups.slice(1).map((g, i) => {
-        const a = groups[i]!, over = due && a.day >= due.day, state = g.day <= now ? 'passe' : a.day <= now ? 'encours' : 'futur', isDue = g.items.some((p) => p.key === 'remise'), fill = over ? 'var(--color-filet)' : state === 'passe' ? 'var(--color-brume)' : isDue ? 'var(--color-nuit)' : '#b9cbdb', d = chevron(a.x, g.x, top, H, i === 0, i === groups.length - 2);
-        return <g key={g.day}><path d={d} fill={fill} />{state === 'encours' && todayX !== null && <><clipPath id={`passe-${compact ? 'c' : 'g'}-${g.day}`}><rect x={a.x} y={top} width={Math.max(0, todayX - a.x)} height={H} /></clipPath><path d={d} fill="var(--color-acier)" clipPath={`url(#passe-${compact ? 'c' : 'g'}-${g.day})`} /></>}</g>;
+        const a = groups[i]!, over = due && a.day >= due.day, state = g.day <= now ? 'passe' : a.day <= now ? 'encours' : 'futur', isDue = g.items.some((p) => p.key === 'remise'), fill = over ? 'var(--color-filet)' : state === 'passe' ? 'var(--color-brume)' : isDue ? 'var(--color-encre)' : '#b9cbdb', d = chevron(a.x, g.x, top, H, i === 0, i === groups.length - 2);
+        return <g key={g.day}><path d={d} fill={fill} />{state === 'encours' && todayX !== null && <><clipPath id={`passe-${compact ? 'c' : 'g'}-${g.day}`}><rect x={a.x} y={top} width={Math.max(0, todayX - a.x)} height={H} /></clipPath><path d={d} fill="var(--color-accent)" clipPath={`url(#passe-${compact ? 'c' : 'g'}-${g.day})`} /></>}</g>;
       })}
       {!compact && groups.map((g) => <line key={g.day} x1={g.x} x2={g.x} y1={g.up ? 98 : top + H + 5} y2={g.up ? top - 5 : height - 98} stroke={g.late ? 'var(--color-critique)' : 'var(--color-brume)'} strokeWidth="1.5" strokeDasharray="3 3" />)}
       {todayX !== null && <g><line x1={todayX} x2={todayX} y1={top - (compact ? 4 : 8)} y2={top + H + (compact ? 4 : 8)} stroke="var(--color-attention)" strokeWidth="2" /><path d={`M${todayX - 4} ${top - (compact ? 8 : 13)}h8l-4 5z`} fill="var(--color-attention)" /></g>}
@@ -61,11 +61,11 @@ export function Rail({ points, compact = false }: { points: Point[]; compact?: b
     {groups.map((g) => {
       const at = lefts.get(g.day), first = g.items[0]!, date = formatDay(g.day, 'court');
       if (!at) return null;
-      if (compact) return <div key={g.day} title={`${g.items.map((p) => p.label).join(', ')}, ${formatDay(g.day, 'long')}`} className="absolute text-center text-[11px] leading-4 whitespace-nowrap [font-stretch:86%]" style={{ left: at.left, width: at.w, ...(g.up ? { top: top - 22 } : { top: top + H + 6 }), ...(g.i === 0 ? { textAlign: 'left' } : g.i === groups.length - 1 ? { textAlign: 'right' } : {}) }}><span className={cx('font-semibold', g.late ? 'text-critique' : 'text-nuit')}>{g.text}</span>{at.dated && <span className="text-gris"> {date}</span>}</div>;
+      if (compact) return <div key={g.day} title={`${g.items.map((p) => p.label).join(', ')}, ${formatDay(g.day, 'long')}`} className="absolute text-center text-[11px] leading-4 whitespace-nowrap" style={{ left: at.left, width: at.w, ...(g.up ? { top: top - 22 } : { top: top + H + 6 }), ...(g.i === 0 ? { textAlign: 'left' } : g.i === groups.length - 1 ? { textAlign: 'right' } : {}) }}><span className={cx('font-medium', g.late ? 'text-critique' : 'text-encre')}>{g.text}</span>{at.dated && <span className="text-gris"> {date}</span>}</div>;
       const Icon = ICONS[g.items.at(-1)!.key] ?? Flag;
       return <div key={g.day}>
-        <span className="absolute flex size-11 items-center justify-center rounded-full border-2 bg-white" style={{ left: g.x - 22, ...(g.up ? { top: 52 } : { top: height - 96 }), borderColor: g.late ? 'var(--color-critique)' : g.done ? 'var(--color-marine)' : first.state === 'encours' ? 'var(--color-acier)' : 'var(--color-brume)', background: g.done ? 'var(--color-marine)' : '#fff' }}><Icon size={19} color={g.done ? '#fff' : g.late ? 'var(--color-critique)' : INK[first.state]} aria-hidden /></span>
-        <div className="absolute text-center text-xs leading-4" style={{ left: at.left, width: at.w, ...(g.up ? { bottom: height - 47 } : { top: height - 47 }) }}><span className="chiffres block text-sm leading-4 font-bold">{date}</span><span className={g.late ? 'font-semibold text-critique' : 'text-gris'}>{g.text}{g.late && ', en retard'}</span></div>
+        <span className="absolute flex size-11 items-center justify-center rounded-full border-2 bg-white" style={{ left: g.x - 22, ...(g.up ? { top: 52 } : { top: height - 96 }), borderColor: g.late ? 'var(--color-critique)' : g.done ? 'var(--color-encre)' : first.state === 'encours' ? 'var(--color-accent)' : 'var(--color-brume)', background: g.done ? 'var(--color-encre)' : '#fff' }}><Icon size={19} color={g.done ? '#fff' : g.late ? 'var(--color-critique)' : INK[first.state]} aria-hidden /></span>
+        <div className="absolute text-center text-xs leading-4" style={{ left: at.left, width: at.w, ...(g.up ? { bottom: height - 47 } : { top: height - 47 }) }}><span className="chiffres block text-sm leading-4 font-bold">{date}</span><span className={g.late ? 'font-medium text-critique' : 'text-gris'}>{g.text}{g.late && ', en retard'}</span></div>
       </div>;
     })}
     {!compact && todayX !== null && !days.includes(now) && <span className="absolute -translate-x-1/2 rounded-sm bg-attention-texte px-1.5 text-[11px] leading-4 font-bold text-white" style={{ left: Math.min(w - 40, Math.max(40, todayX)), top: top - 31 }}>Aujourd’hui</span>}
@@ -78,15 +78,15 @@ export function axisOf(rows: any[]): Axis { const now = today(), open = rows.fil
 export function MiniRail({ affair: a, axis }: { affair: any; axis: Axis }) {
   const [box, w] = useWidth(), now = today(), span = diffDays(axis.from, axis.to) || 1, x = (d: Day) => Math.max(0, Math.min(1, diffDays(axis.from, d) / span)) * Math.max(0, w - 8) + 4, due = a.dueAt ? dayOf(a.dueAt) : undefined, start = a.receivedOn ?? now, sent = !!a.submittedAt;
   if (!due) return <div ref={box} className="text-xs text-gris-clair">Sans date de remise</div>;
-  const x0 = x(start), x1 = Math.max(x0 + 14, x(due)), xt = x(now), finish = a.health?.finish, over = !sent && finish && finish > due, tone = sent ? 'var(--color-brume)' : a.health?.level === 'risque' ? 'var(--color-critique)' : a.health?.level === 'vigilance' ? 'var(--color-attention)' : 'var(--color-acier)';
+  const x0 = x(start), x1 = Math.max(x0 + 14, x(due)), xt = x(now), finish = a.health?.finish, over = !sent && finish && finish > due, tone = sent ? 'var(--color-brume)' : a.health?.level === 'risque' ? 'var(--color-critique)' : a.health?.level === 'vigilance' ? 'var(--color-attention)' : 'var(--color-accent)';
   return <div ref={box} className="relative h-9 min-w-36" title={`${formatDay(start)} au ${formatDay(due)}${finish && !sent ? `, fin prévue au plus tôt le ${formatDay(finish)}` : ''}`}>
     <svg width={w} height="36" aria-hidden className="absolute inset-0">
       <path d={`M${x0} 13H${x1 - 5}L${x1} 18L${x1 - 5} 23H${x0}L${x0 + 5} 18Z`} fill="#d5e0ea" />
       {xt > x0 + 5 && <><clipPath id={`mini-${a.id}`}><rect x={x0} y="13" width={Math.min(xt, x1) - x0} height="10" /></clipPath><path d={`M${x0} 13H${x1 - 5}L${x1} 18L${x1 - 5} 23H${x0}L${x0 + 5} 18Z`} fill={tone} clipPath={`url(#mini-${a.id})`} /></>}
-      {!sent && finish && finish >= now && <path d={`M${x(finish)} 11.5v13`} stroke={over ? 'var(--color-critique)' : 'var(--color-marine)'} strokeWidth="2" strokeDasharray={over ? '2 2' : undefined} />}
+      {!sent && finish && finish >= now && <path d={`M${x(finish)} 11.5v13`} stroke={over ? 'var(--color-critique)' : 'var(--color-encre)'} strokeWidth="2" strokeDasharray={over ? '2 2' : undefined} />}
       {!sent && <path d={`M${xt} 7v22`} stroke="var(--color-attention)" strokeWidth="1.5" />}
     </svg>
-    <span className="chiffres absolute top-[24px] text-[11px] leading-3 whitespace-nowrap text-gris [font-stretch:84%]" style={x1 > w - 60 ? { right: 0 } : { left: x1 + 3, top: 12 }}>{x1 > w - 60 ? '' : formatDay(due, 'court')}</span>
+    <span className="chiffres absolute top-[24px] text-[11px] leading-3 whitespace-nowrap text-gris" style={x1 > w - 60 ? { right: 0 } : { left: x1 + 3, top: 12 }}>{x1 > w - 60 ? '' : formatDay(due, 'court')}</span>
     <span className="sr-only">Remise {formatDay(due)}, {countdown(a.dueAt)}</span>
   </div>;
 }

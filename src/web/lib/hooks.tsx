@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Permission } from '@shared/permissions.ts';
+import type { Feature, PresenceStatus, TenantStatus } from '@shared/saas.ts';
 import { api, ApiError } from './api.ts';
 
 /* ---------- Lecture et écriture ---------- */
@@ -31,16 +32,18 @@ export function useAct<A = void, R = any>(run: (a: A) => Promise<R>, o: { done?:
 export const useDownload = () => { const toast = useToast(); return async (p: string) => { try { const n = await api.download(p); toast({ tone: 'succes', text: `« ${n} » téléchargé` }); } catch (e: any) { toast({ tone: 'erreur', text: e.message }); } }; };
 
 /* ---------- Session ---------- */
-export interface Me { id: string; email: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; division: string | null; activity: string | null; roles: { key: string; name: string }[]; permissions: Permission[]; leads: string[]; divisions: string[]; mustChangePassword: boolean; counters: { unread: number; approvals: number; tasks: number }; host: { mode: 'navigateur' | 'serveur'; demo: boolean; version: string } }
-export interface Refs { people: { id: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; activityId: string | null; roles: string[] }[]; divisions: { id: string; code: string; name: string; directorId: string | null }[]; activities: { id: string; key: string; name: string; divisionId: string | null; leadId: string | null; color: number }[]; firm: { name: string; tagline: string } }
+export interface Me { id: string; email: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; activityId: string | null; division: string | null; activity: string | null; phone: string | null; photo: boolean; photoVersion: string | null; presence: PresenceStatus; presenceNote: string | null; awayFrom: string | null; awayUntil: string | null; preferences: Record<string, any>; secondFactor: boolean; lastLoginAt: string | null; roles: { key: string; name: string }[]; permissions: Permission[]; leads: string[]; divisions: string[]; mustChangePassword: boolean; counters: { unread: number; approvals: number; tasks: number }; tenant: { id: string; name: string; slug: string; kind: 'client' | 'demonstration'; status: TenantStatus; trialEndsOn: string | null; features: Feature[] }; host: { mode: 'navigateur' | 'serveur'; demo: boolean; version: string } }
+export interface Refs { people: { id: string; firstName: string; lastName: string; jobTitle: string | null; divisionId: string | null; activityId: string | null; roles: string[]; photo: boolean; presence: PresenceStatus; awayUntil: string | null }[]; divisions: { id: string; code: string; name: string; directorId: string | null }[]; activities: { id: string; key: string; name: string; divisionId: string | null; leadId: string | null; color: number }[]; firm: { name: string; tagline: string } }
 /** Compte qui règle la plateforme sans suivre d'affaire : son accueil est l'administration. */
 export const settingsOnly = (me: Me): boolean => me.permissions.some((p) => p.startsWith('admin.')) && !me.permissions.some((p) => /^(?:affaire|document|analyse|tache|staffing|chiffrage|audit|deck)\.|^pilotage\.(?!personnel)/.test(p));
-interface Session { me: Me; refs: Refs; can(p: Permission): boolean; leave(): void }
+interface Session { me: Me; refs: Refs; can(...p: Permission[]): boolean; /** Fonction ouverte pour l'entreprise. */ has(f: Feature): boolean; leave(): void }
 const SessionContext = createContext<Session | null>(null);
 export const useSession = () => useContext(SessionContext)!;
+/** Hors d'une session (entrée, console d'exploitation), renvoie null. */
+export const useMaybeSession = () => useContext(SessionContext);
 export function SessionProvider({ leave, children, fallback }: { leave(): void; children: ReactNode; fallback: ReactNode }) {
   const me = useApi<Me>('/moi', { refetchInterval: 60_000 }), refs = useApi<Refs>('/referentiels', { staleTime: 300_000 });
-  const value = useMemo(() => (me.data && refs.data ? { me: me.data, refs: refs.data, can: (p: Permission) => me.data!.permissions.includes(p), leave } : null), [me.data, refs.data, leave]);
+  const value = useMemo(() => (me.data && refs.data ? { me: me.data, refs: refs.data, can: (...p: Permission[]) => p.some((x) => me.data!.permissions.includes(x)), has: (f: Feature) => me.data!.tenant.features.includes(f), leave } : null), [me.data, refs.data, leave]);
   return value ? <SessionContext.Provider value={value}>{children}</SessionContext.Provider> : <>{fallback}</>;
 }
 

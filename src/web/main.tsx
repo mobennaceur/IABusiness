@@ -3,7 +3,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router';
 import { App } from './App.tsx';
-import { ApiError, setTransport } from './lib/api.ts';
+import { api, ApiError, setToken, setTransport } from './lib/api.ts';
 import { ToastProvider } from './lib/hooks.tsx';
 import { AskProvider, Toasts } from './ui/index.tsx';
 import { Boot } from './pages/Boot.tsx';
@@ -23,5 +23,7 @@ function Root() {
   }, []);
   return state.ready ? <HashRouter><App /></HashRouter> : <Boot percent={state.percent} step={state.step} error={state.error} busy={state.busy} />;
 }
+// En développement seulement : les captures d'écran entrent par ici.
+if (import.meta.env.DEV) (window as any).adjugo = { api, setToken };
 reloadWhenReplaced();
 createRoot(document.getElementById('racine')!).render(<StrictMode><QueryClientProvider client={client}><ToastProvider render={(list, close) => <Toasts list={list} close={close} />}><AskProvider><Guard at=""><Root /></Guard></AskProvider></ToastProvider></QueryClientProvider></StrictMode>);

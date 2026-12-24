@@ -19,11 +19,11 @@ describe('direction générale', () => {
     for (const r of f.rows) if (r.worth !== null) expect(r.basis).toMatch(/prix approuvé|chiffrage en cours|budget du client/);
   });
   it('filtre par activité, commercial et période', async () => {
-    const boss = await b.as('Vasseur'), all = await boss.get<any>('/pilotage/direction'), who = all.affairs[0].owner.id, mine = await boss.get<any>(`/pilotage/direction?commercial=${who}`); expect(mine.affairs.length).toBeLessThan(all.affairs.length); expect(mine.affairs.every((a: any) => a.owner.id === who)).toBe(true);
+    const boss = await b.as('Vasseur'), all = await boss.get<any>('/pilotage/direction'), who = all.affairs[0].ownerId, mine = await boss.get<any>(`/pilotage/direction?commercial=${who}`); expect(mine.affairs.length).toBeGreaterThan(0); expect(mine.affairs.length).toBeLessThan(all.affairs.length); expect(mine.affairs.every((a: any) => a.ownerId === who)).toBe(true);
     expect((await refusal(boss.get('/pilotage/direction?du=2026-12-31&au=2026-01-01'))).status).toBe(400);
   });
   it('se limite à la division d’un directeur, et se ferme aux autres', async () => {
-    const d = await (await b.as('Marchetti')).get<any>('/pilotage/direction'), mine = await b.db.q<any>(`select division_id from user_divisions where user_id = (select id from users where last_name = 'Marchetti')`).catch(() => []); expect(d.affairs.length).toBeGreaterThan(0); if (mine.length) for (const a of d.affairs) expect(mine.map((x: any) => x.divisionId)).toContain(a.division?.id ?? a.divisionId);
+    const d = await (await b.as('Marchetti')).get<any>('/pilotage/direction'), mine = await b.db.one<any>(`select id from divisions where director_id = (select id from users where last_name = 'Marchetti')`), all = await (await b.as('Vasseur')).get<any>('/pilotage/direction'); expect(d.affairs.length).toBeGreaterThan(0); expect(d.affairs.length).toBeLessThan(all.affairs.length); for (const a of d.affairs) expect(a.divisionId, a.name).toBe(mine!.id);
     expect((await refusal((await b.as('Leclerc')).get('/pilotage/direction'))).status).toBe(403); expect((await refusal((await b.as('Lacaze')).get('/pilotage/direction'))).status).toBe(403);
   });
 });

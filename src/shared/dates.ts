@@ -75,15 +75,17 @@ export function businessDaysBetween(a: Day, b: Day): number {
 }
 
 const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', ...o });
-const F_SHORT = fmt({ day: 'numeric', month: 'short' });
+const F_SHORT = fmt({ day: 'numeric', month: 'short' }), F_DM = fmt({ day: '2-digit', month: '2-digit' }), F_MONTH = fmt({ month: 'short' }), F_MONTH_YEAR = fmt({ month: 'long', year: 'numeric' });
+/** « déc. », ou « décembre 2026 » en entier, pour un mois écrit AAAA-MM. */
+export const monthLabel = (month: string, long = false): string => (long ? F_MONTH_YEAR : F_MONTH).format(new Date(`${month.slice(0, 7)}-01T00:00:00Z`));
 const F_MEDIUM = fmt({ day: 'numeric', month: 'short', year: 'numeric' });
 const F_LONG = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const F_FULL = fmt({ day: 'numeric', month: 'long', year: 'numeric' });
 const F_NUM = fmt({ day: '2-digit', month: '2-digit', year: 'numeric' });
-export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 'plein' | 'long' | 'num' = 'moyen'): string {
+export function formatDay(d: Day | null | undefined, style: 'court' | 'moyen' | 'plein' | 'long' | 'num' | 'jm' = 'moyen'): string {
   if (!d) return '';
-  const day = dayOf(d), text = (style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'plein' ? F_FULL : style === 'num' ? F_NUM : F_MEDIUM).format(new Date(utc(day)));
-  return style !== 'num' && day.endsWith('-01') ? text.replace(/(^|\s)1(?=\s)/, '$11er') : text;
+  const day = dayOf(d), text = (style === 'jm' ? F_DM : style === 'court' ? F_SHORT : style === 'long' ? F_LONG : style === 'plein' ? F_FULL : style === 'num' ? F_NUM : F_MEDIUM).format(new Date(utc(day)));
+  return !['num', 'jm'].includes(style) && day.endsWith('-01') ? text.replace(/(^|\s)1(?=\s)/, '$11er') : text;
 }
 /** « 17:00 » → « 17 h », « 09:30 » → « 9 h 30 », en espaces insécables. */
 export const formatTime = (t: string): string => { const [h, m] = t.split(':'); return `${+h!}\u00a0h${m && m !== '00' ? `\u00a0${m}` : ''}`; };

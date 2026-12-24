@@ -13,6 +13,6 @@ export function Entries({ rows, open, onOpen, extra }: { rows: any[]; open: numb
 }
 const show = (v: unknown): string => (v === null || v === undefined || v === '' ? 'vide' : typeof v === 'boolean' ? (v ? 'oui' : 'non') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 function Details({ d }: { d: any }) {
-  if (d?.avant && d?.apres && typeof d.avant === 'object' && !Array.isArray(d.avant)) return <dl className="grid gap-y-1 text-xs">{Object.keys({ ...d.avant, ...d.apres }).map((k) => <div key={k} className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3"><dt className="text-gris">{k}</dt><dd className="break-words">{show(d.avant[k])} <span className="text-gris">devient</span> <span className="font-semibold">{show(d.apres[k])}</span></dd></div>)}</dl>;
+  if (d?.avant && d?.apres && typeof d.avant === 'object' && !Array.isArray(d.avant)) return <dl className="grid gap-y-1 text-xs">{Object.keys({ ...d.avant, ...d.apres }).map((k) => <div key={k} className="grid grid-cols-[9rem_minmax(0,1fr)] gap-3"><dt className="text-gris">{k}</dt><dd className="break-words">{show(d.avant[k])} <span className="text-gris">devient</span> <span className="font-medium">{show(d.apres[k])}</span></dd></div>)}</dl>;
   return <pre className="overflow-x-auto font-sans text-xs whitespace-pre-wrap">{typeof d === 'object' ? Object.entries(d).map(([k, v]) => `${k} : ${show(v)}`).join('\n') : show(d)}</pre>;
 }

@@ -8,6 +8,7 @@ import type { TemplateAnalysis } from '@engine/deck/template.ts';
 import { loadFonts } from '@engine/pdf.ts';
 import { reportCsv, reportDocx, reportPdf, reportPptx, reportXlsx, SERIES, type Block, type Cell, type Report } from '@engine/report.ts';
 import { VERDICTS } from '@engine/capabilities.ts';
+import { CAPABILITIES, RESPONSES, SKILL_STATES } from '@shared/offers.ts';
 import { AppError, notFound } from '../../kernel/errors.ts';
 import { journal } from '../../kernel/journal.ts';
 import { file, route, type Ctx, type Route } from '../../kernel/route.ts';
@@ -19,7 +20,7 @@ type C = Ctx<any, any>;
 type Made = Pick<Report, 'title' | 'subtitle' | 'blocks' | 'confidentiality'> & { name: string };
 const d = (x: string | null | undefined): string => (x ? formatDay(dayOf(x), 'num') : ''), pct = (x: number | null | undefined): string => (x === null || x === undefined ? 'Sans objet' : `${Math.round(x * 100)} %`), money = (x: number | null | undefined): string => (x === null || x === undefined ? 'Sans objet' : euros(x)), h1 = (text: string): Block => ({ t: 'h1', text }), h2 = (text: string): Block => ({ t: 'h2', text }), p = (text: string): Block => ({ t: 'p', text }), counted = <T,>(list: T[], key: (x: T) => string) => [...Map.groupBy(list, key)].map(([label, l]) => ({ label, value: l.length })).sort((a, b) => b.value - a.value);
 /** Libellés des états calculés de couverture, de réponse et de compétence. */
-const COVERED_LABEL: Record<string, string> = { couverte: 'Couverte', partielle: 'En partie', aucune: 'Aucune preuve', validee: 'Validée', redigee: 'Rédigée', prevue: 'Prévue', absente: 'Aucune', approchee: 'Compétence proche', manquante: 'Manquante', a_confirmer: 'Disponibilité à confirmer' };
+const COVERED_LABEL: Record<string, string> = { ...CAPABILITIES, ...RESPONSES, ...SKILL_STATES };
 const LEVELS: Record<string, string> = { bloquant: 'Bloquant', important: 'Important', utile: 'Utile' }, promised = (list: any[]): Cell[][] => list.map((x) => [`${x.code}, ${x.title}`, x.asked, x.best ? `${x.best.text}, ${x.best.offer}` : 'Aucun', VERDICTS[x.verdict as keyof typeof VERDICTS].label]);
 const proof = (r: any): string[] => [...new Set<string>([...r.proofs.map((x: any) => `Offre « ${x.offer} », ${x.place}${x.page ? `, p. ${x.page}` : ''}`), ...(r.people.length ? [r.people.slice(0, 3).join(', ')] : [])])];
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'], monthOf = (m: string) => `${MONTHS[+m.slice(5) - 1]} ${m.slice(2, 4)}`;
