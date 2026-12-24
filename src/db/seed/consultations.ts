@@ -288,3 +288,58 @@ export function portelune(d: { questions: Day; due: Day; start: Day }): DemoDoc[
     ],
   }];
 }
+
+/** Consultations arrivées mais pas encore ouvertes : elles remplissent la page des réceptions, connecteurs éteints. */
+export interface Arrival { client: string; title: string; sender: string; summary: string; amount?: number; in: number; due: number; docs: (d: { questions: Day; due: Day; start: Day }) => DemoDoc[] }
+export const ARRIVALS: Arrival[] = [
+  {
+    client: 'Ville de Tournelles', title: 'Support aux agents et gestion des postes de travail', sender: 'marches@tournelles.exemple', summary: 'Marché de services de 36 mois pour 1 150 agents répartis sur 62 sites. Le dossier compte un cahier des charges et un règlement de consultation.', in: 2, due: 31,
+    docs: (d) => [
+      { fileName: 'VT-2027-03_Cahier_des_charges.docx', name: 'Cahier des charges', kind: 'cahier_charges', blocks: [
+        { t: 'title', text: 'Support aux agents et gestion des postes de travail' }, { t: 'subtitle', text: 'Ville de Tournelles. Consultation VT-2027-03. Cahier des charges' },
+        h1('Contexte'), p('La Ville de Tournelles emploie 1 150 agents sur 62 sites : mairie, écoles, médiathèques, centres techniques. Son parc compte 1 300 postes Windows, 240 tablettes et 180 imprimantes.'),
+        p('Le support est assuré par une équipe interne de 5 personnes, qui traite 1 100 demandes par mois. Le délai moyen de résolution atteint 3,4 jours ouvrés.'),
+        ...H1('Prestations attendues'), h2('Centre de services'),
+        p('Le titulaire doit assurer un centre de services joignable par téléphone, courriel et portail, du lundi au vendredi de 7h30 à 18h30.'),
+        p('Le centre de services devra résoudre au premier contact au moins 60 % des demandes.'),
+        p('Les demandes doivent être tracées dans l’outil GLPI de la Ville, dont la reprise de l’historique est exclue.'),
+        h2('Gestion des postes'),
+        p('Le titulaire doit préparer, installer et remplacer 320 postes par an avec Microsoft Intune et Autopilot.'),
+        p('Les correctifs de sécurité critiques doivent être déployés sur 95 % du parc dans les 7 jours qui suivent leur publication.'),
+        p('Un technicien de proximité doit être présent sur site chaque jour ouvré.'),
+        h2('Niveaux de service'),
+        { t: 'table', head: ['Priorité', 'Prise en compte', 'Résolution', 'Taux de respect'], rows: [['P1, service public arrêté', '15 minutes', '4 heures', '95 %'], ['P2, agent bloqué', '30 minutes', '1 jour ouvré', '92 %'], ['P3, gêne', '4 heures ouvrées', '3 jours ouvrés', '90 %']] },
+        p('Le non-respect d’un engagement mensuel entraîne une pénalité de 3 % de la facture du mois, plafonnée à 12 % par an.'),
+        h2('Sécurité'), p('Les intervenants signent une charte de confidentialité. L’accès aux comptes administrateur doit passer par une authentification à deux facteurs.'),
+        h1('Transition'), p(`La prise en charge débute le ${L(d.start)}, après une période de transition de 8 semaines incluse dans l’offre.`),
+      ] },
+      { fileName: 'VT-2027-03_Reglement.docx', name: 'Règlement de la consultation', kind: 'reglement', blocks: [
+        { t: 'title', text: 'Règlement de la consultation' }, { t: 'subtitle', text: 'Ville de Tournelles. VT-2027-03' },
+        h1('Dates'), p(`Les questions sont acceptées jusqu’au ${L(d.questions)} à 12h00.`), p(`Les offres sont remises au plus tard le ${L(d.due)} à 12h00 sur la plateforme de dématérialisation. Toute offre reçue après cette date sera éliminée.`),
+        h1('Jugement des offres'), { t: 'table', head: ['Critère', 'Pondération'], widths: [4, 1], rows: [['Valeur technique', '50 %'], ['Prix', '40 %'], ['Insertion et développement durable', '10 %']] },
+        h1('Contenu de l’offre'), ...li('Mémoire technique de 40 pages au plus.', 'Bordereau de prix complété.', 'Trois références de support pour des collectivités ou des organisations multisites.', 'Plan de transition détaillé.'),
+      ] },
+    ],
+  },
+  {
+    client: 'Hôpitaux du Val d’Ambre', title: 'Audit de sécurité des applications de soins', sender: 'p.lemoine@val-ambre.exemple', summary: 'Audit de 12 applications, dont le dossier patient, avant la visite de certification. Budget indiqué par l’établissement.', amount: 145_000, in: 1, due: 19,
+    docs: (d) => [{ fileName: 'Audit_securite_consultation.docx', name: 'Dossier de consultation', kind: 'consultation', blocks: [
+      { t: 'title', text: 'Audit de sécurité des applications de soins' }, { t: 'subtitle', text: 'Hôpitaux du Val d’Ambre. Dossier de consultation SEC-27-02' },
+      h1('Objet'), p('Le groupement prépare la visite de certification de l’automne. Il demande un audit de sécurité de 12 applications de soins, dont le dossier patient et la prescription.'),
+      ...H1('Prestations'), p('Le prestataire doit réaliser des tests d’intrusion externes et internes sur les 12 applications, avec un scénario de compte soignant compromis.'), p('Il doit mener une revue de configuration des annuaires Active Directory et des accès à distance.'), p('Chaque vulnérabilité doit être notée selon CVSS et accompagnée d’une correction chiffrée en jours.'),
+      p('Les auditeurs doivent être certifiés OSCP ou équivalent. La qualification PASSI est exigée pour les tests d’intrusion.'), p('Aucune donnée de santé ne peut sortir du réseau du groupement. Les tests sur la production ont lieu entre 20h00 et 5h00.'),
+      h1('Livrables'), ...li('Note de cadrage et accord de test signé.', 'Rapport technique par application.', 'Synthèse pour la direction, en 10 pages.', 'Restitution devant le comité de sécurité.'),
+      h1('Calendrier et budget'), p(`Les offres sont attendues le ${L(d.due)} à 17h00. L’audit commence le ${L(d.start)} et dure 9 semaines au plus.`), p('Le budget prévu est de 145 000 € hors taxes.'),
+    ] }],
+  },
+  {
+    client: 'Assurances Norvel', title: 'Renfort de deux administrateurs de bases de données', sender: 'achats-si@norvel.exemple', summary: 'Demande de profils pour 9 mois, à Niort, avec trois jours de présence par semaine.', in: 0, due: 10,
+    docs: (d) => [{ fileName: 'NOR-DBA-27.docx', name: 'Demande de prestation', kind: 'consultation', blocks: [
+      { t: 'title', text: 'Renfort de deux administrateurs de bases de données' }, { t: 'subtitle', text: 'Assurances Norvel. Demande de prestation NOR-DBA-27' },
+      h1('Contexte'), p('L’équipe Bases de données d’Assurances Norvel gère 210 instances Oracle et 85 instances PostgreSQL. Deux départs l’affaiblissent avant la migration vers Oracle 19c.'),
+      h1('Profils recherchés'), p('Deux administrateurs de bases de données seniors, avec au moins 8 ans d’expérience sur Oracle Database, dont RMAN et Data Guard.'), p('La maîtrise de PostgreSQL et d’Ansible est appréciée. Une expérience dans l’assurance est un plus.'),
+      h1('Conditions'), ...li('Mission de 9 mois à Niort, trois jours sur site par semaine.', `Démarrage le ${L(d.start)}.`, 'Astreinte une semaine sur quatre.', 'TJM plafonné à 680 € hors taxes.'),
+      p(`Les propositions, avec dossier de compétences et disponibilité confirmée, sont attendues le ${L(d.due)} à 18h00.`),
+    ] }],
+  },
+];

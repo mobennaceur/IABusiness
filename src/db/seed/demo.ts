@@ -23,6 +23,7 @@ import type { BaseIds } from './base.ts';
 import * as dossiers from './consultations.ts';
 import { brevanneTexts, meridiaTexts, saoneTexts, solenneTexts, vauclairTexts, type Text } from './contributions.ts';
 import { LOGOS } from './logos.ts';
+import { receive } from '../../api/modules/connectors/intake.ts';
 import { DEALS, LEVELS, SKILLS } from './history.ts';
 import { CLIENTS, CONSULTANTS, monthsAgo, PAST, USERS } from './people.ts';
 import { DEMO_RATES } from './reference.ts';
@@ -219,13 +220,20 @@ export async function installDemo(s: Scene): Promise<void> {
   const team = of('Modernisation de la maintenance terrain'), first = of('Migration du système d’information industriel');
   if (team) await by(team.ownerId).post(`/affaires/${team.id}/agents`, {}); if (first) await by(first.ownerId).post(`/affaires/${first.id}/agents`, { agents: ['exigences', 'offres', 'competences', 'conformite'] }); await idle();
 
+  await say(94, 'Consultations reçues');
+  for (const a of dossiers.ARRIVALS) {
+    const due = biz(addDays(now, a.due)), d = { questions: previousBusinessDay(addDays(due, -10)), due, start: biz(addDays(due, 60)) }, files = await Promise.all(a.docs(d).map(async (x) => ({ name: x.fileName, type: '', bytes: await dossiers.render(x, a.client) })));
+    await receive(host, { connectionId: null, source: 'exemple', externalId: a.title, title: a.title, clientName: a.client, sender: a.sender, summary: a.summary, amount: a.amount ?? null, dueAt: parisToIso(due, '12:00'), receivedAt: parisToIso(previousBusinessDay(addDays(now, -a.in)), '08:40'), data: { exemple: true }, files });
+  }
   await say(95, 'Mise en place du calendrier');
   await db.tx(async (t) => { await spread(t, marks, now); });
+  // Qui est là, qui ne l'est pas : l'équipe se lit d'un coup d'œil.
+  for (const [key, presence, note, until] of [['thevenot', 'occupe', 'En atelier chez un client', null], ['perrin', 'absent', 'Congés', 6], ['mercier', 'occupe', 'Soutenance à préparer', null], ['aumont', 'absent', 'Formation', 2]] as const) await db.q(`update users set presence = $2, presence_note = $3, away_from = $4, away_until = $5 where id = $1`, [user[key], presence, note, until ? addDays(now, -1) : null, until ? addDays(now, until) : null]);
   // Personne ne s'est encore connecté : ces sessions n'ont servi qu'au chargement.
   await db.q(`delete from sessions`);
   await db.q(`update users set last_login_at = null`);
   await db.q(`update jobs set created_at = now() - interval '1 day', started_at = now() - interval '1 day', finished_at = now() - interval '1 day'`);
-  await say(100, 'Prêt');
+  await say(96, 'Comptes de démonstration');
 }
 
 /** Valide les tâches de contribution restées sans texte de démonstration, avec un contenu court écrit par leur porteur. */

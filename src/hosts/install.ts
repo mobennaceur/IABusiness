@@ -10,6 +10,7 @@ import { ensureWorkflow } from '../api/modules/workflow-engine.ts';
 import { runBilling } from '../api/modules/platform/billing.ts';
 import { installPlatform, provisionTenant } from '../api/modules/platform/provision.ts';
 import { installDemo } from '../db/seed/demo.ts';
+import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
 
 export const VERSION = '2.0.0';
@@ -33,13 +34,16 @@ export async function boot(o: BootOptions): Promise<Booted> {
     await installPlatform(core);
     if (o.showcase) {
       const half = await root.one(`select 1 from settings where tenant_id = $1 and key = $2`, [SHOWCASE, LOADING]);
-      if (half) await dropShowcase(root, SHOWCASE);
+      if (half) await unload(root, o.mode);
       if (half || !(await root.one(`select 1 from tenants where id = $1`, [SHOWCASE]))) {
         fresh = true;
         const { host, base } = await provisionTenant(core, { id: SHOWCASE, name: 'Cabinet Orvelane', slug: 'orvelane', kind: 'demonstration', status: 'active', sector: 'Conseil et ingénierie informatique', sizeLabel: '250 personnes' });
         await host.db.insert('settings', { key: LOADING, value: { depuis: new Date().toISOString() } });
         await installDemo({ core, host, api, idle: runner.idle, base, report: o.report });
+        // Les entreprises clientes fictives n'existent que dans le navigateur : la console d'un vrai service ne montre que de vrais clients.
+        if (o.mode === 'navigateur') await installPlatformDemo(core, host, (p, t) => o.report?.(p, t));
         await host.db.remove('settings', { key: LOADING });
+        o.report?.(100, 'Prêt');
       }
     }
     // Entreprises ouvertes avant l'arrivée des workflows : elles reçoivent le workflow livré, et leurs affaires y sont rattachées.
@@ -48,6 +52,11 @@ export async function boot(o: BootOptions): Promise<Booted> {
   } catch (e) { runner.stop(); throw e; }
   runner.kick();
   return { core, api, runner, fresh };
+}
+/** Reprend un chargement interrompu : dans le navigateur, tout ce que porte la base vient de la démonstration. */
+async function unload(root: Db, mode: BootOptions['mode']): Promise<void> {
+  if (mode === 'navigateur') { await root.q(`update tenants set kind = 'demonstration'`); await root.q(`delete from platform_users where email like '%.exemple'`); await root.q(`delete from error_events where fingerprint like 'demo-%'`); }
+  for (const t of await root.q<{ id: string }>(mode === 'navigateur' ? `select id from tenants` : `select id from tenants where id = '${SHOWCASE}'`)) await dropShowcase(root, t.id);
 }
 /** Une passe d'alertes au plus par heure et par entreprise, même si plusieurs processus partagent la base. */
 export async function scheduleAlerts(core: Core): Promise<void> {
