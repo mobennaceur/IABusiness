@@ -1,6 +1,6 @@
 # Tests
 
-Relevé du 25 décembre 2026, version 2.1.0 : 823 tests sur les moteurs, l'API et le serveur, dont 322 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
+Relevé du 25 décembre 2026, version 2.1.1 : 824 tests sur les moteurs, l'API et le serveur, dont 322 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
 
 ## Lancer les tests
 
@@ -93,6 +93,7 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 - Factures passées au contrôle des règles EN 16931 : aucune erreur.
 - Présentations, documents Word et PDF produits, ouverts dans LibreOffice et relus page par page.
 - Suite rejouée avec l'horloge décalée (un dimanche, le 2 janvier, un jour de mai) : mêmes résultats. L'espace de démonstration est donc cohérent quel que soit le jour où il est ouvert.
+- Deux versions servies tour à tour à la même adresse, dans le même navigateur : une démonstration où rien n'a été enregistré se reconstruit seule, une démonstration modifiée est gardée et un avis le signale.
 - Lecture de textes hostiles, 160 documents de motifs répétés : jamais plus d'un quart de seconde.
 - Mise à niveau d'une base 1.0, sur PostgreSQL et dans le navigateur : données conservées.
 - Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul.

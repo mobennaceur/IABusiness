@@ -11,6 +11,7 @@ export interface PublicState {
   mode: 'navigateur' | 'serveur';
   version: string;
   showcase: boolean;
+  /** Démonstration gardée par ce navigateur. */ demo: { on: string | null; version: string | null; aged: boolean } | null;
   signup: boolean;
   initialised: boolean;
   licenceCents: number | null;

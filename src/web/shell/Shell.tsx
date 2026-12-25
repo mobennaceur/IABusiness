@@ -5,9 +5,10 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { diffDays, formatDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { PRESENCES, type PresenceStatus } from '@shared/saas.ts';
-import { api, wipeLocal } from '../lib/api.ts';
+import { AgedDemo, useRebuild } from '../demo/Rebuild.tsx';
+import { api } from '../lib/api.ts';
 import { useAct, useApi, useLocal, useSession } from '../lib/hooks.tsx';
-import { Avatar, Button, Count, cx, IconButton, MenuList, Notice, PRESENCE_TONE, Swatch, useAsk, useFloat } from '../ui/index.tsx';
+import { Avatar, Button, Count, cx, IconButton, MenuList, Notice, PRESENCE_TONE, Swatch, useFloat } from '../ui/index.tsx';
 import { Assistant } from './Assistant.tsx';
 import { Finder } from './Finder.tsx';
 import { Mark, Wordmark } from './Mark.tsx';
@@ -273,18 +274,12 @@ function Shortcuts() {
 /* ---------- Compte ---------- */
 function Account() {
   const { me, leave } = useSession(),
-    ask = useAsk(),
     go = useNavigate(),
     [open, set] = useState(false),
     box = useFloat(open, () => set(false)),
     local = me.host.mode === 'navigateur';
   const out = useAct(() => api.del('/session'), { silent: true, onDone: leave }),
-    reset = useAct(() => wipeLocal(), {
-      onDone: () => {
-        leave();
-        location.reload();
-      },
-    }),
+    again = useRebuild(),
     here = useAct((presence: PresenceStatus) => api.patch('/moi', { presence, awayFrom: null, awayUntil: null }), {
       refresh: ['/moi', '/referentiels'],
       silent: true,
@@ -341,21 +336,7 @@ function Account() {
               { label: 'Mon profil', icon: UserRound, run: () => go('/profil') },
               !me.host.demo && { label: 'Mot de passe et sessions', icon: KeyRound, run: () => go('/profil/securite') },
               { label: 'Aide', icon: CircleHelp, run: () => go('/aide') },
-              local && {
-                label: 'Réinitialiser la démonstration',
-                icon: RotateCcw,
-                run: async () => {
-                  if (
-                    (await ask({
-                      title: 'Repartir du jeu de démonstration',
-                      action: 'Effacer et recommencer',
-                      danger: true,
-                      body: 'Toutes les données enregistrées dans ce navigateur seront effacées, y compris vos propres affaires. Le jeu de démonstration sera reconstruit.',
-                    })) !== null
-                  )
-                    reset.mutate();
-                },
-              },
+              local && { label: 'Réinitialiser la démonstration', icon: RotateCcw, run: () => void again.run() },
               { label: me.host.demo ? 'Changer de profil' : 'Se déconnecter', icon: LogOut, run: () => out.mutate() },
             ]}
           />
@@ -364,9 +345,10 @@ function Account() {
     </div>
   );
 }
-/** État de l'abonnement, dit à ceux qui peuvent agir et à tous quand l'accès est réduit. */
+/** État de l'abonnement, dit à ceux qui peuvent agir et à tous quand l'accès est réduit. Dans une démonstration, son âge, sur la page d'accueil. */
 function AccessNotice() {
   const { me, can } = useSession(),
+    { pathname } = useLocation(),
     t = me.tenant,
     left = t.status === 'essai' && t.trialEndsOn ? diffDays(today(), t.trialEndsOn) : null,
     action = can('admin.abonnement') && (
@@ -374,6 +356,7 @@ function AccessNotice() {
         Voir l’abonnement
       </Button>
     );
+  if (me.host.demo && pathname === '/') return <AgedDemo className="mx-4 mt-4 sm:mx-6" />;
   if (t.status === 'suspendue')
     return (
       <div className="px-4 pt-4 sm:px-6">

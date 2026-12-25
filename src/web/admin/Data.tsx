@@ -5,7 +5,8 @@ import { useSearchParams } from 'react-router';
 import { formatDateTime, formatDay } from '@shared/dates.ts';
 import { fileSize, listFr, num, plural } from '@shared/format.ts';
 import { RETENTION, type Retention } from '@shared/privacy.ts';
-import { api, wipeLocal } from '../lib/api.ts';
+import { useRebuild } from '../demo/Rebuild.tsx';
+import { api } from '../lib/api.ts';
 import { useAct, useApi, useDownload, useSession } from '../lib/hooks.tsx';
 import {
   Button,
@@ -61,7 +62,7 @@ export function Data() {
 function Backup() {
   const { me } = useSession(),
     get = useDownload(),
-    ask = useAsk(),
+    again = useRebuild(),
     local = me.host.mode === 'navigateur',
     q = useApi<any[]>('/admin/sauvegardes', {
       refetchInterval: (x: any) => ((x.state.data ?? []).some((t: any) => ['en_attente', 'en_cours'].includes(t.status)) ? 1200 : false),
@@ -141,23 +142,7 @@ function Backup() {
       </Card>
       {local && (
         <Card title="Repartir de la démonstration" intro="Efface tout ce que contient ce navigateur et reconstruit le jeu fictif.">
-          <Button
-            kind="danger"
-            icon={RotateCcw}
-            onClick={async () => {
-              if (
-                (await ask({
-                  title: 'Effacer et recommencer',
-                  action: 'Effacer',
-                  danger: true,
-                  body: 'Toutes les données de ce navigateur seront effacées et le jeu de démonstration sera reconstruit.',
-                })) !== null
-              ) {
-                await wipeLocal();
-                location.reload();
-              }
-            }}
-          >
+          <Button kind="danger" icon={RotateCcw} busy={again.busy} onClick={() => void again.run()}>
             Effacer les données locales
           </Button>
         </Card>

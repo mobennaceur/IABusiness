@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, platform, setToken } from '../lib/api.ts';
 import { useAct } from '../lib/hooks.tsx';
+import { AgedDemo } from '../demo/Rebuild.tsx';
 import { TOURS } from '../demo/tours.ts';
 import { useTour } from '../demo/Tour.tsx';
 import { Avatar, Button, Card, cx, MenuList, ROLE_ICONS, Tag, useFloat } from '../ui/index.tsx';
@@ -45,6 +46,7 @@ export function DemoEntry({ state, onDone }: { state: PublicState; onDone(): voi
           historique et son catalogue d’offres.
         </p>
       </div>
+      <AgedDemo className="mb-5" />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <Card title="Suivre un parcours guidé" flush>
           <ul className="pb-2">

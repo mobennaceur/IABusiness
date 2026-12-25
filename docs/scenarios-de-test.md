@@ -2,6 +2,8 @@
 
 Chaque scénario se joue dans l'[espace de démonstration](https://mobennaceur.github.io/IABusiness/) ou sur un serveur lancé avec `ADJUGO_DEMO=1`. Les données sont fictives et isolées. *Démonstration > Réinitialiser* remet l'espace à neuf.
 
+Les échéances fictives partent du jour où la démonstration est construite. Dans un navigateur, elle est reconstruite à l'ouverture après cinq jours ou une nouvelle version, si personne n'y a rien enregistré. Sinon, un avis le propose et rien n'est effacé sans accord.
+
 ## Comptes
 
 Dans la démonstration, on entre en choisissant une personne, sans mot de passe. Trois des vingt-six comptes par rôle principal :

@@ -5,7 +5,7 @@
 import type { Hono } from 'hono';
 import { openPglite } from '../../api/kernel/drivers.ts';
 import { AiGateway } from '../../api/modules/ai/gateway.ts';
-import { boot, scheduleAlerts, type Booted } from '../install.ts';
+import { boot, disposable, scheduleAlerts, type Booted } from '../install.ts';
 import { DATABASE, type FromHost, type ToHost } from './protocol.ts';
 
 const migrations = Object.fromEntries(
@@ -56,6 +56,15 @@ const hold = (): Promise<void> =>
         ko(new Busy());
       });
   }));
+const drop = () =>
+  new Promise<void>((ok, ko) => {
+    const r = indexedDB.deleteDatabase(`/pglite/${DATABASE}`);
+    r.onsuccess = () => ok();
+    r.onerror = () => ko(r.error);
+    r.onblocked = () => ok();
+  });
+/** Ouvrir une session ou en changer n'enregistre rien dans les données de la démonstration. */
+const VISIT = /^\/api\/(?:plateforme\/)?session(?:\/|$)/;
 class Busy extends Error {
   constructor() {
     super('Adjugo est déjà ouvert dans un autre onglet de ce navigateur. Fermez-le, puis réessayez.');
@@ -65,7 +74,12 @@ class Busy extends Error {
 async function start(): Promise<void> {
   try {
     await hold();
-    const driver = await openPglite(`idb://${DATABASE}`);
+    let driver = await openPglite(`idb://${DATABASE}`);
+    if (await disposable(driver)) {
+      await driver.close();
+      await drop();
+      driver = await openPglite(`idb://${DATABASE}`);
+    }
     close = () => driver.close();
     flush = driver.flush;
     booted = await boot({
@@ -99,12 +113,7 @@ async function wipe(): Promise<void> {
   booted?.runner.stop();
   await booted?.runner.idle();
   await close?.();
-  await new Promise<void>((ok, ko) => {
-    const r = indexedDB.deleteDatabase(`/pglite/${DATABASE}`);
-    r.onsuccess = () => ok();
-    r.onerror = () => ko(r.error);
-    r.onblocked = () => ok();
-  });
+  await drop();
   booted = null;
   api = null;
   close = null;
@@ -138,6 +147,7 @@ function attach(port: Port): void {
       refuse(503, 'demarrage', 'L’application démarre encore.');
       return;
     }
+    if (m.method !== 'GET' && !VISIT.test(new URL(m.url).pathname)) await booted?.touch();
     const r = await api.fetch(new Request(m.url, { method: m.method, headers: m.headers, body: m.body && m.method !== 'GET' ? m.body : undefined }));
     // « Enregistré » doit rester vrai si l'onglet se ferme aussitôt : une écriture n'est confirmée qu'une fois dans le navigateur.
     if (m.method !== 'GET' && r.ok)

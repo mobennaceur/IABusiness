@@ -2,7 +2,9 @@
 import { afterAll, expect, it } from 'vitest';
 import { openPglite } from '../../src/api/kernel/drivers.ts';
 import { AiGateway } from '../../src/api/modules/ai/gateway.ts';
-import { boot } from '../../src/hosts/install.ts';
+import { boot, disposable, VERSION } from '../../src/hosts/install.ts';
+import { addDays, today } from '../../src/shared/dates.ts';
+import { aged } from '../../src/shared/showcase.ts';
 import { asset, migrations } from '../socle.ts';
 
 const driver = await openPglite();
@@ -39,4 +41,29 @@ it('reconstruit une démonstration complète après un chargement coupé en rout
   again.runner.stop();
   expect(again.fresh).toBe(false);
   expect((await again.core.root.one<any>(`select count(*)::int as n from affairs`))!.n).toBe(n);
+  // Une démonstration qui a vieilli se reconstruit d'elle-même tant que personne n'y a rien enregistré ; ensuite, l'écran le propose.
+  const shown = async () => ((await (await again.api.request('http://adjugo.local/api/etat')).json()) as any).demo,
+    built = (on: string) =>
+      again.core.root.q(`update platform_settings set value = value || jsonb_build_object('on', $1::text) where key = 'demonstration'`, [on]);
+  expect(await shown()).toEqual({ on: today(), version: VERSION, aged: false });
+  expect(await disposable(driver)).toBe(false);
+  expect(await disposable(driver, 'suivante')).toBe(true);
+  await built(addDays(today(), -5));
+  expect((await shown()).aged).toBe(true);
+  expect(await disposable(driver)).toBe(true);
+  await again.touch();
+  expect((await shown()).aged).toBe(true);
+  expect(await disposable(driver)).toBe(false);
+  expect(await disposable(driver, 'suivante')).toBe(false);
 }, 120_000);
+it('ne prend jamais pour jetable une base vide ou construite avant que son âge soit noté', async () => {
+  const blank = await openPglite();
+  expect(await disposable(blank)).toBe(false);
+  await blank.close();
+  expect([
+    aged(null, VERSION),
+    aged({ version: VERSION, on: today(), touched: true }, VERSION),
+    aged({ version: VERSION, on: addDays(today(), -4), touched: false }, VERSION),
+    aged({ version: 'autre', on: today(), touched: false }, VERSION),
+  ]).toEqual([true, false, false, true]);
+});

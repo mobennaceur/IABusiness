@@ -3,9 +3,9 @@ import { ArrowRight, Check, Clock, CloudOff, DatabaseZap, KeyRound, RotateCcw, S
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { fileSize } from '@shared/format.ts';
-import { wipeLocal } from '../lib/api.ts';
-import { useAct, useSession, useToast } from '../lib/hooks.tsx';
-import { Body, Button, Card, Empty, Notice, PageHeader, Tag, useAsk } from '../ui/index.tsx';
+import { useSession, useToast } from '../lib/hooks.tsx';
+import { Body, Button, Card, Empty, Notice, PageHeader, Tag } from '../ui/index.tsx';
+import { AgedDemo, useRebuild } from './Rebuild.tsx';
 import { useTour } from './Tour.tsx';
 import { TOURS } from './tours.ts';
 
@@ -55,6 +55,7 @@ export function Demo() {
         intro="Une entreprise fictive, ses appels d’offres en cours et son historique. Essayez tout : rien ne sort de cet espace."
       />
       <Body>
+        <AgedDemo className="mb-5" />
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
           <div className="space-y-5">
             <Card
@@ -138,7 +139,7 @@ export function Demo() {
 }
 /** Données gardées par ce navigateur : leur place, leur remise à zéro, et ce qu'une ancienne version a laissé. */
 function Local() {
-  const ask = useAsk(),
+  const again = useRebuild(),
     toast = useToast(),
     [used, setUsed] = useState<number | null>(null),
     [old, setOld] = useState(false),
@@ -153,7 +154,6 @@ function Local() {
         .catch(() => {});
     };
   useEffect(look, []);
-  const reset = useAct(() => wipeLocal(), { silent: true, onDone: () => location.reload() });
   const clean = async () => {
     for (const d of await indexedDB.databases())
       if (d.name?.includes(OLD))
@@ -175,22 +175,7 @@ function Local() {
         <span>Rien n’est envoyé, sauf vers Claude si vous saisissez une clé. Ne déposez pas de document confidentiel.</span>
       </p>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button
-          kind="danger"
-          icon={RotateCcw}
-          busy={reset.isPending}
-          onClick={async () => {
-            if (
-              (await ask({
-                title: 'Repartir du jeu de démonstration',
-                action: 'Effacer et recommencer',
-                danger: true,
-                body: 'Vos affaires, vos réglages et vos changements dans ce navigateur sont effacés. Le jeu fictif est reconstruit en une vingtaine de secondes.',
-              })) !== null
-            )
-              reset.mutate();
-          }}
-        >
+        <Button kind="danger" icon={RotateCcw} busy={again.busy} onClick={() => void again.run()}>
           Réinitialiser
         </Button>
       </div>

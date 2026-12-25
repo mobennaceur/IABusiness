@@ -70,8 +70,8 @@ export function Boot({
               <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${percent}%` }} />
             </div>
             <p className="mt-5 text-xs text-pretty text-gris">
-              Première ouverture : l’application s’installe dans votre navigateur et joue les affaires de démonstration avec ses propres traitements.
-              Comptez une vingtaine de secondes. Les ouvertures suivantes en prennent deux à trois.
+              À la première ouverture, puis quand la démonstration a vieilli, l’application s’installe dans votre navigateur et joue les affaires
+              fictives avec ses propres traitements. Comptez une vingtaine de secondes. Les autres ouvertures en prennent deux à trois.
             </p>
           </>
         )}

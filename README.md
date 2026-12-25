@@ -93,7 +93,7 @@ Six parcours guidés mènent de l'un à l'autre depuis la page d'accueil.
 
 ## État
 
-Version 2.1.0. Ce qui n'a pas pu être éprouvé, ou qui manque :
+Version 2.1.1. Ce qui n'a pas pu être éprouvé, ou qui manque :
 
 - **Aucun compte réel n'était disponible** chez Anthropic, Microsoft, Salesforce, HubSpot, Atlassian, Slack ou Stripe. Chaque branchement est écrit et testé sur un double du protocole de l'éditeur. Le premier raccordement d'un client doit être suivi de près.
 - **L'espace de démonstration tourne dans le navigateur** : il n'appelle aucun service tiers et ne protège pas de secret. Le travail en équipe demande le serveur.
