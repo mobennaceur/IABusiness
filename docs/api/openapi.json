@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Adjugo",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "API de gestion des affaires, appels d’offres et propositions. Chaque route applique les permissions de l’appelant : une affaire non visible répond 404."
  },
  "servers": [

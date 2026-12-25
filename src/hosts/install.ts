@@ -14,7 +14,7 @@ import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
 import { aged, type Showing } from '@shared/showcase.ts';
 
-export const VERSION = '2.1.1';
+export const VERSION = '2.1.2';
 export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; /** Plusieurs processus peuvent partager la base. */ shared?: boolean; report?(percent: number, step: string): void }
 export interface Booted { core: Core; api: Hono; runner: ReturnType<typeof createRunner>; /** Espace de démonstration construit à ce démarrage. */ fresh: boolean; /** Une personne va enregistrer quelque chose : la démonstration de ce navigateur ne sera plus remplacée sans son accord. */ touch(): Promise<void> }
 /** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : l'espace est supprimé et le chargement reprend. */

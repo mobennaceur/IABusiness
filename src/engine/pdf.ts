@@ -6,6 +6,7 @@ export const FONT_FILES: Record<Weight, string> = { regular: 'polices/Roboto-Reg
 export const loadFonts = async (asset: (name: string) => Promise<Uint8Array>): Promise<Fonts> => { const [regular, medium, bold] = await Promise.all((['regular', 'medium', 'bold'] as const).map((w) => asset(FONT_FILES[w]))); return { regular: regular!, medium: medium!, bold: bold! }; };
 
 import { facturxXmp, SRGB } from './facturx.ts';
+import { filtered } from './zip.ts';
 
 /** Lecture d'une police TrueType : correspondance caractère → dessin, chasses, dimensions. */
 class Face {
@@ -42,7 +43,6 @@ const F = (n: number) => (Math.round(n * 1000) / 1000).toString();
 const latin = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 const utf16 = (s: string) => `<feff${[...s].map((c) => { const p = c.codePointAt(0)!; return p > 0xffff ? '' : p.toString(16).padStart(4, '0'); }).join('')}>`;
 const rgb = (hex: string) => [1, 3, 5].map((i) => F(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
-const pump = async (bytes: Uint8Array, t: CompressionStream | DecompressionStream) => new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(t as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)).arrayBuffer());
 
 export interface Picture { width: number; height: number; rgb?: Uint8Array; alpha?: Uint8Array; jpeg?: Uint8Array; gray?: boolean }
 /** Lit une image JPEG ou PNG. Un PNG entrelacé ou à palette de plus de 8 bits est refusé : le document sort alors sans l'image. */
@@ -58,7 +58,7 @@ export async function readPicture(bytes: Uint8Array): Promise<Picture | null> {
   const parts: Uint8Array[] = []; let palette = new Uint8Array(), clear = new Uint8Array();
   for (let p = 8; p < bytes.length;) { const n = v.getUint32(p), t = String.fromCharCode(...bytes.subarray(p + 4, p + 8)), d = bytes.subarray(p + 8, p + 8 + n); if (t === 'IDAT') parts.push(d); if (t === 'PLTE') palette = Uint8Array.from(d); if (t === 'tRNS') clear = Uint8Array.from(d); p += 12 + n; }
   const packed = new Uint8Array(parts.reduce((a, x) => a + x.length, 0)); parts.reduce((o, x) => { packed.set(x, o); return o + x.length; }, 0);
-  const raw = await pump(packed, new DecompressionStream('deflate')), line = width * channels, px = new Uint8Array(line * height);
+  const raw = await filtered(packed, new DecompressionStream('deflate')), line = width * channels, px = new Uint8Array(line * height);
   for (let y = 0; y < height; y++) {
     const f = raw[y * (line + 1)]!;
     for (let x = 0; x < line; x++) {
@@ -147,7 +147,7 @@ export class Pdf {
     const push = (b: Uint8Array | string) => { const x = typeof b === 'string' ? latin(b) : b; chunks.push(x); length += x.length; };
     let next = 1; const alloc = () => next++;
     const put = (id: number, dict: string) => { offsets[id] = length; push(`${id} 0 obj\n${dict}\nendobj\n`); };
-    const stream = async (id: number, dict: string, data: Uint8Array, raw = false) => { const z = raw ? data : await pump(data, new CompressionStream('deflate')); offsets[id] = length; push(`${id} 0 obj\n<< ${dict} ${raw ? '' : '/Filter /FlateDecode '}/Length ${z.length} >>\nstream\n`); push(z); push('\nendstream\nendobj\n'); };
+    const stream = async (id: number, dict: string, data: Uint8Array, raw = false) => { const z = raw ? data : await filtered(data, new CompressionStream('deflate')); offsets[id] = length; push(`${id} 0 obj\n<< ${dict} ${raw ? '' : '/Filter /FlateDecode '}/Length ${z.length} >>\nstream\n`); push(z); push('\nendstream\nendobj\n'); };
     push('%PDF-1.7\n%\u00e2\u00e3\u00cf\u00d3\n');
     const catalog = alloc(), tree = alloc(), info = alloc(), pageIds = this.pages.map(() => alloc()), fonts: string[] = [], pictures: number[] = [];
     for (const [key, weight] of [['R', 'regular'], ['M', 'medium'], ['B', 'bold']] as const) {

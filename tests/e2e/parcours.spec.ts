@@ -1,6 +1,4 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { writeDocx } from '../../src/engine/documents/docx-writer.ts';
 import { addDays, nextBusinessDay, today } from '../../src/shared/dates.ts';
@@ -8,7 +6,8 @@ import { saintAubrac } from '../fixtures/saint-aubrac.ts';
 import { expect, openTab as tab, step, test } from './appli.ts';
 
 const biz = (n: number) => nextBusinessDay(addDays(today(), n));
-async function tenderFiles(): Promise<string[]> { const dir = await mkdtemp(join(tmpdir(), 'dossier-')); return Promise.all(saintAubrac({ questions: biz(12), due: biz(30), defense: biz(45), start: biz(75), live: biz(240) }).map(async (d) => { const p = join(dir, d.fileName); await writeFile(p, await writeDocx(d.blocks, { title: d.title, author: 'Ville' })); return p; })); }
+/** Des noms comme on les écrit vraiment : l'apostrophe typographique faisait perdre la pièce à Safari. Les fichiers passent par la mémoire, car un système sans UTF-8 ne saurait pas les nommer. */
+const tenderFiles = (): Promise<{ name: string; mimeType: string; buffer: Buffer }[]> => Promise.all(saintAubrac({ questions: biz(12), due: biz(30), defense: biz(45), start: biz(75), live: biz(240) }).map(async (d) => ({ name: `Appel d’offres, ${d.fileName}`, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(await writeDocx(d.blocks, { title: d.title, author: 'Ville' })) })));
 
 // Pas de mode « serial » : un échec ne doit pas masquer les suivants.
 

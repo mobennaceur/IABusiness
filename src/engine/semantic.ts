@@ -4,6 +4,7 @@
  */
 import { conceptsIn } from './concepts.ts';
 import { normalize, stem } from './text.ts';
+import { filtered } from './zip.ts';
 
 export type Vector = Int8Array;
 export interface Embedder { /** Identifie l'espace : deux vecteurs ne se comparent que s'il est le même. */ id: string; embed(texts: string[]): Promise<Vector[]> }
@@ -12,7 +13,7 @@ export const SIGNATURE_BITS = 256;
 interface Lexicon { dims: number; rows: Int8Array; of: Map<string, number> }
 export async function readLexicon(packed: Uint8Array): Promise<Lexicon> {
   // Un serveur de fichiers peut avoir déjà décompressé la ressource : sa signature le dit.
-  const bytes = packed[0] === 0x1f && packed[1] === 0x8b ? new Uint8Array(await new Response(new Blob([packed as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)).arrayBuffer()) : packed;
+  const bytes = packed[0] === 0x1f && packed[1] === 0x8b ? await filtered(packed, new DecompressionStream('gzip')) : packed;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = v.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + n))) as { dims: number; rows: number; words: number; text: number };
   const of = new Map<string, number>(), text = 8 + n, ids = text + head.text + ((4 - (head.text % 4)) % 4), rows = ids + head.words * 2 + (head.words % 2) * 2;
   let p = text, prev = '';

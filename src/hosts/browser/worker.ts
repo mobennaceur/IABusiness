@@ -2,6 +2,7 @@
  * Hôte navigateur : la même API, sur PostgreSQL compilé en WebAssembly, dans un worker partagé entre les onglets.
  * Les données restent dans le navigateur de la personne. Ce mode sert à évaluer l'application, pas à protéger des données.
  */
+import '@shared/older.ts';
 import type { Hono } from 'hono';
 import { openPglite } from '../../api/kernel/drivers.ts';
 import { AiGateway } from '../../api/modules/ai/gateway.ts';

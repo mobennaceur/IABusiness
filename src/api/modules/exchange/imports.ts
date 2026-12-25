@@ -11,6 +11,7 @@ import { newId } from '../../kernel/crypto.ts';
 import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../../kernel/errors.ts';
+import { formOf } from '../../kernel/input.ts';
 import { journal } from '../../kernel/journal.ts';
 import { file, route, type Ctx, type Route } from '../../kernel/route.ts';
 import { meter } from '../../kernel/tenancy.ts';
@@ -119,7 +120,7 @@ const HANDLERS: Record<ImportKind, Handler> = {
 const site = (v: string | null) => (v ? (/^https?:\/\//i.test(v) ? v : `https://${v}`) : undefined);
 const consultantOf = (r: Record_) => ({ externalRef: r.ref ? String(r.ref) : `${headerKey(r.lastName)}-${headerKey(r.firstName)}`, firstName: r.firstName, lastName: r.lastName, title: r.title, years: Math.round(r.years ?? 0), seniority: r.seniority ?? ((r.years ?? 0) >= 12 ? 'expert' : (r.years ?? 0) >= 7 ? 'senior' : (r.years ?? 0) >= 3 ? 'confirme' : 'junior'), city: r.city ?? null, dailyRate: r.dailyRate ?? null, skills: (r.skills ?? []).map((name: string) => ({ name })), certifications: r.certifications ?? [], languages: (r.languages ?? []).map((l: string) => { const [name, ...level] = l.split(/\s+/); return { name, level: level.join(' ') || 'non précisé' }; }), availableFrom: r.availableFrom ?? null, availability: r.availableFrom ? 'declaree' : 'inconnue' });
 const offerOf = (r: Record_) => filled({ name: r.name, positioning: r.positioning, pitch: r.pitch, problems: r.problems, needs: r.needs, skills: r.skills, expertises: r.expertises, deliverables: r.deliverables, strengths: r.strengths, serviceTypes: r.serviceTypes, sectors: r.sectors });
-async function joinPdf(c: C, offerId: string, a: { name: string; key: string }): Promise<void> { const v = await c.db.one<any>(`select id from offer_versions where offer_id = $1 and status in ('brouillon', 'refusee')`, [offerId]); if (v) await attachPdf(c.host, c.db, v.id, new File([(await c.host.blobs.get(c.db, a.key)) as BlobPart], a.name, { type: 'application/pdf' })); }
+async function joinPdf(c: C, offerId: string, a: { name: string; key: string }): Promise<void> { const v = await c.db.one<any>(`select id from offer_versions where offer_id = $1 and status in ('brouillon', 'refusee')`, [offerId]); if (v) await attachPdf(c.host, c.db, v.id, { name: a.name, bytes: await c.host.blobs.get(c.db, a.key) }); }
 
 /* ---------- Contrôle ---------- */
 interface Stored { id: string; kind: ImportKind; affairId: string | null; fileName: string; sheet: string | null; headers: string[]; mapping: Record<string, number>; rows: CellValue[][]; firstLine: number; attachments: { name: string; key: string }[]; status: string; duplicates: DuplicateMode; counts: any; rejected: { line: number; message: string }[] }
@@ -161,12 +162,12 @@ export const importRoutes: Route[] = [
     return file(await writeWorkbook([{ name: def.label.slice(0, 28), widths: def.columns.map((x) => Math.max(14, Math.min(44, x.example.length + 4, 44))), freeze: 1, rows: [def.columns.map((x) => ({ v: x.label, s: head })), def.columns.map((x) => (x.type === 'nombre' ? Number(x.example) : x.example))] }, { name: 'Mode d’emploi', widths: [28, 14, 46, 60], freeze: 1, rows: [['Colonne', 'Obligatoire', 'Valeurs acceptées', 'Précision'].map((v) => ({ v, s: head })), ...def.columns.map((x) => [x.label, x.required ? 'oui' : 'non', values(x), x.help ?? ''])] }], { title: `Modèle, ${def.label}`, author: c.host.tenant.name }), `Modele ${def.label}.xlsx`, XLSX);
   } }),
   route({ method: 'POST', path: '/imports', tag, summary: 'Lire un fichier et préparer son import, sans rien écrire', access: 'connecte', upload: { nature: `Nature des données : ${IMPORT_KINDS.join(', ')}.`, fichier: 'Tableau au format XLSX, CSV, DOCX ou PPTX, 20 Mo au plus.', affaire: 'Affaire visée, pour un plan de travail.', pieces: 'Fichiers qui accompagnent le tableau, par exemple les PDF des offres.' }, async handler(c) {
-    const form = await c.request.formData().catch(() => { throw invalid('Envoi illisible : un formulaire multipart est attendu.'); }), parsed = kinds.safeParse(form.get('nature')), f = form.get('fichier'), affairId = String(form.get('affaire') ?? '') || null;
+    const form = await formOf(c.request), parsed = kinds.safeParse(form.text('nature')), f = form.piece('fichier'), affairId = form.text('affaire') || null;
     if (!parsed.success) throw invalid('Nature de données inconnue.');
-    if (!(f instanceof File) || !f.size) throw invalid('Aucun fichier reçu.');
-    if (f.size > MAX_FILE) throw invalid('Le fichier dépasse 20 Mo.');
+    if (!f?.bytes.length) throw invalid('Aucun fichier reçu.');
+    if (f.bytes.length > MAX_FILE) throw invalid('Le fichier dépasse 20 Mo.');
     const kind = parsed.data, def = IMPORTS[kind]; await allowed(c, kind, affairId);
-    const bytes = new Uint8Array(await f.arrayBuffer());
+    const { bytes } = f;
     let tables; try { checkSignature(f.name, bytes); tables = await c.host.read.tables(f.name, bytes); } catch (e) { throw invalid(`${f.name} : ${(e as Error).message}`); }
     const hit = locate(tables, def);
     if (!hit) throw invalid(tables.length ? `Aucune colonne attendue dans ce fichier. Colonnes possibles : ${def.columns.map((x) => x.label).join(', ')}.` : 'Ce fichier ne contient aucun tableau.');
@@ -174,7 +175,7 @@ export const importRoutes: Route[] = [
     if (rows.filter((r) => !isEmptyRow(r)).length > MAX_ROWS) throw invalid(`Le fichier compte plus de ${num(MAX_ROWS)} lignes. Découpez-le.`);
     if (!rows.some((r) => !isEmptyRow(r))) throw invalid('Le tableau n’a pas de ligne sous ses en-têtes.');
     const attachments: { name: string; key: string }[] = [];
-    if (kind === 'offres') for (const p of form.getAll('pieces')) if (p instanceof File && p.size) { const b = new Uint8Array(await p.arrayBuffer()); if (extension(p.name) !== 'pdf') throw invalid(`${p.name} : seuls des PDF accompagnent le catalogue d’offres.`); try { checkSignature(p.name, b); } catch (e) { throw invalid(`${p.name} : ${(e as Error).message}`); } attachments.push({ name: p.name, key: await keepFile(c.host, c.db, b) }); }
+    if (kind === 'offres') for (const p of form.pieces('pieces')) if (p.bytes.length) { const b = p.bytes; if (extension(p.name) !== 'pdf') throw invalid(`${p.name} : seuls des PDF accompagnent le catalogue d’offres.`); try { checkSignature(p.name, b); } catch (e) { throw invalid(`${p.name} : ${(e as Error).message}`); } attachments.push({ name: p.name, key: await keepFile(c.host, c.db, b) }); }
     const row = { id: newId('imp'), kind, affairId, fileName: f.name, blobKey: await keepFile(c.host, c.db, bytes), sheet: hit.table.name, headers, mapping: guessMapping(headers, def.columns), rows, firstLine: hit.at + 2, attachments, createdBy: c.user.id };
     await c.db.insert('imports', row); const s = await stored(c, row.id);
     return show(s, (await review(c.db, s)).review);
@@ -213,11 +214,11 @@ export const importRoutes: Route[] = [
 
   /* ---------- Documents métier ---------- */
   route({ method: 'POST', path: '/connaissance/documents', tag, summary: 'Reprendre une réponse passée ou un document métier, partie par partie', access: { profil: 'connaissance.gerer' }, upload: { fichiers: 'Documents PDF, DOCX, PPTX, TXT ou MD, 40 Mo au plus chacun.' }, async handler(c) {
-    const files = (await c.request.formData()).getAll('fichiers').filter((f): f is File => f instanceof File && f.size > 0), out: { name: string; created: number; message: string | null }[] = [];
+    const files = (await formOf(c.request)).pieces('fichiers').filter((f) => f.bytes.length > 0), out: { name: string; created: number; message: string | null }[] = [];
     if (!files.length) throw invalid('Aucun fichier reçu.');
     for (const f of files.slice(0, 10)) {
       try {
-        const bytes = new Uint8Array(await f.arrayBuffer()); checkSignature(f.name, bytes);
+        const { bytes } = f; checkSignature(f.name, bytes);
         const doc = await c.host.read.document(f.name, bytes), parts = new Map<string, string[]>(); let at = '';
         for (const p of doc.passages) { if (p.kind === 'titre') { at = p.text; continue; } const k = p.section ?? at; parts.set(k, [...(parts.get(k) ?? []), p.text]); }
         const known = new Set((await c.db.q<any>(`select lower(title) as t from knowledge where status <> 'archive'`)).map((k) => k.t as string)), keep = [...parts].map(([title, text]) => ({ title: plainText(title || f.name.replace(/\.[^.]+$/, '')).replace(/^\d+(?:\.\d+)*[.)]?\s+/, '').slice(0, 140), body: plainText(text.join('\n')).slice(0, 4000) })).filter((p) => p.body.length >= 160 && p.title.length >= 5 && !known.has(p.title.toLowerCase())).slice(0, 60);

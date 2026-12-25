@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { today } from '@shared/dates.ts';
 import { DOC_KINDS, type DocKind } from '@shared/domain.ts';
+import type { Form, Piece } from '@shared/form.ts';
 import type { Permission } from '@shared/permissions.ts';
 import { isArchive } from '@engine/documents/archive.ts';
 import { checkSignature, extension, mimeOf, unread } from '@engine/documents/parse.ts';
@@ -12,6 +13,7 @@ import { EXAMPLES } from '../../db/seed/examples.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
@@ -91,10 +93,10 @@ export async function addArchive(host: Pick<Host, 'blobs' | 'read' | 'tenant'>, 
   }
   return [...out, ...left.map((x) => ({ id: null, name: x.name, version: 0, message: x.message }))];
 }
-async function filesOf(request: Request): Promise<{ form: FormData; files: File[] }> {
-  const form = await request.formData().catch(() => { throw invalid('Envoi illisible : un formulaire multipart est attendu.'); }), files = form.getAll('fichiers').filter((f): f is File => f instanceof File && f.size > 0);
+async function filesOf(request: Request): Promise<{ form: Form; files: Piece[] }> {
+  const form = await formOf(request), files = form.pieces('fichiers').filter((f) => f.bytes.length > 0);
   if (!files.length) throw invalid('Aucun fichier reçu.');
-  if (files.some((f) => f.size > MAX_UPLOAD)) throw invalid('Un fichier dépasse 40 Mo.');
+  if (files.some((f) => f.bytes.length > MAX_UPLOAD)) throw invalid('Un fichier dépasse 40 Mo.');
   return { form, files };
 }
 
@@ -104,7 +106,7 @@ export const documentRoutes: Route[] = [
     async handler(c) {
       const { files } = await filesOf(c.request), passages: SourcePassage[] = [], read: { name: string; pages: number | null; passages: number; error: string | null; kind: string }[] = [], list: { name: string; bytes: Uint8Array }[] = [];
       for (const f of files) {
-        const bytes = new Uint8Array(await f.arrayBuffer());
+        const { bytes } = f;
         if (!isArchive(f.name)) { list.push({ name: f.name, bytes }); continue; }
         try { const a = await c.host.read.archive(bytes); list.push(...a.files); read.push(...a.left.map((x) => ({ name: x.name, pages: null, passages: 0, error: x.message, kind: guessKind(x.name) }))); } catch (e: any) { read.push({ name: f.name, pages: null, passages: 0, error: e.message, kind: 'autre' }); }
       }
@@ -133,7 +135,7 @@ export const documentRoutes: Route[] = [
   route({
     method: 'POST', path: '/affaires/:affairId/documents', tag: 'Documents', summary: 'Importer des documents ou une nouvelle version', access: { affaire: ['document.importer', 'tache.contribuer'] }, upload: { fichiers: 'Un ou plusieurs documents, 40 Mo au plus chacun. Une archive ZIP est versée pièce par pièce.', nature: 'Nature du document. Déduite du nom du fichier si elle est absente.', documentId: 'Document dont le fichier est une nouvelle version.' },
     async handler(c) {
-      const { form, files } = await filesOf(c.request), kind = String(form.get('nature') ?? ''), target = form.get('documentId'), out: Deposited[] = [];
+      const { form, files } = await filesOf(c.request), kind = form.text('nature'), target = form.text('documentId'), out: Deposited[] = [];
       if (!c.can('document.importer') && kind !== 'livrable') throw forbidden('Vous pouvez seulement joindre des livrables.');
       if (target && files.length > 1) throw invalid('Une nouvelle version correspond à un seul fichier.');
       if (ARCHIVED[kind]) throw forbidden('Le chiffrage et la proposition validés sont archivés par l’application.');
@@ -141,7 +143,7 @@ export const documentRoutes: Route[] = [
         let replaces: any = null;
         if (isArchive(f.name)) {
           if (target || kind === 'livrable') throw invalid('Déposez le fichier lui-même, sans archive.');
-          out.push(...(await addArchive(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }, c.requestId))); continue;
+          out.push(...(await addArchive(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: f.bytes }, c.requestId))); continue;
         }
         if (typeof target === 'string' && target) {
           replaces = await docOf(c, target);
@@ -149,7 +151,7 @@ export const documentRoutes: Route[] = [
           // La nature annoncée ne dit rien du document visé : un contributeur ne remplace que les livrables qu'il a lui-même déposés.
           if (!c.can('document.importer') && (replaces.kind !== 'livrable' || replaces.createdBy !== c.user.id)) throw forbidden('Vous pouvez seulement remplacer vos propres livrables.');
         }
-        out.push(await addDocument(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: new Uint8Array(await f.arrayBuffer()), kind, replaces }, c.requestId));
+        out.push(await addDocument(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: f.bytes, kind, replaces }, c.requestId));
       }
       return out;
     },

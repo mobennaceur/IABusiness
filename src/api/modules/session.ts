@@ -11,6 +11,7 @@ import type { Core, Host } from '../kernel/core.ts';
 import { hashPassword, newToken, sha256, verifyPassword } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { canMail, postMail } from '../kernel/mail.ts';
 import { alphabetical } from '../kernel/order.ts';
@@ -168,9 +169,9 @@ export const sessionRoutes: Route[] = [
     await c.db.update('users', c.user.id, b);
   } }),
   route({ method: 'POST', path: '/moi/photo', tag: 'Session', summary: 'Déposer sa photo', access: 'connecte', upload: { fichier: 'Image PNG, JPEG ou WebP, 2 Mo au plus.' }, async handler(c) {
-    const f = (await c.request.formData()).get('fichier');
-    if (!(f instanceof File)) throw invalid('Choisissez une image.');
-    const bytes = new Uint8Array(await f.arrayBuffer());
+    const f = (await formOf(c.request)).piece('fichier');
+    if (!f) throw invalid('Choisissez une image.');
+    const { bytes } = f;
     if (bytes.length > 2 * 1024 * 1024) throw invalid('Image trop lourde : 2 Mo au plus.');
     if (!imageType(bytes)) throw invalid('Format non reconnu : PNG, JPEG ou WebP attendu.');
     const old = (await c.db.one<any>(`select photo_key from users where id = $1`, [c.user.id]))!.photoKey as string | null;

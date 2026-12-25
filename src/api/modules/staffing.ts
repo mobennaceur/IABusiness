@@ -13,6 +13,7 @@ import { rightsOn } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { journal } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { alphabetical } from '../kernel/order.ts';
@@ -105,7 +106,7 @@ export const staffingRoutes: Route[] = [
   }),
   route({
     method: 'POST', path: '/consultants/import', tag: 'Staffing', summary: 'Importer un vivier depuis Excel ou CSV', access: { profil: 'staffing.disponibilite' }, upload: { fichier: 'Vivier au format .xlsx ou .csv.' },
-    async handler(c) { const f = (await c.request.formData()).get('fichier'); if (!(f instanceof File)) throw invalid('Aucun fichier reçu.'); const bytes = new Uint8Array(await f.arrayBuffer()), rows = /\.csv$/i.test(f.name) ? new TextDecoder().decode(bytes).split(/\r?\n/).map((l) => l.split(l.includes(';') ? ';' : ',').map((x) => x.trim())) : ((await c.host.read.workbook(bytes).catch((e) => { throw invalid(`${f.name} : ${(e as Error).message}`); }))[0]?.rows ?? []), { people, errors } = rowsToConsultants(rows), r = await upsertConsultants(c.db, 'import', people); await journal(c.db, c.user, { action: 'importer', objectType: 'consultant', summary: `Vivier importé : ${r.created} créés, ${r.updated} mis à jour`, details: { fichier: f.name, erreurs: errors } }, c.requestId); return { ...r, errors }; },
+    async handler(c) { const f = (await formOf(c.request)).piece('fichier'); if (!f) throw invalid('Aucun fichier reçu.'); const { bytes } = f, rows = /\.csv$/i.test(f.name) ? new TextDecoder().decode(bytes).split(/\r?\n/).map((l) => l.split(l.includes(';') ? ';' : ',').map((x) => x.trim())) : ((await c.host.read.workbook(bytes).catch((e) => { throw invalid(`${f.name} : ${(e as Error).message}`); }))[0]?.rows ?? []), { people, errors } = rowsToConsultants(rows), r = await upsertConsultants(c.db, 'import', people); await journal(c.db, c.user, { action: 'importer', objectType: 'consultant', summary: `Vivier importé : ${r.created} créés, ${r.updated} mis à jour`, details: { fichier: f.name, erreurs: errors } }, c.requestId); return { ...r, errors }; },
   }),
   route({
     external: true, method: 'POST', path: '/consultants/synchronisation', tag: 'Staffing', summary: 'Synchroniser avec la plateforme de dossiers de compétences', access: { profil: 'staffing.disponibilite' },
