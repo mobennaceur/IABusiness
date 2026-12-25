@@ -45,15 +45,15 @@ test('la diapositive de prix ne laisse modifier que ses conditions', async ({ ap
   const { page } = app; await app.as('Ferrand'); await app.affair('Maintien en condition opérationnelle du système d’information', 'Proposition'); await page.getByRole('button', { name: /Structure du prix/ }).first().click(); await page.getByRole('button', { name: 'Modifier', exact: true }).first().click();
   const box = page.getByRole('dialog').last(); await expect(box.getByLabel(/^Conditions, une par ligne/)).toBeEditable(); await expect(box.getByRole('textbox', { name: /^Prestation/ })).toHaveCount(0); await expect(box.getByRole('textbox', { name: /^Intitulé du total/ })).toHaveCount(0);
 });
-test('un onglet ouvert avant une mise en ligne ne finit pas sur une page vide', async ({ app }) => {
+test('un onglet ouvert avant une mise en ligne ne finit pas sur une page vide', async ({ browser }) => {
   // Le fichier de l'écran a disparu du site : l'onglet se recharge une fois, puis dit ce qui se passe au lieu de tourner en rond.
-  const { page } = app; await app.as('Vasseur'); await page.evaluate(() => sessionStorage.removeItem('adjugo.rechargement')); let asked = 0;
+  // Navigateur neuf : le moteur de Safari garde les écrans déjà ouverts et ne redemanderait pas le fichier.
+  test.setTimeout(150_000); const context = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', viewport: { width: 1440, height: 900 } }), page = await context.newPage(); let asked = 0;
   await page.route(/assets\/Reporting-[^/]*\.js/, (r) => { asked++; return r.fulfill({ status: 404, body: 'absent' }); });
-  // L'écran a pu être ouvert par un parcours précédent : la page repart sans rien en mémoire.
-  await app.go('/'); await page.reload(); await expect(page.locator('#contenu')).toBeVisible({ timeout: 30_000 });
+  await page.goto(HOME); await ready(page); await enter(page, 'Vasseur');
   await page.evaluate(() => { location.hash = '/statistiques'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible({ timeout: 30_000 }); expect(asked).toBeGreaterThanOrEqual(2);
   await page.getByRole('link', { name: 'Clients' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Clients' })).toBeVisible();
-  await page.unroute(/assets\/Reporting-[^/]*\.js/); await page.evaluate(() => { location.hash = '/statistiques'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible(); await page.getByRole('button', { name: 'Recharger la page' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Statistiques' })).toBeVisible({ timeout: 30_000 });
+  await page.unroute(/assets\/Reporting-[^/]*\.js/); await page.evaluate(() => { location.hash = '/statistiques'; }); await expect(page.getByText('Une nouvelle version est en ligne')).toBeVisible(); await page.getByRole('button', { name: 'Recharger la page' }).click(); await expect(page.getByRole('heading', { level: 1, name: 'Statistiques' })).toBeVisible({ timeout: 30_000 }); await context.close();
 });
 test('ce qui est enregistré survit à la fermeture immédiate de la page', async ({ app }) => {
   const { page } = app; await app.as('Roussel'); await app.go('/clients'); await page.getByRole('button', { name: 'Créer un client' }).click(); const box = page.getByRole('dialog'), name = `Syndicat des eaux ${Date.now() % 10_000}`;

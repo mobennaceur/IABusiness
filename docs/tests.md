@@ -1,6 +1,6 @@
 # Tests
 
-Relevé du 25 décembre 2026, version 2.1.1 : 824 tests sur les moteurs, l'API et le serveur, dont 322 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
+Relevé du 25 décembre 2026, version 2.1.2 : 831 tests sur les moteurs, l'API et le serveur, dont 322 sur l'API rejoués sur PostgreSQL 16, et 36 parcours joués dans Chrome, dans Firefox et dans WebKit, le moteur de Safari.
 
 ## Lancer les tests
 
@@ -10,7 +10,7 @@ npm run build:pages && npm run test:e2e    # parcours dans Chromium (environ dix
 ADJUGO_TEST_PG=postgres://utilisateur:motdepasse@hote:5432/postgres npx vitest run tests/api
 ```
 
-La dernière commande crée et supprime une base par fichier de test ; le compte doit pouvoir créer des bases, sans être superutilisateur. Pour les parcours, `CHROME=/chemin/vers/chrome` emploie un navigateur déjà installé. `ARPENTE=15 npm run test:e2e -- arpente` actionne en plus chaque bouton de chaque écran.
+La dernière commande crée et supprime une base par fichier de test ; le compte doit pouvoir créer des bases, sans être superutilisateur. Pour les parcours, `CHROME=/chemin/vers/chrome` emploie un navigateur déjà installé, `NAVIGATEUR=webkit` ou `NAVIGATEUR=firefox` change de moteur. `ARPENTE=15 npm run test:e2e -- arpente` actionne en plus chaque bouton de chaque écran.
 
 Les tests de l'API passent par les mêmes routes que l'interface, sur une copie de la base de démonstration. Les services extérieurs sont remplacés par des serveurs locaux qui parlent leur protocole : Claude, API compatibles OpenAI, Microsoft Graph, Salesforce, HubSpot, Dynamics, Jira, Slack, Stripe, fournisseur d'identité, messagerie. Le reste est celui de l'application.
 
@@ -53,6 +53,7 @@ L'intégration continue rejoue l'ensemble à chaque envoi, construit l'image Doc
 |---|---|
 | `unit/lecture`, `unit/lecture-formes`, `unit/lecture-intitules`, `unit/valeurs` | 130 phrases étiquetées à la main selon qu'elles engagent ou non ; intitulés, listes imbriquées, légendes ; dates, critères, volumes, durées, profils, identité du client |
 | `unit/dossier`, `unit/documents`, `unit/revue-moteurs` | Tableaux, puces mêlées, même résultat depuis un PDF et un Word, fichiers trompeurs, formulations difficiles |
+| `unit/formulaire` | Fichiers envoyés : noms à apostrophe typographique ou en « € », envois écrits par d'autres outils, corps coupé, imité ou démesuré |
 
 ## Dans un navigateur
 
@@ -106,4 +107,4 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 - **Intrusion.** Le code a été relu et attaqué par des relecteurs indépendants du développement ; aucun test d'intrusion n'a été confié à un tiers.
 - **Transmission des factures électroniques.** Le fichier Factur-X respecte les règles EN 16931 ; son envoi par une plateforme agréée reste à raccorder, et sa conformité PDF/A-3 n'a pas été certifiée.
 - Présentations dans Microsoft PowerPoint : seuls la conformité du format et le rendu LibreOffice ont été contrôlés.
-- Lecteur d'écran, Safari et Firefox.
+- Lecteur d'écran.
