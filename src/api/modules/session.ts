@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { BRAND } from '@shared/brand.ts';
 import { MAIL_TOPICS, type MailTopic } from '@shared/letters.ts';
 import { ofName } from '@shared/format.ts';
+import { aged } from '@shared/showcase.ts';
 import { firmTask, openNotice, visibleSql } from '../kernel/access.ts';
 import { keepFile } from '../kernel/blobs.ts';
 import { COOKIE, openSession, SESSION_HOURS, type SignInMethod } from '../kernel/auth.ts';
@@ -92,7 +93,7 @@ const PHOTO_TYPES: Record<string, (b: Uint8Array) => boolean> = { 'image/png': (
 export const imageType = (b: Uint8Array): string | null => Object.entries(PHOTO_TYPES).find(([, ok]) => ok(b))?.[0] ?? null;
 
 export const sessionRoutes: Route[] = [
-  route({ method: 'GET', path: '/etat', tag: 'Session', summary: 'État de l’application', access: 'public', async handler(c) { const n = await c.db.one<any>(`select (select count(*)::int from tenants) as tenants, (select count(*)::int from platform_users) as operators, (select value from platform_settings where key = 'inscription') as signup, (select unit_amount_cents from plans where active order by position limit 1) as price, (select (value->>'trialDays')::int from platform_settings where key = 'facturation') as trial_days`); return { mode: c.core.mode, version: c.core.version, showcase: c.core.showcase, signup: !!n!.signup?.open && c.core.mode === 'serveur', initialised: n!.tenants > 0 || n!.operators > 0, licenceCents: n!.price ?? null, trialDays: n!.trialDays ?? null, mail: await mailSomewhere(c.core), accounts: c.core.showcase ? await demoAccounts(c.core) : [] }; } }),
+  route({ method: 'GET', path: '/etat', tag: 'Session', summary: 'État de l’application', access: 'public', async handler(c) { const n = await c.db.one<any>(`select (select count(*)::int from tenants) as tenants, (select count(*)::int from platform_users) as operators, (select value from platform_settings where key = 'inscription') as signup, (select unit_amount_cents from plans where active order by position limit 1) as price, (select (value->>'trialDays')::int from platform_settings where key = 'facturation') as trial_days, (select value from platform_settings where key = 'demonstration') as showing`); return { mode: c.core.mode, version: c.core.version, showcase: c.core.showcase, demo: c.core.mode === 'navigateur' ? { on: n!.showing?.on ?? null, version: n!.showing?.version ?? null, aged: aged(n!.showing, c.core.version) } : null, signup: !!n!.signup?.open && c.core.mode === 'serveur', initialised: n!.tenants > 0 || n!.operators > 0, licenceCents: n!.price ?? null, trialDays: n!.trialDays ?? null, mail: await mailSomewhere(c.core), accounts: c.core.showcase ? await demoAccounts(c.core) : [] }; } }),
   route({
     // Hors transaction : le compteur d'échecs doit survivre au refus de connexion.
     external: true, method: 'POST', path: '/session', tag: 'Session', summary: 'Se connecter', access: 'public', body: z.object({ email: z.string().trim().max(200), password: z.string().max(400), tenant: z.string().trim().max(80).optional(), code: z.string().trim().max(40).optional() }),

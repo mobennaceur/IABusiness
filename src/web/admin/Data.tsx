@@ -5,7 +5,8 @@ import { useSearchParams } from 'react-router';
 import { formatDateTime, formatDay } from '@shared/dates.ts';
 import { fileSize, listFr, num, plural } from '@shared/format.ts';
 import { RETENTION, type Retention } from '@shared/privacy.ts';
-import { api, wipeLocal } from '../lib/api.ts';
+import { useRebuild } from '../demo/Rebuild.tsx';
+import { api } from '../lib/api.ts';
 import { useAct, useApi, useDownload, useSession } from '../lib/hooks.tsx';
 import { Button, Card, Checkbox, Field, FileDrop, IconButton, Input, Loader, Meter, Modal, Notice, NumberInput, Scroll, SearchBox, Segmented, Tag, useAsk } from '../ui/index.tsx';
 
@@ -17,7 +18,7 @@ export function Data() {
 }
 /** Une archive prête se garde un jour. Elle se construit en tâche de fond : on peut quitter la page. */
 function Backup() {
-  const { me } = useSession(), get = useDownload(), ask = useAsk(), local = me.host.mode === 'navigateur', q = useApi<any[]>('/admin/sauvegardes', { refetchInterval: (x: any) => ((x.state.data ?? []).some((t: any) => ['en_attente', 'en_cours'].includes(t.status)) ? 1200 : false) }), [file, setFile] = useState<File | null>(null);
+  const { me } = useSession(), get = useDownload(), again = useRebuild(), local = me.host.mode === 'navigateur', q = useApi<any[]>('/admin/sauvegardes', { refetchInterval: (x: any) => ((x.state.data ?? []).some((t: any) => ['en_attente', 'en_cours'].includes(t.status)) ? 1200 : false) }), [file, setFile] = useState<File | null>(null);
   const make = useAct(() => api.post<any>('/admin/sauvegardes'), { done: 'Sauvegarde en préparation' }), drop = useAct((id: string) => api.del(`/admin/sauvegardes/${id}`), { done: 'Sauvegarde effacée' }), rows = (q.data ?? []).filter((t) => t.kind === 'sauvegarde'), busy = rows.some((t) => ['en_attente', 'en_cours'].includes(t.status)), last = (q.data ?? []).find((t) => t.kind === 'restauration' && t.status !== 'reception');
   // Sur un serveur, le navigateur écrit le fichier directement sur le disque : son poids n'occupe pas la mémoire de la page.
   const fetchIt = (t: any) => { if (local) return void get(`/admin/sauvegardes/${t.id}/fichier`); const a = document.createElement('a'); a.href = `/api/admin/sauvegardes/${t.id}/fichier`; a.download = t.name; a.click(); };
@@ -26,7 +27,7 @@ function Backup() {
       <p className="max-w-[80ch] text-xs text-gris">Une archive n’est pas chiffrée et contient des données confidentielles : rangez-la en lieu sûr. Elle s’efface d’ici au bout de vingt-quatre heures.{local ? '' : ' Elle complète la sauvegarde de la base, faite par l’exploitant du serveur.'}</p></Card>
     <Card title="Restauration" intro="Remplace toutes les données de l’entreprise par celles d’une archive. Son contenu vous est montré avant, et rien n’est modifié si elle est refusée."><FileDrop accept=".zip" label="Choisir une sauvegarde" onFiles={(l) => setFile(l[0]!)}>Archive .zip produite par Adjugo</FileDrop>
       {last && <p className="mt-3 text-sm text-gris">{last.status === 'termine' ? `Dernière restauration le ${formatDateTime(last.finishedAt)} : ${plural(last.stats.lignes ?? 0, 'ligne')}, ${plural(last.stats.fichiers ?? 0, 'fichier')}.${toRedo(last.stats)}` : last.status === 'echec' ? `La restauration du ${formatDateTime(last.createdAt)} n’a rien modifié : ${last.error}` : 'Une restauration est en cours.'}</p>}</Card>
-    {local && <Card title="Repartir de la démonstration" intro="Efface tout ce que contient ce navigateur et reconstruit le jeu fictif."><Button kind="danger" icon={RotateCcw} onClick={async () => { if ((await ask({ title: 'Effacer et recommencer', action: 'Effacer', danger: true, body: 'Toutes les données de ce navigateur seront effacées et le jeu de démonstration sera reconstruit.' })) !== null) { await wipeLocal(); location.reload(); } }}>Effacer les données locales</Button></Card>}
+    {local && <Card title="Repartir de la démonstration" intro="Efface tout ce que contient ce navigateur et reconstruit le jeu fictif."><Button kind="danger" icon={RotateCcw} busy={again.busy} onClick={() => void again.run()}>Effacer les données locales</Button></Card>}
     {file && <Restore file={file} onClose={() => setFile(null)} />}</>;
 }
 const busyState = (t: any): boolean => ['en_attente', 'en_cours'].includes(t.status);

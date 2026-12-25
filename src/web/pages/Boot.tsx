@@ -13,7 +13,7 @@ export function Boot({ percent, step, error, busy }: { percent: number; step: st
       <div className="mt-5 flex flex-wrap gap-2"><Button kind="primaire" onClick={() => location.reload()}>Réessayer</Button>{!busy && (sure ? <Button kind="danger" onClick={wipe}>Effacer définitivement</Button> : <Button onClick={() => setSure(true)}>Effacer les données locales</Button>)}</div></div> : <>
       <p className="mt-5 flex justify-between gap-4 text-sm" role="status"><span className="truncate">{step}</span><span className="chiffres text-gris">{Math.round(percent)} %</span></p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-pilule" role="progressbar" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100} aria-label="Préparation"><span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${percent}%` }} /></div>
-      <p className="mt-5 text-xs text-pretty text-gris">Première ouverture : l’application s’installe dans votre navigateur et joue les affaires de démonstration avec ses propres traitements. Comptez une vingtaine de secondes. Les ouvertures suivantes en prennent deux à trois.</p>
+      <p className="mt-5 text-xs text-pretty text-gris">À la première ouverture, puis quand la démonstration a vieilli, l’application s’installe dans votre navigateur et joue les affaires fictives avec ses propres traitements. Comptez une vingtaine de secondes. Les autres ouvertures en prennent deux à trois.</p>
     </>}
   </div></main>;
 }

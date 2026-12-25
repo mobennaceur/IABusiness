@@ -5,9 +5,10 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import { diffDays, formatDay, today } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { PRESENCES, type PresenceStatus } from '@shared/saas.ts';
-import { api, wipeLocal } from '../lib/api.ts';
+import { AgedDemo, useRebuild } from '../demo/Rebuild.tsx';
+import { api } from '../lib/api.ts';
 import { useAct, useApi, useLocal, useSession } from '../lib/hooks.tsx';
-import { Avatar, Button, Count, cx, IconButton, MenuList, Notice, PRESENCE_TONE, Swatch, useAsk, useFloat } from '../ui/index.tsx';
+import { Avatar, Button, Count, cx, IconButton, MenuList, Notice, PRESENCE_TONE, Swatch, useFloat } from '../ui/index.tsx';
 import { Assistant } from './Assistant.tsx';
 import { Finder } from './Finder.tsx';
 import { Mark, Wordmark } from './Mark.tsx';
@@ -60,17 +61,18 @@ function Shortcuts() {
 
 /* ---------- Compte ---------- */
 function Account() {
-  const { me, leave } = useSession(), ask = useAsk(), go = useNavigate(), [open, set] = useState(false), box = useFloat(open, () => set(false)), local = me.host.mode === 'navigateur';
-  const out = useAct(() => api.del('/session'), { silent: true, onDone: leave }), reset = useAct(() => wipeLocal(), { onDone: () => { leave(); location.reload(); } }), here = useAct((presence: PresenceStatus) => api.patch('/moi', { presence, awayFrom: null, awayUntil: null }), { refresh: ['/moi', '/referentiels'], silent: true });
+  const { me, leave } = useSession(), go = useNavigate(), [open, set] = useState(false), box = useFloat(open, () => set(false)), local = me.host.mode === 'navigateur';
+  const out = useAct(() => api.del('/session'), { silent: true, onDone: leave }), again = useRebuild(), here = useAct((presence: PresenceStatus) => api.patch('/moi', { presence, awayFrom: null, awayUntil: null }), { refresh: ['/moi', '/referentiels'], silent: true });
   return <div ref={box} className="relative"><button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => set(!open)} className="flex items-center gap-2 rounded-sm py-1 pr-1 pl-1.5 text-sm hover:bg-fond"><Avatar person={{ ...me, roles: me.roles.map((r) => r.key) }} size="sm" /><span className="max-w-40 truncate max-md:hidden">{me.firstName} {me.lastName}</span><ChevronDown size={14} className="text-gris" aria-hidden /></button>
     {open && <div className="absolute right-0 z-40 mt-1.5 w-72 rounded-md bg-white shadow-flottant"><div className="flex items-center gap-3 px-4 pt-4 pb-3"><Avatar person={{ ...me, roles: me.roles.map((r) => r.key) }} size="lg" role /><div className="min-w-0"><p className="truncate font-medium">{me.firstName} {me.lastName}</p><p className="truncate text-xs text-gris">{me.roles.map((r) => r.name).join(', ')}</p><p className="truncate text-xs text-gris">{me.tenant.name}</p></div></div>
       <div role="radiogroup" aria-label="Ma présence" className="flex gap-1.5 px-4 pb-3">{(Object.keys(PRESENCES) as PresenceStatus[]).map((p) => <button key={p} type="button" role="radio" aria-checked={me.presence === p} onClick={() => here.mutate(p)} className={cx('inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm px-1.5 py-1.5 text-xs', me.presence === p ? 'bg-voile font-medium' : 'text-gris hover:bg-fond')}><span aria-hidden className="size-2 rounded-full" style={{ background: PRESENCE_TONE[p] }} />{PRESENCES[p]}</button>)}</div>
-      <MenuList close={() => set(false)} className="static mt-0 rounded-t-none border-t border-filet shadow-none" items={[{ label: 'Mon profil', icon: UserRound, run: () => go('/profil') }, !me.host.demo && { label: 'Mot de passe et sessions', icon: KeyRound, run: () => go('/profil/securite') }, { label: 'Aide', icon: CircleHelp, run: () => go('/aide') }, local && { label: 'Réinitialiser la démonstration', icon: RotateCcw, run: async () => { if ((await ask({ title: 'Repartir du jeu de démonstration', action: 'Effacer et recommencer', danger: true, body: 'Toutes les données enregistrées dans ce navigateur seront effacées, y compris vos propres affaires. Le jeu de démonstration sera reconstruit.' })) !== null) reset.mutate(); } }, { label: me.host.demo ? 'Changer de profil' : 'Se déconnecter', icon: LogOut, run: () => out.mutate() }]} /></div>}
+      <MenuList close={() => set(false)} className="static mt-0 rounded-t-none border-t border-filet shadow-none" items={[{ label: 'Mon profil', icon: UserRound, run: () => go('/profil') }, !me.host.demo && { label: 'Mot de passe et sessions', icon: KeyRound, run: () => go('/profil/securite') }, { label: 'Aide', icon: CircleHelp, run: () => go('/aide') }, local && { label: 'Réinitialiser la démonstration', icon: RotateCcw, run: () => void again.run() }, { label: me.host.demo ? 'Changer de profil' : 'Se déconnecter', icon: LogOut, run: () => out.mutate() }]} /></div>}
   </div>;
 }
-/** État de l'abonnement, dit à ceux qui peuvent agir et à tous quand l'accès est réduit. */
+/** État de l'abonnement, dit à ceux qui peuvent agir et à tous quand l'accès est réduit. Dans une démonstration, son âge, sur la page d'accueil. */
 function AccessNotice() {
-  const { me, can } = useSession(), t = me.tenant, left = t.status === 'essai' && t.trialEndsOn ? diffDays(today(), t.trialEndsOn) : null, action = can('admin.abonnement') && <Button small to="/abonnement">Voir l’abonnement</Button>;
+  const { me, can } = useSession(), { pathname } = useLocation(), t = me.tenant, left = t.status === 'essai' && t.trialEndsOn ? diffDays(today(), t.trialEndsOn) : null, action = can('admin.abonnement') && <Button small to="/abonnement">Voir l’abonnement</Button>;
+  if (me.host.demo && pathname === '/') return <AgedDemo className="mx-4 mt-4 sm:mx-6" />;
   if (t.status === 'suspendue') return <div className="px-4 pt-4 sm:px-6"><Notice tone="attention" title="Accès en lecture seule" actions={action}>L’abonnement de {t.name} est suspendu. Les données restent consultables et exportables.</Notice></div>;
   if (t.status === 'resiliee') return <div className="px-4 pt-4 sm:px-6"><Notice tone="critique" title="Abonnement terminé" actions={action}>Téléchargez vos données avant leur suppression.</Notice></div>;
   return left !== null && left <= 10 && can('admin.abonnement') ? <div className="px-4 pt-4 sm:px-6"><Notice title={left >= 0 ? `Période d’essai : ${plural(left, 'jour restant', 'jours restants')}` : 'La période d’essai est terminée'} actions={action}>Commandez l’abonnement pour garder l’accès en écriture.</Notice></div> : null;

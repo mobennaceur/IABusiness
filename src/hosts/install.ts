@@ -12,10 +12,11 @@ import { adoptTenants, installPlatform, provisionTenant } from '../api/modules/p
 import { installDemo } from '../db/seed/demo.ts';
 import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
+import { aged, type Showing } from '@shared/showcase.ts';
 
-export const VERSION = '2.1.0';
+export const VERSION = '2.1.1';
 export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; /** Plusieurs processus peuvent partager la base. */ shared?: boolean; report?(percent: number, step: string): void }
-export interface Booted { core: Core; api: Hono; runner: ReturnType<typeof createRunner>; /** Espace de démonstration construit à ce démarrage. */ fresh: boolean }
+export interface Booted { core: Core; api: Hono; runner: ReturnType<typeof createRunner>; /** Espace de démonstration construit à ce démarrage. */ fresh: boolean; /** Une personne va enregistrer quelque chose : la démonstration de ce navigateur ne sera plus remplacée sans son accord. */ touch(): Promise<void> }
 /** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : l'espace est supprimé et le chargement reprend. */
 const LOADING = 'chargement_demonstration';
 export const SHOWCASE = 'org_demonstration';
@@ -44,6 +45,7 @@ export async function boot(o: BootOptions): Promise<Booted> {
         // Les entreprises clientes fictives n'existent que dans le navigateur : la console d'un vrai service ne montre que de vrais clients.
         if (o.mode === 'navigateur') await installPlatformDemo(core, host, (p, t) => o.report?.(p, t));
         await host.db.remove('settings', { key: LOADING });
+        if (o.mode === 'navigateur') await core.platform.q(`insert into platform_settings (key, value) values ('demonstration', $1::jsonb) on conflict (key) do update set value = excluded.value, updated_at = now()`, [{ version: VERSION, on: today(), touched: false } satisfies Showing]);
         o.report?.(100, 'Prêt');
       }
     }
@@ -53,7 +55,15 @@ export async function boot(o: BootOptions): Promise<Booted> {
     if (o.shared) (setInterval(() => { runner.recover(false).then(runner.kick).catch((e) => console.error('[travaux]', e)); }, 60_000) as { unref?(): void }).unref?.();
   } catch (e) { runner.stop(); throw e; }
   runner.kick();
-  return { core, api, runner, fresh };
+  let touched = o.mode !== 'navigateur';
+  const touch = async () => { if (touched) return; await core.platform.q(`update platform_settings set value = value || '{"touched": true}'::jsonb, updated_at = now() where key = 'demonstration'`); touched = true; };
+  return { core, api, runner, fresh, touch };
+}
+/** Démonstration périmée où personne n'a rien enregistré : elle peut être reconstruite sans rien demander. */
+export async function disposable(driver: RawDriver, version = VERSION): Promise<boolean> {
+  if (!(await driver.query(`select to_regclass('public.platform_settings') is not null as ok`)).rows[0]?.ok) return false;
+  const s = (await driver.query(`select value from platform_settings where key = 'demonstration'`)).rows[0]?.value as Showing | undefined;
+  return !!s && !s.touched && aged(s, version);
 }
 /** Reprend un chargement interrompu : dans le navigateur, tout ce que porte la base vient de la démonstration. */
 async function unload(root: Db, mode: BootOptions['mode']): Promise<void> {
