@@ -4,7 +4,7 @@ import { REQUIREMENT_CATEGORIES, SERVICE_TYPES } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import { EMPTY_OFFER, missingForReview, OFFER_FIELDS, completeness, type OfferContent, type OfferField } from '@shared/offers.ts';
 import { certificationsIn, technologiesIn, topicsOf } from '@engine/analysis/rules.ts';
-import { commitmentsIn, compareCommitments, type Commitment } from '@engine/capabilities.ts';
+import { commitmentsIn, compareCommitments, measured, type Commitment } from '@engine/capabilities.ts';
 import { isEvidence, matchOffers as compare, type OfferSide, type Pledge, type Proof, type Requirement } from '@engine/coverage.ts';
 import { checkSignature, extension, mimeOf } from '@engine/documents/parse.ts';
 import { normalize, stems } from '@engine/text.ts';
@@ -85,7 +85,7 @@ export async function commitmentsByOffer(db: Db): Promise<Map<string, Commitment
 function pledgeOf(ours: Commitment[], r: Requirement & { value: any }): Pledge | null {
   const all = compareCommitments([r], ours); if (!all.length) return null;
   const rank = { insuffisant: 0, non_documente: 1, a_verifier: 2, tenu: 3 } as const, worst = all.sort((x, y) => rank[x.verdict] - rank[y.verdict])[0]!, b = worst.best;
-  return { verdict: worst.verdict, asked: worst.asked, best: b?.text ?? null, evidence: b ? { place: b.place, page: b.page, excerpt: b.excerpt.slice(0, 260), source: b.place === 'Fiche' ? 'fiche' : 'pdf' } : null };
+  return { verdict: worst.verdict, what: measured(worst), asked: worst.asked, best: b?.text ?? null, evidence: b ? { place: b.place, page: b.page, excerpt: b.excerpt.slice(0, 260), source: b.place === 'Fiche' ? 'fiche' : 'pdf' } : null };
 }
 export async function offerSides(db: Db, model: string): Promise<(OfferSide & { versionId: string; name: string })[]> {
   const offers = await db.q<any>(`select o.id, v.id as version_id, v.name, v.service_types, v.sectors, v.problems, v.needs, v.skills, v.positioning from offers o join offer_versions v on v.offer_id = o.id and v.status = 'publiee' where o.status = 'active'`), rows = await db.q<any>(`select ref_id, part, place, page, text, vector from search_index where kind = 'offre' and model = $1 and vector is not null and part not like 'fiche/problems/%' and part not like 'fiche/needs/%'`, [model]), by = Map.groupBy(rows, (r) => r.refId as string);

@@ -92,6 +92,7 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 - Chiffrages exportés puis recalculés dans LibreOffice, valeurs enregistrées retirées : 24 classeurs, 400 formules, mêmes montants qu'à l'écran.
 - Factures passées au contrôle des règles EN 16931 : aucune erreur.
 - Présentations, documents Word et PDF produits, ouverts dans LibreOffice et relus page par page.
+- Suite rejouée avec l'horloge décalée (un dimanche, le 2 janvier, un jour de mai) : mêmes résultats. L'espace de démonstration est donc cohérent quel que soit le jour où il est ouvert.
 - Lecture de textes hostiles, 160 documents de motifs répétés : jamais plus d'un quart de seconde.
 - Mise à niveau d'une base 1.0, sur PostgreSQL et dans le navigateur : données conservées.
 - Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul.

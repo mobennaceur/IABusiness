@@ -9,7 +9,7 @@ import { containment, normalize, stems, truncate } from './text.ts';
 export interface Requirement { id: string; code: string; title: string; statement: string; category: string; obligation: string; priority: string; topics: string[]; vector: Vector; /** Certifications et technologies nommées par le client. */ certifications?: string[]; technologies?: string[]; /** Nom du client : ses mots ne sont pas des demandes. */ client?: string }
 export interface Proof { ref: string; place: string; page: number | null; text: string; source: 'pdf' | 'fiche'; vector: Vector; stems: Set<string>; topics: string[]; certifications?: string[] }
 /** Niveau de service demandé, face à celui que l'offre écrit. */
-export interface Pledge { verdict: Verdict; asked: string; best: string | null; evidence: CoveredRequirement['evidence'] | null }
+export interface Pledge { verdict: Verdict; what: string; asked: string; best: string | null; evidence: CoveredRequirement['evidence'] | null }
 /** Rubriques où une offre décrit la situation du client avant elle : ce ne sont pas des preuves de savoir-faire. */
 const BEFORE = /sollicite|probl[ée]matique|vous reconna|sympt[oô]me|situations? de d[ée]part|constats? fr[ée]quent/i;
 /** Un passage prouve quelque chose s'il décrit une prestation : ni une situation subie, ni un en-tête de page, ni un titre seul. */
@@ -79,9 +79,9 @@ function judge(o: OfferSide, all: Requirement[], tops: Top[], bests: number[], c
     const { score: top, proof: best } = tops[i]!, near = levelOf(top, bests[i]!), pledge = ctx.pledge?.(o.offerId, r) ?? null, mine = !!near || (!!pledge && pledge.verdict !== 'non_documente') || r.topics.slice(0, 2).some((t) => o.topics.has(t)), w = weightOf(r);
     let level = near, note: string | null = null, evidence = best && { place: best.place, page: best.page, excerpt: excerpt(r, best.text), source: best.source };
     // Un engagement chiffré se juge sur le chiffre : un texte voisin qui promet moins est une preuve contraire.
-    if (pledge?.verdict === 'insuffisant') { level = null; note = `${pledge.asked} demandé, ${pledge.best} au mieux dans cette offre`; }
+    if (pledge?.verdict === 'insuffisant') { level = null; note = `${pledge.what} : le client demande ${pledge.asked}, cette offre va au mieux à ${pledge.best}`; }
     else if (pledge?.verdict === 'tenu' && pledge.evidence) { level = 'couverte'; evidence = pledge.evidence; }
-    else if (pledge && level) { level = 'partielle'; note = pledge.verdict === 'a_verifier' ? `${pledge.asked} demandé, ${pledge.best} écrit sur une autre base de calcul` : best && durations(normalize(best.text)).length ? `${pledge.asked} demandé ; le délai écrit dans cette offre vise un autre cas` : `Niveau demandé, ${pledge.asked}, non chiffré dans cette offre`; }
+    else if (pledge && level) { level = 'partielle'; note = `${pledge.what} : le client demande ${pledge.asked}, ${pledge.verdict === 'a_verifier' ? `cette offre écrit ${pledge.best} sur une autre base de calcul` : best && durations(normalize(best.text)).length ? 'le délai écrit dans cette offre vise un autre cas' : 'niveau non chiffré dans cette offre'}`; }
     else if (level && best) { note = reserve(o, r, best); if (note) level = 'partielle'; else if (level === 'partielle') { if (top >= CONFIRMED && reading(r, best).found >= 2) level = 'couverte'; else note = 'Passage proche, à confirmer à la lecture'; } }
     if (mine) { domain += w; size++; }
     if (level && evidence) { got += level === 'couverte' ? w : w / 2; covered.push({ ...brief(r), level, near: round(top, 2), evidence, ...(note ? { note } : {}) }); } else if (mine) gaps.push({ ...brief(r), ...(note ? { note } : {}) });

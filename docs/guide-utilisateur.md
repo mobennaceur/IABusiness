@@ -42,7 +42,7 @@ Ce guide suit une affaire de bout en bout, rôle par rôle. Pour s'exercer sans 
 
 ## Commercial
 
-**Votre tableau de bord, *Mon portefeuille*,** réunit les affaires que vous portez : où en est chacune, ce qui se remet bientôt, les contributions attendues et en retard, les validations en cours, ce que vous avez gagné et perdu, les montants et les chances de succès. *Mon travail*, à côté, garde vos propres tâches. L'export PDF, PowerPoint, Word ou Excel reprend la vue affichée.
+**Votre tableau de bord, *Mon portefeuille*,** réunit les affaires que vous portez : où en est chacune, ce qui se remet bientôt, les contributions attendues et en retard, les validations en cours, les offres validées qu'il reste à déposer chez le client, ce que vous avez gagné et perdu, les montants et les chances de succès. *Mon travail*, à côté, garde vos propres tâches. L'export PDF, PowerPoint, Word ou Excel reprend la vue affichée.
 
 ### 1. Créer l'affaire
 

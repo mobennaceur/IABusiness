@@ -1,7 +1,7 @@
 /** Couverture des exigences : ce qui prouve, ce qui prouve le contraire, ce qui ne prouve rien. */
 import { describe, expect, it } from 'vitest';
 import { certificationsIn, technologiesIn, topicsOf } from '../../src/engine/analysis/rules.ts';
-import { commitmentsIn, compareCommitments, warranty } from '../../src/engine/capabilities.ts';
+import { commitmentsIn, compareCommitments, measured, warranty } from '../../src/engine/capabilities.ts';
 import { matchOffers, type OfferSide, type Pledge, type Proof, type Requirement } from '../../src/engine/coverage.ts';
 import { normalize, stems } from '../../src/engine/text.ts';
 
@@ -10,13 +10,13 @@ const same = () => { const v = new Int8Array(8); v.fill(60); return v; };
 const need = (title: string, o: Partial<Requirement> = {}): Requirement => { const n = normalize(title); return { id: title, code: 'E1', title, statement: title, category: 'technique', obligation: 'obligatoire', priority: 'P2', topics: topicsOf(n), vector: same(), certifications: certificationsIn(n), technologies: technologiesIn(n), ...o }; };
 const proof = (text: string, ref = 'pdf/1'): Proof => ({ ref, place: 'PDF', page: 1, text, source: ref.startsWith('pdf') ? 'pdf' : 'fiche', vector: same(), stems: new Set(stems(text)), topics: topicsOf(normalize(text)), certifications: certificationsIn(normalize(text)) });
 const offer = (...proofs: Proof[]): OfferSide => ({ offerId: 'o1', proofs, topics: new Set(topicsOf(normalize(proofs.map((p) => p.text).join('. ')))), serviceTypes: [], sectors: [], technologies: new Set(technologiesIn(normalize(proofs.map((p) => p.text).join('. ')))) });
-const pledges = (text: string) => (_: string, r: Requirement): Pledge | null => { const [c] = compareCommitments([{ ...r, value: null }], commitmentsIn(text, { offerId: 'o1', offer: 'Offre', place: 'PDF', page: 1 })); return c ? { verdict: c.verdict, asked: c.asked, best: c.best?.text ?? null, evidence: c.best ? { place: 'PDF', page: 1, excerpt: c.best.excerpt, source: 'pdf' } : null } : null; };
+const pledges = (text: string) => (_: string, r: Requirement): Pledge | null => { const [c] = compareCommitments([{ ...r, value: null }], commitmentsIn(text, { offerId: 'o1', offer: 'Offre', place: 'PDF', page: 1 })); return c ? { verdict: c.verdict, what: measured(c), asked: c.asked, best: c.best?.text ?? null, evidence: c.best ? { place: 'PDF', page: 1, excerpt: c.best.excerpt, source: 'pdf' } : null } : null; };
 const judge = (r: Requirement, o: OfferSide, pledge?: (id: string, r: Requirement) => Pledge | null) => { const [m] = matchOffers([o], [r], { serviceType: 'mco', sector: null, pledge }); return { level: m!.covered[0]?.level ?? null, note: m!.covered[0]?.note ?? m!.gaps[0]?.note ?? null }; };
 
 describe('engagements chiffrés', () => {
   const asked = need('La garantie du logiciel est de 12 mois');
   it('ne tient pas une demande pour couverte par un texte voisin qui promet moins', () => {
-    const text = 'La garantie du logiciel est de trois mois, corrections comprises.'; expect(judge(asked, offer(proof(text)), pledges(text))).toEqual({ level: null, note: 'garantie de 12 mois demandé, garantie de 3 mois au mieux dans cette offre' });
+    const text = 'La garantie du logiciel est de trois mois, corrections comprises.'; expect(judge(asked, offer(proof(text)), pledges(text))).toEqual({ level: null, note: 'Garantie : le client demande 12 mois, cette offre va au mieux à 3 mois' });
   });
   it('la tient pour couverte quand l’offre s’engage au moins autant', () => { const text = 'La garantie du logiciel dure 24 mois.'; expect(judge(asked, offer(proof(text)), pledges(text)).level).toBe('couverte'); });
   it('dit « en partie » quand l’offre traite le sujet sans le chiffrer', () => { const text = 'Le logiciel livré bénéficie d’une garantie, corrections comprises.'; const r = judge(asked, offer(proof(text)), pledges(text)); expect(r.level).toBe('partielle'); expect(r.note).toContain('non chiffré'); });

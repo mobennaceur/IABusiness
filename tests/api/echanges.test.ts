@@ -74,7 +74,11 @@ describe('exports', () => {
     const a = await b.affair('012');
     for (const [key, d] of Object.entries(EXPORTS)) for (const f of d.formats) {
       const who = key === 'equipe' ? 'Lacaze' : 'Vasseur', r = await bytesOf(who, `${d.affair ? `/affaires/${a.id}/rapports` : '/exports'}/${key}?format=${f}`), name = `${key}.${f}`; expect(r.status, name).toBe(200); expect(r.bytes.length, name).toBeGreaterThan(60);
-      if (f === 'csv') expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(r.bytes).startsWith('\ufeff'), name).toBe(true); else if (f === 'xlsx') expect((await readWorkbook(r.bytes)).length, name).toBeGreaterThan(0); else expect((await parseDocument(name, r.bytes)).passages.length, name).toBeGreaterThan(0);
+      if (f === 'csv') expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(r.bytes).startsWith('\ufeff'), name).toBe(true); else if (f === 'xlsx') expect((await readWorkbook(r.bytes)).length, name).toBeGreaterThan(0); else {
+        const read = (await parseDocument(name, r.bytes)).passages.map((x) => x.text); expect(read.length, name).toBeGreaterThan(0);
+        // Devant un auditoire : ni numéro interne, ni phrase coupée.
+        if (f === 'pptx') for (const x of read) { expect(x, name).not.toMatch(/\bAFF-\d{4}-\d{3}|(?:^|[\s(;])[CT]\d{2,3}(?=[,\s;:)]|$)/); expect(x, name).not.toMatch(/…(?:$|\n)/); }
+      }
     }
   });
   it('refuse un format non prévu, un document inconnu et un profil sans droit', async () => {

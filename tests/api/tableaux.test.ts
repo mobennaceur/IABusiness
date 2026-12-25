@@ -41,6 +41,7 @@ describe('commercial', () => {
     const d = await (await b.as('Roussel')).get<any>('/pilotage/commercial'), me = (await b.db.one<any>(`select id from users where last_name = 'Roussel'`))!.id, boss = await (await b.as('Vasseur')).get<any>(`/pilotage/direction?commercial=${me}`);
     expect(d.status.map((x: any) => [x.key, x.count])).toEqual(boss.status.map((x: any) => [x.key, x.count])); expect(d.kpis.tasksOpen).toBe(d.taskList.length); expect(d.kpis.tasksLate).toBe(d.taskList.filter((t: any) => t.late).length);
     const mine = new Set(d.affairs.map((a: any) => a.id)); for (const t of d.taskList) expect(mine.has(t.affairId), t.title).toBe(true);
+    const [one] = d.sets.open, was = (await b.db.one<any>(`select stage from affairs where id = $1`, [one]))!.stage; expect(d.sets.deposit).toEqual([]); await b.db.update('affairs', one, { stage: 'remise' }); expect((await (await b.as('Roussel')).get<any>('/pilotage/commercial')).sets.deposit).toEqual([one]); await b.db.update('affairs', one, { stage: was });
     const held = await b.db.q<any>(`select distinct a.affair_id as id from approvals a join affairs f on f.id = a.affair_id where a.status = 'en_cours' and f.owner_id = $1 and f.state = 'active' and f.submitted_at is null and f.outcome is null`, [me]); expect([...d.sets.approval].sort()).toEqual(held.map((x) => x.id).sort());
   });
   it('se ferme à qui ne peut pas ouvrir d’affaire, écran et document compris', async () => {

@@ -7,7 +7,7 @@ import { DRAFT_SYSTEM, draftSchema, inert, packed } from '@engine/ai/prompts.ts'
 import { DESIRED, ELIMINATORY, MANDATORY } from '@engine/analysis/lexicon.ts';
 import { WORD_NUM } from '@engine/analysis/values.ts';
 import { auditByRules } from '@engine/audit/rules.ts';
-import { METRIC_LABEL, SCOPE_LABEL, VERDICTS, type Comparison, type SkillCover } from '@engine/capabilities.ts';
+import { measured, VERDICTS, type Comparison, type SkillCover } from '@engine/capabilities.ts';
 import { jaccard, normalize, stems, truncate } from '@engine/text.ts';
 import { newId } from '../../kernel/crypto.ts';
 import { FatalJobError } from '../../kernel/jobs.ts';
@@ -130,8 +130,8 @@ const redaction: Body = async (d, report, o) => {
 };
 
 const conformite: Body = async (d) => {
-  const cover = await d.use<Cover>('lire_couverture'), pledges = await d.use<Comparison[]>('lire_engagements'), missing = await d.use<Missing[]>('lire_manques'), tasks = await d.use<any[]>('lire_plan'), planned = tasks.some((t) => t.kind !== 'jalon'), scope = (p: Comparison) => (SCOPE_LABEL[p.scope] ? `, ${SCOPE_LABEL[p.scope]}` : '');
-  for (const p of pledges.filter((x) => x.verdict === 'insuffisant').slice(0, 5)) await d.use('proposer_risque', { titre: `${METRIC_LABEL[p.metric]}${scope(p)} : ${p.asked} demandé, ${p.best!.text} publié`, enonce: `Le client demande ${p.asked} (${p.code}). Le meilleur engagement écrit dans nos offres est ${p.best!.text}, dans « ${p.best!.offer} »${p.best!.page ? `, page ${p.best!.page}` : ''}. Tenir ce niveau suppose un dispositif supplémentaire, à chiffrer ou à négocier.`, priorite: p.obligation === 'obligatoire' ? 'P1' : 'P2', exigences: [p.code] });
+  const cover = await d.use<Cover>('lire_couverture'), pledges = await d.use<Comparison[]>('lire_engagements'), missing = await d.use<Missing[]>('lire_manques'), tasks = await d.use<any[]>('lire_plan'), planned = tasks.some((t) => t.kind !== 'jalon');
+  for (const p of pledges.filter((x) => x.verdict === 'insuffisant').slice(0, 5)) await d.use('proposer_risque', { titre: `${measured(p)} : demande de ${p.asked}, engagement publié de ${p.best!.text}`, enonce: `Le client demande ${p.asked} (${p.code}). Le meilleur engagement écrit dans nos offres est ${p.best!.text}, dans « ${p.best!.offer} »${p.best!.page ? `, page ${p.best!.page}` : ''}. Tenir ce niveau suppose un dispositif supplémentaire, à chiffrer ou à négocier.`, priorite: p.obligation === 'obligatoire' ? 'P1' : 'P2', exigences: [p.code] });
   if (planned) for (const r of cover.exposed.filter((x) => x.response === 'absente').slice(0, 4)) await d.use('proposer_tache', { titre: `Prouver ${r.category === 'eliminatoire' ? 'la condition éliminatoire' : 'l’exigence critique'} ${r.code}`, description: r.title, raison: `Aucune offre publiée ni aucune tâche ne démontre ce point. ${r.category === 'eliminatoire' ? 'Sans preuve, l’offre peut être rejetée.' : 'Il pèse fortement dans la notation.'}`, priorite: 'P1', charge_jours: 0.5, livrable: `Preuve de conformité ${r.code}`, rubrique: 'risques', exigences: [r.code] });
   const f = await d.use<any[]>('lister_exigences', { categories: ['contradiction', 'ambiguite', 'manquant'] }); for (const x of f.filter((y) => ['P1', 'P2'].includes(y.priority)).slice(0, 5)) await d.use('proposer_question', { texte: `${x.title}. Pouvez-vous préciser ce point ?`, exigence: x.code, motif: truncate(x.statement, 600) });
   // Tant que la rédaction n'est pas finie, seules les incohérences des textes déjà écrits ont un sens. Le reste appartient à l'audit.

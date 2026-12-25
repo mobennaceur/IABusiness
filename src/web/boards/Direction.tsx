@@ -47,6 +47,7 @@ function Content({ d, own, open, pick, close }: { d: any; own?: boolean; open(ti
         <Row label="Appels d’offres en cours" onPick={() => open('Réponses en cours', d.sets.open)}>{num(k.open)}</Row>
         <Row label="Remises menacées" onPick={() => open('Remises menacées', d.sets.risk)}>{k.risk ? <span className="font-medium text-critique">{num(k.risk)}</span> : '0'}</Row>
         <Row label="Remises sous 14 jours" onPick={() => open('Remises sous 14 jours', d.sets.dueSoon)}>{num(k.dueSoon)}</Row>
+        {d.sets.deposit.length > 0 && <Row label="Offres à déposer chez le client" onPick={() => open('Offres à déposer chez le client', d.sets.deposit, 'Réponses validées, dont la remise reste à enregistrer.')}><span className="font-medium text-attention-texte">{num(d.sets.deposit.length)}</span></Row>}
         <Row label="Contributions attendues" onPick={() => setTasks({ title: 'Contributions attendues', rows: d.taskList, note: k.tasksOpen > d.taskList.length ? `Les ${d.taskList.length} premières échéances` : undefined })}>{num(k.tasksOpen)}{k.tasksLate > 0 && <> dont <span className="font-medium text-critique">{num(k.tasksLate)} en retard</span></>}</Row>
         <Row label="En attente d’une validation" onPick={() => open('Affaires en attente d’une validation', d.sets.approval)}>{num(d.sets.approval.length)}</Row>
         <Row label="Avancement moyen des réponses">{num(progress)} %</Row><Meter value={progress} className="mt-1.5" />
@@ -70,6 +71,7 @@ export const DIRECTION_DEFINITIONS: [string, string][] = [
   ['Taux de réussite', 'Offres gagnées divisées par les décisions reçues sur la période, gagnées et perdues. Les consultations abandonnées n’y entrent pas.'],
   ['Contributions attendues', 'Tâches ouvertes sur les réponses en cours, toutes équipes confondues. Une tâche soumise y reste jusqu’à sa validation.'],
   ['En attente d’une validation', 'Réponses en cours dont le prix, la proposition, la shortlist ou une étape attend une décision interne.'],
+  ['Offres à déposer chez le client', 'Réponses arrivées à l’étape de remise dont le dépôt n’est pas enregistré. La ligne n’apparaît que s’il y en a.'],
   ['Opportunités à qualifier', 'Affaires à l’étape de qualification, plus les consultations reçues par un connecteur et pas encore ouvertes.'],
   ['Remise menacée', 'Au moins une alerte élevée : date limite dépassée ou à deux jours ouvrés au plus, fin du plan prévue après la date limite, tâche bloquée ou en retard que d’autres attendent.'],
   ['Charge à venir', 'Jours de contribution encore à produire, répartis sur les six prochaines semaines selon les dates prévues. Cumul par division, ou par activité quand une seule division est concernée.'],

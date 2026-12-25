@@ -1,6 +1,6 @@
 /** Prévision des chances de succès et comparaison des engagements : calculs contrôlés sur des cas dont la réponse est connue. */
 import { expect, it } from 'vitest';
-import { compareCommitments, commitmentsIn, coverSkills, skillsAsked, type Holder } from '../../src/engine/capabilities.ts';
+import { compareCommitments, commitmentsIn, coverSkills, measured, skillsAsked, type Holder } from '../../src/engine/capabilities.ts';
 import { basisOf, featuresOf, measure, predict, train, type Deal } from '../../src/engine/forecast.ts';
 
 const deal = (i: number, o: Partial<Deal>): Deal => ({ id: `d${i}`, clientKey: `client${i}`, sector: 'banque', serviceType: 'forfait', amount: 500_000, budget: 500_000, on: `2025-${String((i % 12) + 1).padStart(2, '0')}-10`, won: null, workdays: 20, ...o });
@@ -28,6 +28,13 @@ it('compare les engagements demandés à ceux des offres, sans les arranger', ()
   const ours = [...commitmentsIn('Engagement : Perte de données admise | Valeur : 1 heure', from('a')), ...commitmentsIn('Engagement : Reprise après sinistre | Valeur : 4 heures', from('a')), ...commitmentsIn('La disponibilité mensuelle garantie est de 99,5 %.', from('b')), ...commitmentsIn('La disponibilité mensuelle garantie est de 99,9 %.', from('c'))], ask = (metric: string, scope: string, value: number, unit: string) => ({ id: metric, code: 'C1', title: metric, obligation: 'obligatoire', value: { kind: 'sla', metric, scope, value, unit } });
   const by = new Map(compareCommitments([ask('rpo', 'sinistre', 15, 'min'), ask('rto', 'sinistre', 4, 'h'), ask('disponibilite', 'global', 99.8, '%'), ask('prise_en_charge', 'bloquant', 30, 'min')], ours).map((x) => [x.metric, x]));
   expect(by.get('rpo')).toMatchObject({ verdict: 'insuffisant', asked: '15 min', best: { text: '1 h' } }); expect(by.get('rto')!.verdict).toBe('tenu'); expect(by.get('disponibilite')).toMatchObject({ verdict: 'tenu', best: { offerId: 'c', text: '99,9 %' } }); expect(by.get('prise_en_charge')).toMatchObject({ verdict: 'non_documente', best: null });
+});
+it('ne compare pas la correction d’une vulnérabilité au rétablissement après un incident', () => {
+  const ours = commitmentsIn('Les vulnérabilités critiques sont corrigées sous trois jours.', from('a')), statement = (text: string, value: any) => ({ id: 'x', code: 'C1', title: text, statement: text, obligation: 'obligatoire', value });
+  expect(ours).toMatchObject([{ metric: 'retablissement', scope: 'vulnerabilite', value: 3 }]);
+  expect(compareCommitments([statement('Rétablissement d’un incident majeur : engagement 8 heures ouvrées', { kind: 'sla', metric: 'retablissement', scope: 'majeur', value: 8, unit: 'ho' })], ours)).toMatchObject([{ verdict: 'non_documente', best: null }]);
+  expect(compareCommitments([statement('Une vulnérabilité critique est corrigée en deux jours.', { kind: 'sla', metric: 'retablissement', scope: 'global', value: 2, unit: 'j' })], ours)).toMatchObject([{ scope: 'vulnerabilite', verdict: 'insuffisant', best: { offerId: 'a' } }]);
+  expect([measured({ metric: 'rpo', scope: 'sinistre' }), measured({ metric: 'retablissement', scope: 'majeur' }), measured({ metric: 'disponibilite', scope: 'global' })]).toEqual(['Perte de données admise (RPO)', 'Rétablissement, incident majeur', 'Disponibilité']);
 });
 it('distingue compétence couverte, à confirmer, approchée et absente', () => {
   const f = (code: string, statement: string, obligation = 'obligatoire') => ({ code, category: 'technique', obligation, title: statement, statement }), people: Holder[] = [{ id: '1', name: 'Interne', kind: 'collaborateur', skills: ['Kubernetes'], certifications: [], availability: 'interne', availableFrom: null }, { id: '2', name: 'Vivier', kind: 'consultant', skills: ['Terraform', 'PostgreSQL'], certifications: [], availability: 'declaree', availableFrom: null }];
