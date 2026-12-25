@@ -60,6 +60,16 @@ export async function reseal(db: Db): Promise<void> {
   for (let i = 0; i < out.length; i += 200) await db.insert('audit_log', out.slice(i, i + 200));
 }
 
+/** Même usage pour le journal de l'exploitant : chaque entrée du chargement prend la date du fait qu'elle raconte. À passer sur la connexion propriétaire : l'exploitant, lui, ne peut qu'ajouter. */
+export async function resealPlatform(db: Db, dates: Map<number, string>): Promise<void> {
+  await db.q(`select set_config('app.reprise', 'oui', true)`);
+  const rows = await db.q<any>(`select * from platform_log order by seq`), out: any[] = [];
+  await db.q(`delete from platform_log`);
+  let prev: string | null = null;
+  for (const { hash: _hash, prevHash: _prev, ...r } of rows) { const at: string = dates.get(Number(r.seq)) ?? r.at, hash: string = await seal(prev, { ...r, affairId: r.tenantRef } as JournalEntry, r.actorId, at); out.push({ ...r, at, prevHash: prev, hash }); prev = hash; }
+  for (let i = 0; i < out.length; i += 200) await db.insert('platform_log', out.slice(i, i + 200));
+}
+
 /** Inscrit à la suite le journal d'une autre installation. Chaque entrée garde sa date et son auteur, et dit d'où elle vient ; la chaîne d'empreintes reste celle d'ici. */
 export async function reinscribe(db: Db, lines: AsyncIterable<string>, origin: string): Promise<number> {
   await db.q(`select pg_advisory_xact_lock(712026, hashtext(current_setting('app.tenant', true)))`);

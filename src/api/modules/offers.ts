@@ -16,7 +16,7 @@ import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
 import type { JobHandler } from '../kernel/jobs.ts';
 import { enqueue } from '../kernel/jobs.ts';
-import { notify } from '../kernel/notify.ts';
+import { notify, settle } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { keepFile } from '../kernel/blobs.ts';
 import { PERSON } from './common.ts';
@@ -151,15 +151,15 @@ export const offerRoutes: Route[] = [
   route({ method: 'POST', path: '/offres/:id/soumission', tag, feature, summary: 'Soumettre la version à validation', access: manage, body: z.object({ note: z.string().trim().max(400).optional() }), async handler(c) {
     const o = await mine(c), v = await openVersion(c, o), missing = missingForReview(contentOf(v), !!v.pdfKey); if (missing.length) throw conflict(`Il manque ${missing.join(', ')}.`, missing);
     await c.db.update('offer_versions', v.id, { status: 'soumise', submittedBy: c.user.id, submittedAt: new Date().toISOString(), decidedBy: null, decidedAt: null, decisionNote: null, note: c.body.note || v.note }); const judges = (await c.db.q<any>(`select distinct u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where u.active and 'offre.valider' = any(r.permissions) and u.id <> $1`, [c.user.id])).map((x) => x.id); if (!judges.length && !(await required(c)).selfPublish) throw conflict('Personne d’autre que vous ne peut valider une offre. Donnez ce droit à un collègue, ou autorisez l’auteur à publier dans l’administration.');
-    await notify(c.db, judges, { kind: 'validation', title: `Offre à valider : ${v.name}`, body: v.note ?? `Version ${v.number}`, link: `/offres/${o.id}` }); await log(c, 'soumettre', o.id, `Offre ${o.reference}, version ${v.number} soumise à validation`);
+    await notify(c.db, judges, { kind: 'validation', title: `Offre à valider : ${v.name}`, body: v.note ?? `Version ${v.number}`, link: `/offres/${o.id}`, awaits: `offre:${o.id}` }); await log(c, 'soumettre', o.id, `Offre ${o.reference}, version ${v.number} soumise à validation`);
   } }),
-  route({ method: 'POST', path: '/offres/:id/retrait', tag, feature, summary: 'Reprendre une version soumise', access: manage, async handler(c) { const o = await mine(c); if (!(await c.db.q(`update offer_versions set status = 'brouillon', submitted_at = null, updated_at = now() where offer_id = $1 and status = 'soumise' returning id`, [o.id])).length) throw conflict('Aucune version n’attend de validation.'); await log(c, 'retirer', o.id, `Offre ${o.reference} : demande de validation retirée`); } }),
+  route({ method: 'POST', path: '/offres/:id/retrait', tag, feature, summary: 'Reprendre une version soumise', access: manage, async handler(c) { const o = await mine(c); if (!(await c.db.q(`update offer_versions set status = 'brouillon', submitted_at = null, updated_at = now() where offer_id = $1 and status = 'soumise' returning id`, [o.id])).length) throw conflict('Aucune version n’attend de validation.'); await settle(c.db, `offre:${o.id}`); await log(c, 'retirer', o.id, `Offre ${o.reference} : demande de validation retirée`); } }),
   route({ method: 'POST', path: '/offres/:id/decision', tag, feature, summary: 'Publier la version soumise, ou la renvoyer à son auteur', access: { profil: 'offre.valider' }, body: z.object({ decision: z.enum(['publier', 'refuser']), note: z.string().trim().max(1000).optional() }), async handler(c) {
     const o = await load(c), v = await c.db.one<any>(`select * from offer_versions where offer_id = $1 and status = 'soumise' for update`, [o.id]); if (!v) throw conflict('Aucune version n’attend de validation.'); if (v.submittedBy === c.user.id && !(await required(c)).selfPublish) throw forbidden('Une autre personne doit valider l’offre que vous avez soumise.');
     const now = new Date().toISOString(), yes = c.body.decision === 'publier'; if (!yes && (c.body.note ?? '').length < 5) throw invalid('Dites ce qui est à corriger.');
     if (yes) await c.db.q(`update offer_versions set status = 'remplacee' where offer_id = $1 and status = 'publiee'`, [o.id]);
     await c.db.update('offer_versions', v.id, { status: yes ? 'publiee' : 'refusee', decidedBy: c.user.id, decidedAt: now, decisionNote: c.body.note ?? null, ...(yes ? { publishedAt: now } : {}) }); if (yes) await c.db.update('offers', o.id, { status: 'active', updatedAt: now });
-    await notify(c.db, [v.submittedBy, o.owner?.id], { kind: 'validation', title: yes ? `Offre publiée : ${v.name}` : `Offre à corriger : ${v.name}`, body: c.body.note ?? '', link: `/offres/${o.id}` }, c.user.id); await log(c, yes ? 'publier' : 'refuser', o.id, `Offre ${o.reference}, version ${v.number} ${yes ? 'publiée' : 'renvoyée à son auteur'}`, { note: c.body.note });
+    await settle(c.db, `offre:${o.id}`); await notify(c.db, [v.submittedBy, o.owner?.id], { kind: 'validation', title: yes ? `Offre publiée : ${v.name}` : `Offre à corriger : ${v.name}`, body: c.body.note ?? '', link: `/offres/${o.id}` }, c.user.id); await log(c, yes ? 'publier' : 'refuser', o.id, `Offre ${o.reference}, version ${v.number} ${yes ? 'publiée' : 'renvoyée à son auteur'}`, { note: c.body.note });
   } }),
 
   route({ method: 'GET', path: '/affaires/:affairId/offres', tag, feature, summary: 'Offres recommandées pour l’affaire, preuves et écarts', access: { affaire: 'lecture' }, async handler(c) {

@@ -17,6 +17,8 @@ import { asset, IMAGE, migrations, PG, TEMPLATE } from './socle.ts';
 const TEST_KEY = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=';
 /** Le ménage automatique de PostgreSQL peut tenir la base un instant, sans qu'un compte ordinaire ait le droit de l'interrompre. */
 async function dropBase(root: Awaited<ReturnType<typeof openPostgres>>, name: string): Promise<void> { for (let i = 0; ; i++) try { await root.exec(`drop database if exists ${name} with (force)`); return; } catch (e) { if (i > 20) throw e; await new Promise((r) => setTimeout(r, 250)); } }
+/** Affaires de la démonstration, sous un repère fixe : leur numéro, lui, suit l'année de réception et change avec le jour où les essais tournent. */
+export const AFFAIRS: Record<string, string> = { '009': 'Maintien en condition opérationnelle du système d’information', '010': 'Refonte de l’extranet locataires', '011': 'Supervision des bornes de recharge', '012': 'Modernisation de la maintenance terrain', '013': 'Renfort de l’équipe plateforme cloud', '014': 'Migration du système d’information industriel', '015': 'Plateforme de données de santé' };
 export interface Bench { core: Core; root: Db; db: Db; host: Host; api: Hono; people: any[]; as(lastName: string): Promise<Client>; anonymous: Client; affair(end: string): Promise<any>; idle(): Promise<void>; close(): Promise<void> }
 export async function bench(o: { ai?: AiGateway; mode?: Host['mode']; empty?: boolean; core?: Partial<Pick<Core, 'mail' | 'vault' | 'net' | 'origin'>> } = {}): Promise<Bench> {
   const name = `adjugo_t_${process.pid}_${Math.random().toString(36).slice(2, 8)}`, root = PG ? await openPostgres(PG) : null;
@@ -42,7 +44,7 @@ export async function bench(o: { ai?: AiGateway; mode?: Host['mode']; empty?: bo
   };
   return {
     core, root: all, db, host, api, people, as, anonymous,
-    async affair(end) { const a = await db.one<any>(`select * from affairs where reference like '%2026-' || $1`, [end]); if (!a) throw new Error(`Affaire ${end} absente`); return a; },
+    async affair(end) { const a = await db.one<any>(`select * from affairs where name = $1`, [AFFAIRS[end]]); if (!a) throw new Error(`Affaire ${end} absente`); return a; },
     async idle() { runner.kick(); await runner.idle(); },
     async close() { runner.stop(); await runner.idle(); await all.close(); if (root) { await dropBase(root, name); await root.close(); } },
   };

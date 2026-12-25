@@ -11,6 +11,7 @@ import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
 import { journal, platformJournal, SYSTEM } from '../kernel/journal.ts';
 import { letterHtml } from '../kernel/mail.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
+import { storedBytes } from '../kernel/blobs.ts';
 import { usedThisMonth } from '../kernel/tenancy.ts';
 import { advance, forecast } from './platform/billing.ts';
 import { invoicePdf, missingBuyer, setting } from './platform/invoices.ts';
@@ -40,9 +41,9 @@ export const subscriptionRoutes: Route[] = [
         p.one<any>(`select s.status, s.started_on, s.period_start, s.period_end, s.paid_seats, s.seat_limit, s.unit_amount_cents, s.activated_at, s.cancel_at_period_end, s.cancel_reason, s.ended_on, t.status as access, t.status_reason, t.trial_ends_on, t.purge_on from subscriptions s join tenants t on t.id = s.tenant_id where s.tenant_id = $1`, [id]),
         p.one<any>(`select legal_name, registration, vat_number, address_line1, address_line2, postal_code, city, country, email, purchase_order, payment_method, provider_method is not null as method_saved from billing_profiles where tenant_id = $1`, [id]), invoicesOf(p, id),
         p.q<any>(`select id, at, user_label, delta, seats_after, billable_days, period_days, unit_amount_cents, reason from seat_events where tenant_id = $1 order by at desc limit 30`, [id]), setting<BillingRules>(p, 'facturation'),
-        c.db.one<{ n: number }>(`select coalesce(sum(size), 0)::float8 as n from document_versions`),
+        storedBytes(c.db),
       ]);
-      return { subscription: sub, billing, billingMissing: missingBuyer(billing), invoices: invoices.filter((i) => i.number), events, forecast: sub!.status === 'resiliee' ? null : await forecast(p, id), rules: { paymentDays: rules.paymentDays, retentionDays: rules.retentionDays, vatRate: rules.vatRate }, online: !!(await openProvider(c.core)), usage: { storageBytes: storage!.n, documents: await usedThisMonth(c.db, 'documents') }, quotas: c.host.tenant.quotas, showcase: c.host.demo };
+      return { subscription: sub, billing, billingMissing: missingBuyer(billing), invoices: invoices.filter((i) => i.number), events, forecast: sub!.status === 'resiliee' ? null : await forecast(p, id), rules: { paymentDays: rules.paymentDays, retentionDays: rules.retentionDays, vatRate: rules.vatRate }, online: !!(await openProvider(c.core)), usage: { storageBytes: storage, documents: await usedThisMonth(c.db, 'documents') }, quotas: c.host.tenant.quotas, showcase: c.host.demo };
     },
   }),
   route({ method: 'GET', path: '/abonnement/estimation', tag, summary: 'Coût d’une ou plusieurs licences de plus', access: { profil: ['admin.abonnement', 'admin.utilisateurs'] }, query: z.object({ licences: z.coerce.number().int().min(1).max(500).default(1) }), handler: (c) => forecast(c.core.platform, c.host.tenant.id, c.query.licences) }),

@@ -10,7 +10,7 @@ import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
-import { notify } from '../kernel/notify.ts';
+import { notify, settle } from '../kernel/notify.ts';
 import { route, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { orRules } from './ai/gateway.ts';
@@ -96,7 +96,7 @@ export const qualityRoutes: Route[] = [
         if (!b.ask) throw forbidden('Le refus d’une anomalie bloquante relève d’une direction. Transmettez-lui la demande.');
         const who = `${c.user.firstName} ${c.user.lastName}`, heads = await c.db.q<any>(`select d.director_id as id from affairs a join divisions d on d.id = a.division_id where a.id = $1 union select u.id from users u join user_roles ur on ur.user_id = u.id join roles r on r.id = ur.role_id where r.key = 'direction_commerciale' and u.active`, [c.affair.id]);
         await c.db.update('quality_findings', f.id, { decisionNote: `Refus demandé par ${who} : ${b.note}` });
-        await notify(c.db, heads.map((x) => x.id), { kind: 'audit', title: `Refus d’une anomalie bloquante demandé sur ${c.affair.reference}`, body: `${f.problem} Motif ${ofName(who)} : ${b.note}`, link: `/affaires/${c.affair.id}/audit`, affairId: c.affair.id }, c.user.id);
+        await notify(c.db, heads.map((x) => x.id), { kind: 'audit', title: `Refus d’une anomalie bloquante demandé sur ${c.affair.reference}`, body: `${f.problem} Motif ${ofName(who)} : ${b.note}`, link: `/affaires/${c.affair.id}/audit`, affairId: c.affair.id, awaits: `anomalie:${f.id}` }, c.user.id);
         await journal(c.db, c.user, { action: 'demander', objectType: 'recommandation', objectId: f.id, affairId: c.affair.id, summary: `Refus d’une anomalie bloquante demandé à la direction : ${f.problem}`.slice(0, 240), details: { motif: b.note } }, c.requestId);
         return { taskId: f.taskId, asked: true };
       }
@@ -106,6 +106,7 @@ export const qualityRoutes: Route[] = [
         if (still) throw conflict(f.origin === 'regles' ? 'Le contrôle relève encore cette anomalie : corrigez la contribution, ou transmettez la demande de refus à une direction.' : 'Aucune nouvelle version de la contribution depuis l’audit : corrigez-la avant de déclarer l’anomalie traitée.');
       }
       if (b.status === 'modifiee' && !b.text) throw invalid('Indiquez la correction retenue.');
+      await settle(c.db, `anomalie:${f.id}`);
       let taskId = f.taskId as string | null;
       if (b.createTask && ['acceptee', 'modifiee'].includes(b.status) && !taskId) {
         const link = f.objectType === 'livrable' ? await c.db.one<any>(`select t.id, t.activity_id, t.assignee_id from deliverables d join tasks t on t.id = d.task_id where d.id = $1`, [f.objectId]) : f.objectType === 'tache' ? await c.db.one<any>(`select id, activity_id, assignee_id from tasks where id = $1`, [f.objectId]) : null, n = await c.db.one<any>(`select coalesce(max(substring(code from '\\d+')::int), 0) + 1 as n, coalesce(max(position), 0) + 1 as p from tasks where affair_id = $1 and code ~ '^T\\d+$'`, [c.affair.id]), now = today(), due = c.affair.dueAt ? minDay(addBusinessDays(now, 2), dayOf(c.affair.dueAt)) : addBusinessDays(now, 2);

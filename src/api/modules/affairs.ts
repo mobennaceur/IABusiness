@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AFFAIR_STATES, OUTCOMES } from '@shared/domain.ts';
 import { flowOf, PHASE_ORDER, stepOf, weakened, type WorkflowStep } from '@shared/workflow.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
-import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
+import { dayOf, formatDay, timeOf, today, type Day } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { canInAffair, firmTask, rightsOn, visibleSql, type AffairRow } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
@@ -27,9 +27,10 @@ export const affairInput = z.object({
 /** Une phase vient-elle avant une autre dans une réponse ? Vaut pour tous les workflows. */
 const earlier = (a: string, b: string) => PHASE_ORDER.indexOf(a as never) < PHASE_ORDER.indexOf(b as never), upTo = (a: string, b: string) => !earlier(b, a);
 
-export async function nextReference(db: Db): Promise<string> {
+/** Numéro suivant dans l'année de réception : un dossier reçu fin décembre et saisi en janvier garde l'année de son arrivée. */
+export async function nextReference(db: Db, receivedOn: Day): Promise<string> {
   await db.q(`select pg_advisory_xact_lock(712027)`);
-  const year = +today().slice(0, 4), last = await db.one<{ n: number }>(`select coalesce(max(substring(reference from '\\d+$')::int), 0) as n from affairs where reference like $1`, [`AFF-${year}-%`]);
+  const year = receivedOn.slice(0, 4), last = await db.one<{ n: number }>(`select coalesce(max(substring(reference from '\\d+$')::int), 0) as n from affairs where reference like $1`, [`AFF-${year}-%`]);
   return `AFF-${year}-${String((last?.n ?? 0) + 1).padStart(3, '0')}`;
 }
 /** Ce qu'une réception apporte à l'affaire qu'elle ouvre ; branché par le module des connecteurs. */
@@ -38,7 +39,7 @@ type AffairInput = Omit<z.output<typeof affairInput>, 'ownerId'> & { ownerId: st
 /** Ouvre une affaire dans son workflow. Sert à la saisie comme à une arrivée par connecteur. */
 export async function openAffair(host: Host, db: Db, actor: Actor, b: AffairInput, workflowId?: string | null, requestId?: string): Promise<{ id: string; reference: string }> {
   checkDates(b); await checkRefs(db, b);
-  const id = newId('aff'), reference = await nextReference(db), divisionId = b.divisionId ?? (await db.one<any>(`select division_id from users where id = $1`, [b.ownerId]))?.divisionId ?? null;
+  const id = newId('aff'), reference = await nextReference(db, b.receivedOn ?? today()), divisionId = b.divisionId ?? (await db.one<any>(`select division_id from users where id = $1`, [b.ownerId]))?.divisionId ?? null;
   const { versionId, graph } = await pickWorkflow(db, { ...b, divisionId }, workflowId), first = stepOf(graph, graph.start)!;
   await db.insert('affairs', { ...b, id, reference, divisionId, receivedOn: b.receivedOn ?? today(), launchedOn: today(), createdBy: actor.id, workflowVersionId: versionId, step: first.key, stage: first.phase, autoStep: watched(first) });
   await db.insert('stage_history', { id: newId('stg'), affairId: id, toStage: first.phase, toStep: first.key, stepLabel: first.label, actorId: actor.id }); await meter(db, 'affaires');

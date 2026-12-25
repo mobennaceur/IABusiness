@@ -3,6 +3,9 @@ import { test as base, expect, type BrowserContext, type Page } from '@playwrigh
 /** Une seule session de navigateur pour toute la série : la base de démonstration vit dans IndexedDB et met une vingtaine de secondes à se créer. */
 export interface App { page: Page; as(lastName: string): Promise<void>; go(route: string): Promise<void>; affair(name: string | RegExp, tab?: string): Promise<void>; tab(name: string): Promise<void>; errors: string[] }
 export const HOME = 'http://127.0.0.1:4190/';
+/** Jour situé dans `n` jours, pour un champ de date, puis en toutes lettres comme dans un courriel : les parcours restent valables quel que soit le jour où ils tournent. */
+export const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+export const inWords = (n: number): string => new Date(Date.now() + n * 86_400_000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** L'entrée de la démonstration est prête quand le choix du profil s'affiche. */
 export const ready = (page: Page, timeout = 100_000) => expect(page.getByRole('heading', { name: 'Entrer avec un profil' })).toBeVisible({ timeout });
 const arrived = async (page: Page) => { await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible(); await expect(page.locator('#contenu').getByRole('heading', { level: 1 })).toBeVisible(); };

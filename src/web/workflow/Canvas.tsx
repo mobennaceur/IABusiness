@@ -4,6 +4,7 @@ import '@xyflow/react/dist/base.css';
 import { BellRing, Bot, Calculator, Check, CheckCheck, FileSearch, Flag, Handshake, ListChecks, ListPlus, LocateFixed, Maximize2, Minus, Plus, Presentation, Send, ShieldCheck, Timer, Trophy, UserSearch, Webhook, Zap, Lightbulb, Archive, type LucideIcon } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Stage } from '@shared/domain.ts';
+import { plural } from '@shared/format.ts';
 import { readCondition, type Issue, type StepAction, type WorkflowGraph, type WorkflowLink, type WorkflowStep } from '@shared/workflow.ts';
 import { cx, IconButton } from '../ui/index.tsx';
 import type { Names } from './names.tsx';
@@ -62,7 +63,7 @@ function StepNode({ data }: NodeProps) {
       <span className="mt-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1.5">
         {s.gates.length > 0 && <Mark icon={ShieldCheck} n={s.gates.length} title={`${s.gates.length} condition${s.gates.length > 1 ? 's' : ''} de sortie`} />}
         {s.approvals.length > 0 && <Mark icon={CheckCheck} n={s.approvals.length} title={`${s.approvals.length} validation${s.approvals.length > 1 ? 's' : ''}`} />}
-        {s.delay && <Mark icon={Timer} n={s.delay.from === 'remise' ? `J-${s.delay.days}` : `${s.delay.days} j`} title={s.delay.from === 'remise' ? `À finir ${s.delay.days} jours ouvrés avant la remise` : `${s.delay.days} jours ouvrés dans l’étape`} />}
+        {s.delay && <Mark icon={Timer} n={s.delay.from === 'remise' ? `J-${s.delay.days}` : `${s.delay.days} j`} title={s.delay.from === 'remise' ? `À finir ${plural(s.delay.days, 'jour ouvré', 'jours ouvrés')} avant la remise` : `${plural(s.delay.days, 'jour ouvré', 'jours ouvrés')} dans l’étape`} />}
         {agents > 0 && <Mark icon={Bot} n={agents} title={`${agents} intervention${agents > 1 ? 's' : ''} d’agent`} />}
         {others > 0 && <Mark icon={Zap} n={others} title={`${others} action${others > 1 ? 's' : ''} automatique${others > 1 ? 's' : ''}`} />}
         {s.auto && <span className="text-2xs font-medium text-bleu-fonce" title="Passe à la suite sans intervention quand tout est rempli">Auto</span>}

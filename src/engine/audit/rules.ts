@@ -47,6 +47,8 @@ const EXCLUSIVE: { label: string; options: [RegExp, string][] }[] = [
 /** « Azure a été étudié puis écarté » compare, comme le demande le dossier : ce n'est pas un second choix. */
 const REJECTED = /\becarte|\betudie|\bcompar|\balternative|\bplutot que\b|\bnon retenu|\brejete|\bau lieu d|\bcontrairement|\bn'est pas retenu|\babandonne/;
 /** Une quantité partielle n'est pas une erreur sur le total du client. */
+/** Ce qui réduit un ensemble à une partie : « critiques », « prioritaires », « externes ». */
+const SUBSET = /^(?:critiques?|sensibles?|vitale?s?|vitaux|principa\w+|prioritaires?|secondaires?|essentiel\w*|standards?|courante?s?|externes?|internes?|restante?s?|concernee?s?|pilotes?|majeure?s?|strategiques?|importante?s?|recente?s?|ancien\w*|nouve\w+|metiers?|distante?s?|regionale?s?|regionaux|locale?s?|locaux|actifs?|actives?|simultane\w*|physiques?|virtuel\w*)$/;
 const PARTIAL = /\b(?:vagues?|puis|premiere?s?|seconde?s?|deuxieme|ensuite|dont|d'abord|pilotes?|par (?:groupes?|lots?|etapes?)|restante?s?|autres|tranches?|chaque|chacun)\b/;
 const FORBIDDEN: { when: RegExp; found: RegExp; unless?: RegExp; problem: string; fix: string }[] = [
   { when: /aucun acces direct aux bases/, found: /acces direct (a|aux) (la )?bases?|connexion directe a la base|lecture directe (de|dans) la base|requetes? directes?/, problem: 'Le texte prévoit un accès direct à une base de données, exclu par le dossier.', fix: 'Faire passer l’échange par la plateforme d’API du client.' },
@@ -135,7 +137,7 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
   const cites = (s: string, values: Iterable<number>) => { const flat = normalize(s).replace(/(\d) (?=\d{3}\b)/g, '$1'); return [...values].some((x) => new RegExp(`\\b${String(x).replace('.', '[.,]')}\\b`).test(flat)); };
   const known = new Map<string, Set<number>>();
   for (const f of saidByClient(a.findings)) for (const v of volumesIn(f.statement)) known.set(v.driver, (known.get(v.driver) ?? new Set()).add(v.value));
-  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const v of volumesIn(s)) { const k = known.get(v.driver); if (k && !k.has(v.value) && !cites(s, k) && !PARTIAL.test(normalize(s)) && ['utilisateurs', 'applications', 'serveurs', 'sites', 'incidents_mois', 'environnements'].includes(v.driver) && [...k].some((x) => Math.abs(x - v.value) / x < 0.35)) add('metier', 'chiffre_errone', 'majeure', D(d), s, `« ${v.label} : ${num(v.value)} » ne correspond pas au dossier, qui indique ${listFr([...k].map((x) => num(x)))}.`, 'Corriger la valeur ou expliquer l’écart.', 'Un chiffre erroné sur le client lui-même décrédibilise l’analyse.'); }
+  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const v of volumesIn(s)) { const k = known.get(v.driver); if (k && !k.has(v.value) && !cites(s, k) && !PARTIAL.test(normalize(s)) && ['utilisateurs', 'applications', 'applications_critiques', 'serveurs', 'sites', 'incidents_mois', 'environnements'].includes(v.driver) && [...k].some((x) => Math.abs(x - v.value) / x < 0.35)) add('metier', 'chiffre_errone', 'majeure', D(d), s, `« ${v.label} : ${num(v.value)} » ne correspond pas au dossier, qui indique ${listFr([...k].map((x) => num(x)))}.`, 'Corriger la valeur ou expliquer l’écart.', 'Un chiffre erroné sur le client lui-même décrédibilise l’analyse.'); }
 
   // Points que le client a écartés : les proposer ajoute un travail non demandé et non chiffré.
   for (const x of a.findings.filter((f) => f.category === 'exclusion')) {
@@ -149,7 +151,9 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
   // Autres quantités propres au client : « exploite 460 bornes » quand le dossier en compte 640.
   const UNITS = /^(minutes?|heures?|jours?|mois|annees?|semaines?|euros?|pour|fois|points?|etapes?|lots?|iterations?|seances?|sessions?)$/, counts = new Map<string, Set<number>>();
   for (const f of a.findings.filter((x) => ['contexte', 'objectif', 'fonctionnel', 'technique', 'volumetrie'].includes(x.category))) for (const m of normalize(f.statement).matchAll(/(?<![\d.,])(\d[\d ]*)\s+([a-z]{4,})/g)) if (!UNITS.test(m[2]!)) counts.set(m[2]!, (counts.get(m[2]!) ?? new Set()).add(+m[1]!.replace(/ /g, '')));
-  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const m of normalize(s).matchAll(/\b(?:exploite|gere|compte|regroupe|dispose de|comprend|emploie|loge|equipe|les|ses|leurs)\s+(\d[\d ]*)\s+([a-z]{4,})/g)) {
+  for (const d of written.filter((x) => x.section !== 'references')) for (const s of sentences(d.content)) for (const m of normalize(s).matchAll(/\b(?:exploite|gere|compte|regroupe|dispose de|comprend|emploie|loge|equipe|les|ses|leurs)\s+(\d[\d ]*)\s+([a-z]{4,})(?: ([a-z]{4,}))?/g)) {
+    // « Les 7 applications critiques » ne sont pas « les 38 applications » : un sous-ensemble se compare à son propre nombre.
+    if (m[3] && SUBSET.test(m[3])) continue;
     const k = counts.get(m[2]!), v = +m[1]!.replace(/ /g, '');
     if (k?.size === 1 && !k.has(v) && !cites(s, k) && !PARTIAL.test(normalize(s)) && !out.some((x) => x.rule === 'chiffre_errone' && x.passage === s)) add('metier', 'chiffre_errone', 'majeure', D(d), s, `« ${num(v)} ${m[2]} » ne correspond pas au dossier, qui indique ${num([...k][0]!)}.`, 'Corriger la valeur ou expliquer l’écart.', 'Un chiffre erroné sur le client lui-même décrédibilise l’analyse.');
   }

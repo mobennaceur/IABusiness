@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Adjugo",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "API de gestion des affaires, appels d’offres et propositions. Chaque route applique les permissions de l’appelant : une affaire non visible répond 404."
  },
  "servers": [
@@ -14156,6 +14156,108 @@
     }
    }
   },
+  "/pilotage/commercial": {
+   "get": {
+    "tags": [
+     "Pilotage"
+    ],
+    "summary": "Vue d’un commercial : les affaires qu’il porte, leurs montants, leurs résultats, ce qu’elles attendent",
+    "description": "Permission : « Créer une affaire ».",
+    "parameters": [
+     {
+      "name": "du",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+      }
+     },
+     {
+      "name": "au",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+      }
+     },
+     {
+      "name": "division",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 60
+      }
+     },
+     {
+      "name": "activite",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 60
+      }
+     },
+     {
+      "name": "commercial",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 60
+      }
+     },
+     {
+      "name": "client",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 60
+      }
+     },
+     {
+      "name": "type",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "forfait",
+        "regie",
+        "mco",
+        "hybride"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Succès"
+     },
+     "204": {
+      "description": "Succès, sans contenu"
+     },
+     "400": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "401": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "403": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "404": {
+      "$ref": "#/components/responses/Erreur"
+     },
+     "409": {
+      "$ref": "#/components/responses/Erreur"
+     }
+    }
+   }
+  },
   "/pilotage/equipe": {
    "get": {
     "tags": [
@@ -22999,7 +23101,7 @@
     "tags": [
      "Import et export"
     ],
-    "summary": "Produire un document : direction, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique",
+    "summary": "Produire un document : direction, commercial, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique",
     "description": "Toute personne connectée.",
     "parameters": [
      {

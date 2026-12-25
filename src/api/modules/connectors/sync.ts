@@ -265,7 +265,7 @@ const taches: Sync = async (x) => {
         await db.tx(async (w) => {
           await w.update('tasks', t.id, { status: reached, updatedAt: new Date().toISOString(), ...(reached === 'a_valider' ? { progress: Math.max(t.progress, 90) } : {}) });
           await journal(w, SYSTEM, { action: 'statut', objectType: 'tache', objectId: t.id, affairId: t.affairId, summary: `Tâche ${t.code} : ${TASK_STATUSES[t.status as TaskStatus].toLowerCase()} vers ${TASK_STATUSES[reached].toLowerCase()}, avancement relevé dans ${name}` });
-          if (reached === 'a_valider') await notify(w, [t.leadId ?? t.ownerId], { kind: 'validation', title: `${t.code} à valider sur ${t.reference}`, body: `${t.title}, terminée dans ${name}`, link: `/affaires/${t.affairId}/taches?tache=${t.id}`, affairId: t.affairId });
+          if (reached === 'a_valider') await notify(w, [t.leadId ?? t.ownerId], { kind: 'validation', title: `${t.code} à valider sur ${t.reference}`, body: `${t.title}, terminée dans ${name}`, link: `/affaires/${t.affairId}/taches?tache=${t.id}`, affairId: t.affairId, awaits: `tache:${t.id}` });
         });
         t.status = reached; out.updated++; out.note(`${label} : ${TASK_STATUSES[reached].toLowerCase()}, relevé dans ${name}`);
       }

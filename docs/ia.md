@@ -72,7 +72,7 @@ Ce que le moteur déduit d'un simple présent ou d'une puce sans verbe porte une
 
 Limites connues : un document scanné sans texte n'est pas lu ; un schéma ou une photo non plus ; les dossiers en anglais le sont mal ; une exigence tournée en question ou en exemple peut échapper. 
 
-**Sur un dossier qu'il découvre, ce moteur relève environ trois éléments sur quatre.** Ce chiffre vient de trois mesures faites par des relecteurs indépendants sur dix dossiers inédits ; aucun extrait n'y était inventé. La lecture fait gagner le premier dépouillement et ne dispense pas de relire le dossier. Détail et limites dans [Tests](tests.md#lecture-de-dossiers-jamais-vus).
+**Sur un dossier qu'il découvre, ce moteur relève environ trois éléments sur quatre.** Ce chiffre vient de quatre mesures faites par des relecteurs indépendants sur treize dossiers inédits ; aucun extrait n'y était inventé. La lecture fait gagner le premier dépouillement et ne dispense pas de relire le dossier. Détail et limites dans [Tests](tests.md#lecture-de-dossiers-jamais-vus).
 
 ## Recherche par le sens
 

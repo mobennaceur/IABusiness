@@ -8,7 +8,7 @@ import { verifyJournal } from '../../src/api/kernel/journal.ts';
 import { sweepTransfers } from '../../src/api/modules/backup.ts';
 import { provisionTenant } from '../../src/api/modules/platform/provision.ts';
 import { backupOf, restoreFrom, rewrite, sendArchive } from '../archive.ts';
-import { bench, refusal, type Bench } from '../banc.ts';
+import { AFFAIRS, bench, refusal, type Bench } from '../banc.ts';
 
 let b!: Bench; const PASSWORD = 'Peuplier-au-bord-du-lac-7';
 afterEach(async () => { await b?.close(); });
@@ -20,7 +20,7 @@ const state = async (id: string, h: Host = b.host) => (await h.db.one<any>(`sele
 
 it('restaure le contenu à l’identique, sans effacer ce que le journal a noté depuis', async () => {
   b = await bench(); const admin = await b.as('Noël'), other = await b.as('Roussel'), before = await counts(), bytes = await backupOf(b, admin), files = await b.db.q<any>(CITED), log = await n('audit_log');
-  await b.db.q(`delete from affairs where reference like '%012'`); await b.db.q(`update clients set name = 'Altéré' where name = (select min(name) from clients)`); await b.db.q(`delete from blobs where key = (select blob_key from document_versions limit 1)`); await admin.post('/clients', { name: 'Ajouté depuis' });
+  await b.db.q(`delete from affairs where name = $1`, [AFFAIRS['012']]); await b.db.q(`update clients set name = 'Altéré' where name = (select min(name) from clients)`); await b.db.q(`delete from blobs where key = (select blob_key from document_versions limit 1)`); await admin.post('/clients', { name: 'Ajouté depuis' });
   const id = await sendArchive(admin, bytes); expect(await admin.get<any>(`/admin/restaurations/${id}/controle`)).toMatchObject({ same: true, firm: b.host.tenant.name, affairs: before.affairs, keepsMe: true, blocked: null, admins: expect.arrayContaining([expect.objectContaining({ name: expect.stringContaining('Noël') })]) });
   expect((await refusal(admin.post(`/admin/restaurations/${id}/lancement`, { confirmation: 'Autre' }))).message).toContain('Recopiez le nom'); await admin.post(`/admin/restaurations/${id}/lancement`, { confirmation: b.host.tenant.name }); await b.idle();
   expect(await state(id)).toMatchObject({ status: 'termine', stats: { fichiers: expect.any(Number) } }); expect(await counts()).toEqual(before); expect(await n(`clients where name in ('Altéré', 'Ajouté depuis')`)).toBe(0);

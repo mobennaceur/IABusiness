@@ -16,7 +16,7 @@ import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
 import { canMail, postMail } from '../kernel/mail.ts';
-import { notify } from '../kernel/notify.ts';
+import { notify, settle } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { orRules } from './ai/gateway.ts';
@@ -250,7 +250,9 @@ export const taskRoutes: Route[] = [
       await c.db.update('tasks', t.id, { status: to, ...touch, ...(t.review === 'a_revoir' ? { review: 'revue' } : {}), blockedReason: to === 'bloquee' ? c.body.reason : null, ...(to === 'validee' ? { progress: 100, completedAt: now, validatedAt: now, validatedBy: c.user.id } : { validatedAt: null, validatedBy: null, completedAt: null }), ...(to === 'a_valider' ? { progress: Math.max(t.progress, 90) } : {}) });
       await journal(c.db, c.user, { action: to === 'validee' ? 'valider' : 'statut', objectType: 'tache', objectId: t.id, affairId: c.affair.id, summary: `Tâche ${t.code} : ${TASK_STATUSES[t.status as TaskStatus].toLowerCase()} vers ${TASK_STATUSES[to].toLowerCase()}`, details: c.body }, c.requestId);
       const link = `/affaires/${c.affair.id}/taches?tache=${t.id}`;
-      if (to === 'a_valider') await notify(c.db, t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId], { kind: 'validation', title: `${t.code} à valider sur ${c.affair.reference}`, body: t.title, link, affairId: c.affair.id }, c.user.id);
+      if (t.status === 'a_valider') await settle(c.db, `tache:${t.id}`);
+      if (to === 'annulee') for (const d of await c.db.q<any>(`select id from deliverables where task_id = $1 and status = 'soumis'`, [t.id])) await settle(c.db, `livrable:${d.id}`);
+      if (to === 'a_valider') await notify(c.db, t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId], { kind: 'validation', title: `${t.code} à valider sur ${c.affair.reference}`, body: t.title, link, affairId: c.affair.id, awaits: `tache:${t.id}` }, c.user.id);
       if (to === 'bloquee') await notify(c.db, [c.affair.ownerId, ...(await audience(c.db, t))], { kind: 'blocage', title: `${t.code} est bloquée`, body: c.body.reason, link, affairId: c.affair.id }, c.user.id);
       if (to === 'validee') for (const n of await c.db.q<any>(`select t.id, t.code, t.title, t.assignee_id from task_dependencies d join tasks t on t.id = d.task_id where d.depends_on_id = $1 and t.status = 'a_faire' and not exists (select 1 from task_dependencies x join tasks p on p.id = x.depends_on_id where x.task_id = t.id and p.status not in ('validee', 'annulee'))`, [t.id])) await notify(c.db, [n.assigneeId], { kind: 'tache', title: `${n.code} peut démarrer`, body: n.title, link: `/affaires/${c.affair.id}/taches?tache=${n.id}`, affairId: c.affair.id, dedupe: `start-${n.id}` }, c.user.id);
     },
@@ -331,7 +333,7 @@ export const taskRoutes: Route[] = [
       await c.db.update('deliverables', d.id, { status, ...(c.body.accept ? { validatedVersion: v!.version, validatedBy: c.user.id, validatedAt: now } : {}) });
       await c.db.q(`update tasks set status = $2, updated_at = now() where id = $1 and status = 'a_valider' and $2 = 'en_cours'`, [t.id, c.body.accept ? 'a_valider' : 'en_cours']);
       await journal(c.db, c.user, { action: c.body.accept ? 'valider' : 'renvoyer', objectType: 'livrable', objectId: d.id, affairId: c.affair.id, summary: `« ${d.title} », version ${v!.version} : ${DELIVERABLE_STATUSES[status].toLowerCase()}`, details: { note: c.body.note } }, c.requestId);
-      await notify(c.db, [v!.createdBy, t.assigneeId], { kind: 'validation', title: c.body.accept ? `« ${d.title} » est validé` : `« ${d.title} » est à reprendre`, body: c.body.note, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id }, c.user.id);
+      await settle(c.db, `livrable:${d.id}`); await notify(c.db, [v!.createdBy, t.assigneeId], { kind: 'validation', title: c.body.accept ? `« ${d.title} » est validé` : `« ${d.title} » est à reprendre`, body: c.body.note, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id }, c.user.id);
     },
   }),
   route({
@@ -392,6 +394,7 @@ export async function saveDeliverable(c: Ctx, deliverableId: string, b: { conten
   await c.db.update('deliverables', d.id, { status, currentVersion: version });
   if (['a_faire', 'validee'].includes(t.status) || (b.submit && t.status === 'en_cours')) { const pending = await c.db.one<any>(`select count(*)::int as n from deliverables where task_id = $1 and required and section is not null and status not in ('soumis', 'valide')`, [t.id]); await c.db.update('tasks', t.id, { status: b.submit && !pending!.n ? 'a_valider' : 'en_cours', progress: b.submit && !pending!.n ? Math.max(90, t.progress === 100 ? 90 : t.progress) : Math.min(80, Math.max(t.progress === 100 ? 60 : t.progress, 30)), validatedAt: null, validatedBy: null, completedAt: null }); }
   await journal(c.db, c.user, { action: b.submit ? 'soumettre' : 'enregistrer', objectType: 'livrable', objectId: d.id, affairId: c.affair.id, summary: `« ${d.title} », version ${version}${b.submit ? ' soumise à validation' : ' enregistrée'}` }, c.requestId);
-  if (b.submit) await notify(c.db, t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId], { kind: 'validation', title: `« ${d.title} » à valider`, body: `${t.code}, ${c.affair.reference}`, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id }, c.user.id);
+  if (d.status === 'soumis') await settle(c.db, `livrable:${d.id}`);
+  if (b.submit) await notify(c.db, t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId], { kind: 'validation', title: `« ${d.title} » à valider`, body: `${t.code}, ${c.affair.reference}`, link: `/affaires/${c.affair.id}/taches?tache=${t.id}`, affairId: c.affair.id, awaits: `livrable:${d.id}` }, c.user.id);
   return { version, savedAt: now };
 }

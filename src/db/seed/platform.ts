@@ -2,12 +2,13 @@
  * Console d'exploitation de la démonstration : une équipe d'exploitation et des entreprises clientes fictives.
  * Leurs factures ne sont pas écrites à la main : le moteur de facturation rejoue chaque échéance à sa date. Ne s'installe que dans le navigateur.
  */
-import { addDays, addMonths, diffDays, isBusinessDay, nextBusinessDay, today, type Day } from '@shared/dates.ts';
+import { addDays, addMonths, diffDays, isBusinessDay, nextBusinessDay, previousBusinessDay, today, type Day } from '@shared/dates.ts';
 import { normalize } from '@engine/text.ts';
 import type { Core, Host } from '../../api/kernel/core.ts';
 import { newId } from '../../api/kernel/crypto.ts';
 import { advance } from '../../api/modules/platform/billing.ts';
 import { recordPayment } from '../../api/modules/platform/invoices.ts';
+import { resealPlatform } from '../../api/kernel/journal.ts';
 import { provisionTenant } from '../../api/modules/platform/provision.ts';
 
 const FIRST = 'Adèle Basile Capucine Denis Elsa Fabrice Gaëlle Henri Iris Jonas Karine Léon Maëlle Nathan Odile Pascal Quentin Rose Simon Tessa Ugo Violette William Xavier Yaël Zoé'.split(' '), LAST = 'Arvieu Blandin Cordelle Dervaux Estève Frémont Guivarch Hallier Imbert Jacquemin Kerbrat Lanoë Marsac Nivelle Orsini Pradel Quemener Rivoal Sauvage Tardieu Urvoy Valette Wagner Yvon Zeller'.split(' ');
@@ -59,9 +60,11 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
   // L'entreprise de la démonstration a, elle aussi, un abonnement et des factures à lire.
   await profile(demo.tenant.id, demo.tenant.name, '000000075', 'Lyon', 'virement'); const steps = await story(core, demo.tenant.id, addMonths(addDays(now, -9), -5), { method: 'virement' });
   let n = 0; const counters: Record<string, unknown>[] = [];
+  /** Un jour ouvré passé, même quand la démonstration s'ouvre à l'aube. */
+  const seen = (ago: number, time: string): string => { const at = `${previousBusinessDay(addDays(now, -ago))}T${time}:00Z`; return Date.parse(at) < Date.now() ? at : `${previousBusinessDay(addDays(now, -1))}T${time}:00Z`; };
   for (const o of ORGS) {
     const { host } = await provisionTenant(core, { name: o.name, slug: o.key, status: 'essai', sector: o.sector, sizeLabel: o.size, trialDays: 6 }), id = host.tenant.id, mail = (p: { firstName: string; lastName: string }, i: number) => `${normalize(p.firstName)}.${normalize(p.lastName)}${i}@${o.key}.exemple`.replace(/ /g, '-');
-    const start = o.months === null ? null : addMonths(addDays(now, -5 - n % 7), -o.months), staff = Array.from({ length: o.seats }, (_, i) => { const p = person(n++); return { id: newId('usr'), ...p, email: mail(p, i), jobTitle: i ? 'Collaborateur' : 'Administrateur', lastLoginAt: i % 6 === 5 ? null : `${addDays(now, -((i * 3) % 11))}T0${7 + (i % 3)}:${10 + (i % 45)}:00Z` }; });
+    const start = o.months === null ? null : addMonths(addDays(now, -5 - n % 7), -o.months), staff = Array.from({ length: o.seats }, (_, i) => { const p = person(n++); return { id: newId('usr'), ...p, email: mail(p, i), jobTitle: i ? 'Collaborateur' : 'Administrateur', lastLoginAt: i % 6 === 5 ? null : seen((i * 3) % 11, `0${7 + (i % 3)}:${10 + (i % 45)}`) }; });
     await host.db.tx(async (t) => { await t.insert('users', staff); const role = async (key: string) => (await t.one<{ id: string }>(`select id from roles where key = $1`, [key]))!.id, admin = await role('administrateur'), hand = await role('contributeur'); await t.insert('user_roles', staff.map((u, i) => ({ userId: u.id, roleId: i ? hand : admin }))); });
     await profile(id, o.name, o.siren, o.city, o.method ?? 'virement');
     if (start) steps.push(...await story(core, id, start, { unpaid: o.unpaid, method: o.method, added: o.added && { day: addDays(now, -o.added[1]), people: Array.from({ length: o.added[0] }, (_, i) => { const p = person(n++); return { ...p, email: mail(p, 100 + i) }; }) } }));
@@ -70,7 +73,14 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
     const rest = new Map<string, number>();
     for (let d = 240; d >= 1; d--) { const day = addDays(now, -d); if (!isBusinessDay(day) || day < (start ?? addDays(now, -24))) continue; const wave = o.use * (1 + 0.35 * Math.sin(d / 6 + n)); for (const [metric, rate] of [['connexions', 9], ['affaires', 0.3], ['documents', 4], ['octets', 5_200_000], ['analyses', 0.5], ['taches', 5.4], ['missions_agents', 3], ['questions', 5]] as const) { const total = rate * wave + (rest.get(metric) ?? 0), value = Math.floor(total); rest.set(metric, total - value); if (value > 0) counters.push({ tenantId: id, day, metric, value }); } }
   }
-  for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) await x.run();
+  // Chaque étape se joue en un instant : ses avis et ses entrées au journal prennent ensuite son jour.
+  const dates = new Map<number, string>(), last = async () => Number((await db.one<any>(`select coalesce(max(seq), 0)::float8 as n from platform_log`))!.n);
+  for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) {
+    const from = await last(), start = new Date().toISOString(), when = Math.min(Date.parse(`${x.day}T05:10:00Z`), Date.now() - 60_000); await x.run();
+    for (let s = from + 1, end = await last(); s <= end; s++) dates.set(s, new Date(when + s * 1000).toISOString());
+    await core.root.q(`update notifications set created_at = $2, read_at = case when $3 then $2::timestamptz + interval '5 hours' end where created_at >= $1 and kind = 'facturation'`, [start, new Date(when).toISOString(), x.day < addDays(now, -20)]);
+  }
+  await core.root.tx((t) => resealPlatform(t, dates));
   await db.insert('usage_counters', counters);
   await db.q(`insert into platform_settings (key, value) values ('cycle', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ day: now, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), tenants: ORGS.length + 1, notes: steps.length })]);
   const refs = new Map((await db.q<any>(`select id, slug from tenants`)).map((t) => [t.slug as string, t.id as string]));

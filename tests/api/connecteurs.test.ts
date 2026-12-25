@@ -7,7 +7,7 @@ import { pace } from '../../src/api/integrations/http.ts';
 import { openVault } from '../../src/api/kernel/vault.ts';
 import { sign, verifySignature } from '../../src/api/modules/connectors/events.ts';
 import { scheduleSyncs } from '../../src/api/modules/connectors/runner.ts';
-import { bench, refusal, type Bench } from '../banc.ts';
+import { AFFAIRS, bench, refusal, type Bench } from '../banc.ts';
 import { salesforce } from '../../src/api/integrations/crm.ts';
 import { walk } from '../../src/api/integrations/http.ts';
 import { fakeNet, type Call } from '../doubles.ts';
@@ -74,7 +74,7 @@ describe('Microsoft 365', () => {
   });
   it('crée un dossier par affaire, reprend les pièces déposées, puis seulement ce qui change', async () => {
     const first = await sync(id, 'fichiers'); expect(first.status).toBe('terminee'); expect(first.createdCount).toBeGreaterThan(3);
-    const link = (await b.db.one<any>(`select l.* from external_links l join affairs a on a.id = l.object_id where l.object_type = 'dossier' and a.reference like '%-013'`))!; files.set(link.externalId, [item({ id: 'p1', name: 'Reglement.txt', size: 90, cTag: 'v1', file: { mimeType: 'text/plain' } })]);
+    const link = (await b.db.one<any>(`select l.* from external_links l join affairs a on a.id = l.object_id where l.object_type = 'dossier' and a.name = $1`, [AFFAIRS['013']]))!; files.set(link.externalId, [item({ id: 'p1', name: 'Reglement.txt', size: 90, cTag: 'v1', file: { mimeType: 'text/plain' } })]);
     expect(await sync(id, 'fichiers')).toMatchObject({ createdCount: 1 });
     const a = await b.affair('013'), doc = (await b.db.one<any>(`select d.*, v.parse_status from documents d join document_versions v on v.document_id = d.id and v.version = d.current_version where d.affair_id = $1 and d.name = 'Reglement'`, [a.id]))!; expect(doc).toMatchObject({ currentVersion: 1, parseStatus: 'lu' });
     expect(await sync(id, 'fichiers')).toMatchObject({ createdCount: 0, updatedCount: 0 });
@@ -90,7 +90,7 @@ describe('Microsoft 365', () => {
     const list = await lead.get<any>(`/affaires/${a.id}/dossier-partage`); expect(list.files.map((f: any) => f.state).sort()).toEqual(['depose', 'importe']);
   });
   it('pose les échéances dans l’agenda du responsable et les déplace avec elles', async () => {
-    const r = await sync(id, 'agenda'); expect(r.createdCount).toBeGreaterThan(2); const a = await b.affair('013'), before = [...events.values()].find((e) => e.subject.startsWith('Remise') && e.subject.includes('-013'))!; expect(before.box).toMatch(/@/); expect(before.transactionId).toContain(a.id);
+    const r = await sync(id, 'agenda'); expect(r.createdCount).toBeGreaterThan(2); const a = await b.affair('013'), before = [...events.values()].find((e) => e.subject.startsWith('Remise') && e.subject.includes(a.reference))!; expect(before.box).toMatch(/@/); expect(before.transactionId).toContain(a.id);
     await b.db.update('affairs', a.id, { dueAt: new Date(new Date(a.dueAt).getTime() + 3 * 86_400_000).toISOString() });
     expect(await sync(id, 'agenda')).toMatchObject({ updatedCount: 1, createdCount: 0 }); expect(events.get(before.id).end.dateTime).not.toBe(undefined);
     await b.db.update('affairs', a.id, { state: 'suspendue' }); await sync(id, 'agenda'); expect(events.has(before.id)).toBe(false); await b.db.update('affairs', a.id, { state: 'active' });

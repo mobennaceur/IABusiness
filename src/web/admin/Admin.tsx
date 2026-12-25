@@ -36,6 +36,6 @@ export function Admin() {
   return <><PageHeader title="Administration" intro="Chaque changement est inscrit au journal avec son auteur, l’ancienne et la nouvelle valeur." />
     <Body className="grid items-start gap-5 xl:grid-cols-[14.5rem_minmax(0,1fr)]">
       <Card as="div" flush className="xl:sticky xl:top-20"><nav aria-label="Rubriques d’administration"><div className="p-3 xl:hidden"><Select aria-label="Rubrique" value={where} onChange={(e) => go(`/administration/${e.target.value}`)} options={pages.map((p) => [p.key, p.label])} /></div><div className="hidden py-2.5 xl:block">{groups.map(([g, list]) => <div key={g} className="px-2.5 py-1.5"><p className="px-2.5 pb-1 text-xs text-gris">{g}</p>{list.map((p) => <NavLink key={p.key} to={`/administration/${p.key}`} className={({ isActive }) => cx('flex min-h-8 items-center gap-2.5 rounded-sm px-2.5 py-1 text-sm transition-colors', isActive ? 'bg-voile font-medium text-accent' : 'hover:bg-fond')}><p.icon size={15} strokeWidth={1.9} aria-hidden className="shrink-0" />{p.label}</NavLink>)}</div>)}</div></nav></Card>
-      <div className="min-w-0"><Routes>{pages.map((p) => <Route key={p.key} path={p.key} element={p.view()} />)}<Route path="*" element={<Navigate to={pages[0]!.key} replace />} /></Routes></div>
+      <div className="min-w-0"><Routes>{pages.map((p) => <Route key={p.key} path={p.key} element={p.view()} />)}<Route path="*" element={<Navigate to={`/administration/${pages[0]!.key}`} replace />} /></Routes></div>
     </Body></>;
 }

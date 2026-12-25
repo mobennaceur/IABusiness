@@ -1,6 +1,7 @@
 /** Poste de travail d'un agent : ses outils, le contexte laissé par les autres, ses étapes tracées et ses propositions en attente de décision. */
 import type { z } from 'zod';
 import { AGENTS, type AgentKey, type ProposalKind, type Source } from '@shared/agents.ts';
+import { plural } from '@shared/format.ts';
 import { truncate } from '@engine/text.ts';
 import { loadPrincipal, type AffairRow, type Principal } from '../../kernel/access.ts';
 import type { Host } from '../../kernel/core.ts';
@@ -73,6 +74,6 @@ export class Desk {
 }
 /** Garde un aperçu lisible d'un résultat volumineux : la trace explique, elle n'archive pas. */
 function brief(v: unknown, depth = 0): unknown {
-  if (typeof v === 'string') return truncate(v, 400); if (Array.isArray(v)) return depth > 2 ? `${v.length} éléments` : [...v.slice(0, 8).map((x) => brief(x, depth + 1)), ...(v.length > 8 ? [`… et ${v.length - 8} autres`] : [])];
+  if (typeof v === 'string') return truncate(v, 400); if (Array.isArray(v)) return depth > 2 ? `${v.length} éléments` : [...v.slice(0, 8).map((x) => brief(x, depth + 1)), ...(v.length > 8 ? [`… et ${plural(v.length - 8, 'autre')}`] : [])];
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).slice(0, 16).map(([k, x]) => [k, brief(x, depth + 1)])); return v;
 }

@@ -3,7 +3,7 @@ import { formatDay, today, dayOf } from '@shared/dates.ts';
 import { OPEN_STAGES } from '@shared/domain.ts';
 import type { AffairRow } from './kernel/access.ts';
 import type { Db } from './kernel/db.ts';
-import { notify } from './kernel/notify.ts';
+import { demand, notify } from './kernel/notify.ts';
 import { healthOf, loadPlan, pendingApprovals, peopleNames, thresholds } from './modules/common.ts';
 
 export async function sendAlerts(db: Db): Promise<number> {
@@ -16,7 +16,7 @@ export async function sendAlerts(db: Db): Promise<number> {
     for (const x of h.alerts) {
       const task = x.objectId ? plan.tasks.find((y) => y.id === x.objectId) : null, to = [a.ownerId, task?.review === 'a_revoir' ? null : task?.assigneeId, ...(x.level === 'risque' && ['echeance', 'delai'].includes(x.kind) ? [a.directorId] : [])];
       if (x.kind === 'validation') to.push(...((await db.one<any>(`select array_agg(distinct p) as ids from approval_steps s, unnest(s.approver_ids) p where s.approval_id = $1 and s.status = 'a_decider'`, [x.objectId]))?.ids ?? []));
-      await notify(db, to, { kind: 'alerte', title: x.title, body: `${a.reference}, ${a.clientName}. ${x.detail}`, link: x.kind === 'validation' ? `/validations?demande=${x.objectId}` : `${link(x.tab)}${task ? `?tache=${task.id}` : ''}`, affairId: a.id, dedupe: `alerte-${a.id}-${x.kind}-${x.objectId ?? ''}-${now}` });
+      await notify(db, to, { kind: 'alerte', title: x.title, body: `${a.reference}, ${a.clientName}. ${x.detail}`, link: x.kind === 'validation' ? demand(x.objectId!) : `${link(x.tab)}${task ? `?tache=${task.id}` : ''}`, affairId: a.id, dedupe: `alerte-${a.id}-${x.kind}-${x.objectId ?? ''}-${now}` });
       sent++;
     }
     // Rappel la veille de l'échéance d'une contribution.

@@ -2,7 +2,7 @@
 
 > Page produite par `npm run docs:api` à partir du code. Ne pas la modifier à la main.
 
-378 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
+379 routes, préfixe `/api`. Le détail des paramètres et des corps se trouve dans [openapi.json](openapi.json), servi aussi par l'application sur `GET /api/openapi.json`.
 
 ## Session
 
@@ -303,6 +303,7 @@
 | GET | `/calendrier` | Échéances et absences sur une période | Toute personne connectée. |
 | GET | `/calendrier/fichier` | Calendrier au format iCalendar, pour Outlook ou Google Agenda | Toute personne connectée. |
 | GET | `/pilotage/direction` | Vue de la direction : activité, statuts, montants, prévisions | Permission : « Voir les indicateurs du portefeuille » ou « Voir les indicateurs de sa division ». |
+| GET | `/pilotage/commercial` | Vue d’un commercial : les affaires qu’il porte, leurs montants, leurs résultats, ce qu’elles attendent | Permission : « Créer une affaire ». |
 | GET | `/pilotage/equipe` | Vue d’un responsable d’activité : charge, compétences, offres, contributions | Permission : « Voir les indicateurs de son activité » ou « Voir les indicateurs de sa division » ou « Voir les indicateurs du portefeuille ». |
 | GET | `/pilotage/travail` | Vue d’un chef de projet ou d’un contributeur : tâches, dépendances, avancement | Toute personne connectée. |
 | GET | `/previsions/qualite` | Fiabilité de la prévision sur les affaires closes | Permission : « Voir les indicateurs du portefeuille » ou « Voir les indicateurs de sa division » ou « Suivre l’exécution, les coûts et les erreurs des agents ». |
@@ -428,7 +429,7 @@
 | DELETE | `/imports/:id` | Abandonner un import non appliqué | Toute personne connectée. |
 | POST | `/connaissance/documents` | Reprendre une réponse passée ou un document métier, partie par partie | Permission : « Gérer la base de connaissance ». |
 | GET | `/exports` | Documents que l’on peut produire | Toute personne connectée. |
-| GET | `/exports/:document` | Produire un document : direction, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique | Toute personne connectée. |
+| GET | `/exports/:document` | Produire un document : direction, commercial, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique | Toute personne connectée. |
 | GET | `/affaires/:affairId/rapports/:document` | Produire un document d’une affaire : analyse, conformite, plan, dossier | Toute personne qui voit l’affaire. Réponse 404 sinon. |
 
 ## Abonnement

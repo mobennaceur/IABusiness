@@ -40,7 +40,7 @@ it('date la démonstration de façon cohérente, quelle que soit la précision d
   await start(); const n = async (sql: string) => (await b.db.one<any>(`select count(*)::int as n from ${sql}`))!.n;
   // Rien ne se termine avant d'avoir commencé : une date laissée au moment du chargement se verrait ici.
   for (const x of ['tasks where validated_at < created_at', 'quality_audits where closed_at < created_at', 'estimate_versions where approved_at < created_at', 'approvals where finished_at < started_at', 'decks where validated_at < created_at']) expect(await n(x), x).toBe(0);
-  expect(await n(`tasks t join affairs a on a.id = t.affair_id where a.reference like '%009' and t.created_at > now() - interval '1 day'`)).toBe(0);
+  expect(await n(`tasks t join affairs a on a.id = t.affair_id where a.name like 'Maintien en condition%' and t.created_at > now() - interval '1 day'`)).toBe(0);
 });
 it('démarre sans donnée fictive hors démonstration : ni tarif, ni client, ni consultant', async () => {
   await start({ empty: true }); const n = async (t: string) => (await b.db.one<any>(`select count(*)::int as n from ${t}`))!.n;

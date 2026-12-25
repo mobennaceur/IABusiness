@@ -10,7 +10,7 @@ import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
-import { notify } from '../kernel/notify.ts';
+import { demand, notify, settle } from '../kernel/notify.ts';
 import { redact, seesOf } from '../kernel/redact.ts';
 import { route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
@@ -88,11 +88,11 @@ export const stepPolicy = (label: string, rules: ApprovalRule[]) => ({ id: null,
 export interface Asking { db: Db; affair: { id: string; reference: string }; /** Le demandeur : il ne pourra pas décider. */ user: { id: string; firstName: string; lastName: string }; requestId?: string }
 export async function startApproval(c: Asking, o: { type: ApprovalObject; objectId: string; context: ApprovalContext & { regles?: ApprovalRule[]; etape?: string }; summary: string }, by: Actor = c.user): Promise<string> {
   const { db } = c, policy = o.context.regles ? stepPolicy(o.context.etape ?? '', o.context.regles) : await pickPolicy(db, o.type, o.context), steps = await planSteps(db, policy, o.context, c.user.id), id = newId('val'), first = Math.min(...steps.map((s) => s.position));
-  await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = $1 and object_id = $2 and status = 'en_cours'`, [o.type, o.objectId]);
+  for (const old of await db.q<any>(`update approvals set status = 'annule', finished_at = now() where object_type = $1 and object_id = $2 and status = 'en_cours' returning id`, [o.type, o.objectId])) await settle(db, demand(old.id));
   await db.insert('approvals', { id, objectType: o.type, objectId: o.objectId, affairId: c.affair.id, policyId: policy.id, policyName: policy.name, context: { ...o.context, motifs: o.context.regles ? ['valideurs prévus par le workflow'] : reasons(policy.conditions, o.context), resume: o.summary }, startedBy: c.user.id });
   await db.insert('approval_steps', steps.map((s) => ({ id: newId('vst'), approvalId: id, ...s, status: s.position === first ? 'a_decider' : 'en_attente', openedAt: s.position === first ? new Date().toISOString() : null })));
   await followDocument(db, c.affair.id, o.type, 'a_valider');
-  await notify(db, steps.filter((s) => s.position === first).flatMap((s) => s.approverIds), { kind: 'validation', title: `${APPROVAL_OBJECTS[o.type]} à valider sur ${c.affair.reference}`, body: o.summary, link: `/validations?demande=${id}`, affairId: c.affair.id }, c.user.id);
+  await notify(db, steps.filter((s) => s.position === first).flatMap((s) => s.approverIds), { kind: 'validation', title: `${APPROVAL_OBJECTS[o.type]} à valider sur ${c.affair.reference}`, body: o.summary, link: demand(id), affairId: c.affair.id }, c.user.id);
   await journal(db, by, { action: 'soumettre', objectType: o.type, objectId: o.objectId, affairId: c.affair.id, summary: `${APPROVAL_OBJECTS[o.type]} soumis au circuit « ${policy.name} »`, details: { motifs: o.context.regles ? [] : reasons(policy.conditions, o.context), etapes: steps.map((s) => s.label) } }, c.requestId);
   return id;
 }
@@ -117,9 +117,10 @@ export async function redesignate(db: Db, by: { id: string; firstName: string; l
       if (!split && same(was, next[0]!.approverIds)) continue;
       await db.update('approval_steps', s.id, { approverIds: next[0]!.approverIds, label: next[0]!.label }); moved++;
       if (next.length > 1) await db.insert('approval_steps', next.slice(1).map((p) => ({ id: newId('vst'), approvalId: a.id, position: s.position, resolver: s.resolver, label: p.label, approverIds: p.approverIds, status: s.status, openedAt: s.openedAt })));
-      const fresh = [...new Set(next.flatMap((p) => p.approverIds))].filter((x) => !was.includes(x));
-      if (s.status === 'a_decider') await notify(db, fresh, { kind: 'validation', title: `${APPROVAL_OBJECTS[a.objectType as ApprovalObject]} à valider sur ${a.reference}`, body: a.context.resume, link: `/validations?demande=${a.id}`, affairId: a.affairId });
-      if (by) { const named = async (ids: string[]) => (await db.q<any>(`select first_name || ' ' || last_name as n from users where id = any($1::text[]) order by last_name`, [ids])).map((x) => x.n as string); await journal(db, by, { action: 'redesigner', objectType: a.objectType, objectId: a.objectId, affairId: a.affairId, summary: `Valideurs mis à jour : ${next.map((p) => p.label).join(', ')}`, details: { avant: await named(was), apres: await named([...new Set(next.flatMap((p) => p.approverIds))]) } }, requestId); }
+      const named = [...new Set(next.flatMap((p) => p.approverIds))], fresh = named.filter((x) => !was.includes(x));
+      for (const x of was) if (!named.includes(x)) await settle(db, demand(a.id), x);
+      if (s.status === 'a_decider') await notify(db, fresh, { kind: 'validation', title: `${APPROVAL_OBJECTS[a.objectType as ApprovalObject]} à valider sur ${a.reference}`, body: a.context.resume, link: demand(a.id), affairId: a.affairId });
+      if (by) { const names = async (ids: string[]) => (await db.q<any>(`select first_name || ' ' || last_name as n from users where id = any($1::text[]) order by last_name`, [ids])).map((x) => x.n as string); await journal(db, by, { action: 'redesigner', objectType: a.objectType, objectId: a.objectId, affairId: a.affairId, summary: `Valideurs mis à jour : ${next.map((p) => p.label).join(', ')}`, details: { avant: await names(was), apres: await names(named) } }, requestId); }
     }
   }
   return moved;
@@ -162,8 +163,9 @@ export const approvalRoutes: Route[] = [
       await c.db.update('approval_steps', s.id, { status: decision, comment: comment ?? null, decidedBy: c.user.id, decidedAt: now });
       const a = (await c.db.one<any>(`select a.*, f.reference, f.owner_id, f.name as affair_name from approvals a join affairs f on f.id = a.affair_id where a.id = $1`, [s.approvalId]))!, link = `/affaires/${a.affairId}/validation`;
       await journal(c.db, c.user, { action: decision, objectType: s.objectType, objectId: s.objectId, affairId: s.affairId, summary: `${s.label} : ${APPROVAL_STATUSES[decision as Outcome].toLowerCase()}`, details: { commentaire: comment } }, c.requestId);
+      await settle(c.db, demand(a.id), c.user.id);
       const finish = async (outcome: Outcome) => {
-        await c.db.update('approvals', a.id, { status: outcome, finishedAt: now });
+        await c.db.update('approvals', a.id, { status: outcome, finishedAt: now }); await settle(c.db, demand(a.id));
         await c.db.q(`update approval_steps set status = 'sans_objet' where approval_id = $1 and status in ('en_attente', 'a_decider')`, [a.id]);
         await effects[s.objectType as ApprovalObject]?.(c, a, outcome, comment ?? null);
         await notify(c.db, [a.startedBy, a.ownerId], { kind: 'validation', title: `${APPROVAL_OBJECTS[s.objectType as ApprovalObject]} ${APPROVAL_STATUSES[outcome].toLowerCase()} sur ${a.reference}`, body: comment ?? a.affairName, link, affairId: a.affairId }, c.user.id);
@@ -171,7 +173,7 @@ export const approvalRoutes: Route[] = [
       if (decision !== 'approuve') { await finish(decision); return { status: decision }; }
       if (await c.db.one(`select 1 from approval_steps where approval_id = $1 and position = $2 and status = 'a_decider'`, [a.id, s.position])) return { status: 'en_cours' };
       const next = await c.db.q<any>(`update approval_steps set status = 'a_decider', opened_at = now() where approval_id = $1 and position = (select min(position) from approval_steps where approval_id = $1 and status = 'en_attente') returning approver_ids`, [a.id]);
-      if (next.length) { await notify(c.db, next.flatMap((x) => x.approverIds), { kind: 'validation', title: `${APPROVAL_OBJECTS[s.objectType as ApprovalObject]} à valider sur ${a.reference}`, body: a.context.resume, link: `/validations?demande=${a.id}`, affairId: a.affairId }, c.user.id); return { status: 'en_cours' }; }
+      if (next.length) { await settle(c.db, demand(a.id)); await notify(c.db, next.flatMap((x) => x.approverIds), { kind: 'validation', title: `${APPROVAL_OBJECTS[s.objectType as ApprovalObject]} à valider sur ${a.reference}`, body: a.context.resume, link: demand(a.id), affairId: a.affairId }, c.user.id); return { status: 'en_cours' }; }
       await finish('approuve');
       return { status: 'approuve' };
     },
@@ -184,7 +186,7 @@ export const approvalRoutes: Route[] = [
       if (a.startedBy !== c.user.id && !(c.reach === 'pilotage' && c.can(submits[a.objectType as ApprovalObject]))) throw forbidden('Le retrait revient à la personne qui a fait la demande, ou à celle qui porte l’affaire.');
       if (a.status !== 'en_cours') throw conflict('Cette demande a déjà reçu sa décision.');
       const waiting = (await c.db.q<any>(`select approver_ids from approval_steps where approval_id = $1 and status = 'a_decider'`, [a.id])).flatMap((x) => x.approverIds as string[]);
-      await c.db.update('approvals', a.id, { status: 'annule', finishedAt: new Date().toISOString() });
+      await c.db.update('approvals', a.id, { status: 'annule', finishedAt: new Date().toISOString() }); await settle(c.db, demand(a.id));
       await c.db.q(`update approval_steps set status = 'sans_objet' where approval_id = $1 and status in ('en_attente', 'a_decider')`, [a.id]);
       await effects[a.objectType as ApprovalObject]?.(c, a, 'a_corriger', c.body.reason);
       // Personne n'a demandé de correction : la version retirée redevient un brouillon.

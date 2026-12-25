@@ -11,7 +11,7 @@ import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError, conflict, notFound } from '../../kernel/errors.ts';
 import { journal } from '../../kernel/journal.ts';
-import { notify } from '../../kernel/notify.ts';
+import { notify, settle } from '../../kernel/notify.ts';
 import { file, route, type Route } from '../../kernel/route.ts';
 import { onOpened } from '../affairs.ts';
 import { PERSON } from '../common.ts';
@@ -51,7 +51,7 @@ onOpened.reception = async (c, receptionId, affairId) => {
   if (r.status !== 'a_traiter') throw conflict('Cette réception a déjà été traitée.');
   const refused: string[] = [];
   for (const f of r.files) { try { await addDocument(c.host, c.db, c.user, { affairId, fileName: f.name, bytes: await c.host.blobs.get(c.db, f.key), from: 'une réception' }, c.requestId); } catch (e) { if (!(e instanceof AppError)) throw e; refused.push(`${f.name} : ${e.message}`); } }
-  await c.db.update('intake', r.id, { status: 'convertie', affairId, decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: refused.join(' ') || null });
+  await c.db.update('intake', r.id, { status: 'convertie', affairId, decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: refused.join(' ') || null }); await settle(c.db, `reception-${r.id}`);
   if (r.connectionId && r.data?.opportunite) await saveLink(c.db, { connectionId: r.connectionId, objectType: 'affaire', objectId: affairId, affairId, externalId: r.externalId, externalUrl: r.externalUrl, data: r.data.opportunite });
 };
 const access = { profil: 'affaire.creer' as const }, feature = 'connecteurs' as const, tag = 'Réceptions';
@@ -62,7 +62,7 @@ export const intakeRoutes: Route[] = [
   route({ method: 'POST', path: '/receptions/:id/ecarter', tag, feature, summary: 'Écarter une réception', access, body: z.object({ note: z.string().trim().min(3, 'indiquez pourquoi').max(400) }), async handler(c) {
     const r = await intakeOf(c, c.params.id!);
     if (r.status !== 'a_traiter') throw conflict('Cette réception a déjà été traitée.');
-    await c.db.update('intake', r.id, { status: 'ecartee', decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: c.body.note });
+    await c.db.update('intake', r.id, { status: 'ecartee', decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: c.body.note }); await settle(c.db, `reception-${r.id}`);
     await journal(c.db, c.user, { action: 'ecarter', objectType: 'reception', objectId: r.id, summary: `Réception écartée : ${r.title}`, details: { motif: c.body.note } }, c.requestId);
   } }),
   route({ method: 'POST', path: '/receptions/:id/reprise', tag, feature, summary: 'Remettre une réception écartée dans la liste', access, async handler(c) {

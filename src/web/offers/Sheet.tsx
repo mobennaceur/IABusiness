@@ -30,11 +30,11 @@ function Offer({ o }: { o: any }) {
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="space-y-5">
           <Card><p className="max-w-[80ch] text-md leading-relaxed font-medium text-balance">{v.pitch || 'Présentation commerciale à rédiger.'}</p>{v.positioning && <div className="mt-4 max-w-[80ch] space-y-2 text-sm leading-6 text-pretty">{v.positioning.split(/\n+/).map((t: string, i: number) => <p key={i}>{t}</p>)}</div>}</Card>
-          <div className="grid items-start gap-5 lg:grid-cols-2"><Card title={OFFER_FIELDS.problems.label}><Points list={v.problems} /></Card><Card title={OFFER_FIELDS.needs.label}><Points list={v.needs} /></Card></div>
+          <div className="grid gap-5 lg:grid-cols-2"><Card title={OFFER_FIELDS.problems.label}><Points list={v.problems} /></Card><Card title={OFFER_FIELDS.needs.label}><Points list={v.needs} /></Card></div>
           <Card title={OFFER_FIELDS.services.label}><Parts list={v.services} columns /></Card>
           {v.structure.length > 0 && <Card title={OFFER_FIELDS.structure.label}><Parts list={v.structure} columns /></Card>}
           <Card title={OFFER_FIELDS.method.label}><Parts list={v.method} steps /></Card>
-          <div className="grid items-start gap-5 lg:grid-cols-2"><Card title={OFFER_FIELDS.deliverables.label}><Points list={v.deliverables} /></Card><Card title={OFFER_FIELDS.strengths.label}><Points list={v.strengths} /></Card></div>
+          <div className="grid gap-5 lg:grid-cols-2"><Card title={OFFER_FIELDS.deliverables.label}><Points list={v.deliverables} /></Card><Card title={OFFER_FIELDS.strengths.label}><Points list={v.strengths} /></Card></div>
           {v.cases.length > 0 && <Card title={OFFER_FIELDS.cases.label}><ul className="liste">{v.cases.map((x: any, i: number) => <li key={i} className="border-b border-filet py-3 first:pt-0"><p className="flex flex-wrap items-center gap-2 text-sm font-medium">{x.title}{x.year && <span className="chiffres font-normal text-gris">{x.year}</span>}<Tag tone={x.citable ? 'succes' : 'attention'}>{x.citable ? 'Client citable' : 'À anonymiser'}</Tag></p>{x.client && <p className="text-xs text-gris">{x.client}</p>}<p className="mt-1 max-w-[80ch] text-sm text-gris">{x.context}</p>{x.result && <p className="mt-1 max-w-[80ch] text-sm">{x.result}</p>}</li>)}</ul></Card>}
         </div>
         <aside className="space-y-5">

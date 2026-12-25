@@ -1,4 +1,4 @@
-# Audit de la version 1.0 et état de la version 2.0
+# Audit de la version 1.0 et état de la version 2.1
 
 La version 1.0, livrée sous le nom BidOps, a été relue contre le cahier des charges initial et contre les instructions du 24 décembre 2026. Cette page dit ce qui tenait, ce qui manquait, ce qui a été repris et ce qui reste ouvert.
 
@@ -44,7 +44,7 @@ L'ordre suit une règle : ce dont le reste dépend passe d'abord, l'apparence en
 7. Refaire l'interface selon la référence, puis l'espace de démonstration.
 8. Rejouer tous les essais, documenter, publier.
 
-Les huit chantiers sont faits. Le code est passé de 135 à 291 fichiers, la base de 55 à 104 tables, l'API de 179 à 378 routes. Aucune fonction de la version 1.0 n'a été retirée, et une base 1.0 se met à niveau en conservant ses données.
+Les huit chantiers sont faits. Le code est passé de 135 à 294 fichiers, la base de 55 à 104 tables, l'API de 179 à 379 routes. Aucune fonction de la version 1.0 n'a été retirée, et une base 1.0 se met à niveau en conservant ses données.
 
 ## État exigence par exigence
 

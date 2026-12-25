@@ -14,7 +14,7 @@ import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
-import { notify } from '../kernel/notify.ts';
+import { demand, notify, settle } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { orRules } from './ai/gateway.ts';
@@ -441,7 +441,7 @@ async function approveVersion(c: { db: Db; host: Host; user: Ctx['user']; reques
   await storeVersion({ db, host: c.host, userId: c.user.id }, { documentId, version, fileName: name, bytes });
   // Une proposition remise au client ne bouge plus : un prix négocié ensuite donne lieu à une nouvelle proposition.
   const stale = sent ? [] : await db.q<any>(`update decks set status = 'brouillon', validated_at = null, validated_by = null where affair_id = $1 and status in ('soumis', 'valide') and estimate_version_id is distinct from $2 returning id, version`, [v.affairId, v.id]);
-  if (stale.length) { await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = 'proposition' and object_id = any($1::text[]) and status = 'en_cours'`, [stale.map((d) => d.id)]); await reopenGate(db, v.affairId, ['proposition']); await followDocument(db, v.affairId, 'proposition', 'en_cours'); await notify(db, [a.ownerId], { kind: 'proposition', title: `La proposition de ${a.reference} doit reprendre le nouveau prix`, body: `Chiffrage V${v.version} approuvé`, link: `/affaires/${v.affairId}/proposition`, affairId: v.affairId }); }
+  if (stale.length) { for (const old of await db.q<any>(`update approvals set status = 'annule', finished_at = now() where object_type = 'proposition' and object_id = any($1::text[]) and status = 'en_cours' returning id`, [stale.map((d) => d.id)])) await settle(db, demand(old.id)); await reopenGate(db, v.affairId, ['proposition']); await followDocument(db, v.affairId, 'proposition', 'en_cours'); await notify(db, [a.ownerId], { kind: 'proposition', title: `La proposition de ${a.reference} doit reprendre le nouveau prix`, body: `Chiffrage V${v.version} approuvé`, link: `/affaires/${v.affairId}/proposition`, affairId: v.affairId }); }
 }
 effects.chiffrage = async (c, a, outcome) => {
   if (outcome === 'approuve') return approveVersion(c, a.objectId);

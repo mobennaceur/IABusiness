@@ -148,7 +148,7 @@ export function buildFixedPrice(input: PricingInput): DraftEstimate {
 /** Exigences fermes qu'aucune ligne ne couvre : signalées, jamais passées sous silence. */
 export function uncovered(all: PlanFinding[], lines: DraftLine[]): string[] {
   const priced = new Set(lines.flatMap((l) => l.findingIds)), forgotten = all.filter((f) => isReq(f) && PRICEABLE.includes(f.category) && !priced.has(f.id));
-  return [...forgotten.slice(0, 8).map((f) => `Exigence sans ligne de prix, à rattacher ou à chiffrer : ${lcFirst(f.title)}.`), ...(forgotten.length > 8 ? [`${forgotten.length - 8} autres exigences sans ligne de prix : ${listFr(forgotten.slice(8, 24).map((f) => f.code))}.`] : [])];
+  return [...forgotten.slice(0, 8).map((f) => `Exigence sans ligne de prix, à rattacher ou à chiffrer : ${lcFirst(f.title)}.`), ...(forgotten.length > 8 ? [`${plural(forgotten.length - 8, 'autre exigence', 'autres exigences')} sans ligne de prix : ${listFr(forgotten.slice(8, 24).map((f) => f.code))}.`] : [])];
 }
 /** Durée ferme du contrat, telle que le dossier la donne. */
 export function contractOf(all: PlanFinding[]): { months: number; renewal: number; finding: PlanFinding } | null {
@@ -226,7 +226,7 @@ export function buildManagedService(input: PricingInput, given?: Param[]): Draft
 /** Position tenue par le chiffrage sur un point ouvert : ce que le prix retient vraiment. */
 const position = (f: PlanFinding): string => (f.category !== 'contradiction' ? `${f.title} : point ouvert, sans effet sur le prix tant qu’il n’est pas précisé.` : f.value?.kind === 'volume' ? `${f.title} : le prix retient ${num(f.value.value)}, la valeur la plus élevée, tant que le client n’a pas tranché.` : f.value?.kind === 'sla' ? `${f.title} : l’engagement le plus strict est retenu tant que le client n’a pas tranché.` : `${f.title} : point à trancher avec le client, sans effet sur le prix à ce stade.`);
 function assumptionsFrom(all: PlanFinding[], lessons: Lesson[] = []): Assumption[] {
-  const of = (test: (f: PlanFinding) => boolean) => all.filter(test), cut = (list: PlanFinding[], max = 12) => `${listFr(list.slice(0, max).map((f) => lcFirst(f.title.replace(/^Hors périmètre : /, ''))))}${list.length > max ? `, et ${list.length - max} autres` : ''}`, note = (text: string, origin = 'regles', findingId?: string): Assumption => ({ text, origin, findingId, status: 'a_valider' });
+  const of = (test: (f: PlanFinding) => boolean) => all.filter(test), cut = (list: PlanFinding[], max = 12) => `${listFr(list.slice(0, max).map((f) => lcFirst(f.title.replace(/^Hors périmètre : /, ''))))}${list.length > max ? `, et ${plural(list.length - max, 'autre')}` : ''}`, note = (text: string, origin = 'regles', findingId?: string): Assumption => ({ text, origin, findingId, status: 'a_valider' });
   const wished = of((f) => isRequirement(f) && f.obligation === 'souhaite' && PRICEABLE.includes(f.category)), loose = of((f) => isRequirement(f) && f.obligation === 'information' && PRICEABLE.includes(f.category)), out = of((f) => f.category === 'exclusion'), guesses = of((f) => isGuess(f) && f.nature !== 'recommandation');
   return [
     ...(out.length ? [note(`Non compris dans le prix, à la demande du client : ${cut(out)}.`)] : []),

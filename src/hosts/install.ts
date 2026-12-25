@@ -13,7 +13,7 @@ import { installDemo } from '../db/seed/demo.ts';
 import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
 
-export const VERSION = '2.0.0';
+export const VERSION = '2.1.0';
 export interface BootOptions extends Pick<CoreOptions, 'mode' | 'ai' | 'asset'> , Partial<Pick<CoreOptions, 'blobs' | 'vault' | 'mail' | 'read' | 'net' | 'origin' | 'showcase'>> { driver: RawDriver; migrations: Record<string, string>; /** Travaux traités de front. */ loops?: number; /** Plusieurs processus peuvent partager la base. */ shared?: boolean; report?(percent: number, step: string): void }
 export interface Booted { core: Core; api: Hono; runner: ReturnType<typeof createRunner>; /** Espace de démonstration construit à ce démarrage. */ fresh: boolean }
 /** Repère posé pendant le chargement de la démonstration et retiré à la fin. S'il est encore là au démarrage, le chargement a été interrompu : l'espace est supprimé et le chargement reprend. */

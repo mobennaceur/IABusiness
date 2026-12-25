@@ -31,6 +31,23 @@ describe('direction générale', () => {
     expect((await refusal((await b.as('Leclerc')).get('/pilotage/direction'))).status).toBe(403); expect((await refusal((await b.as('Lacaze')).get('/pilotage/direction'))).status).toBe(403);
   });
 });
+describe('commercial', () => {
+  it('ne réunit que les affaires qu’il porte, même s’il demande celles d’un autre', async () => {
+    const c = await b.as('Roussel'), me = (await b.db.one<any>(`select id from users where last_name = 'Roussel'`))!.id, other = (await b.db.one<any>(`select owner_id as id from affairs where owner_id <> $1 limit 1`, [me]))!.id, d = await c.get<any>('/pilotage/commercial');
+    expect(d.affairs.length).toBeGreaterThan(0); for (const a of d.affairs) expect(a.ownerId, a.name).toBe(me);
+    const forced = await c.get<any>(`/pilotage/commercial?commercial=${other}`); expect(forced.affairs.map((a: any) => a.id).sort()).toEqual(d.affairs.map((a: any) => a.id).sort());
+  });
+  it('compte comme la direction filtrée sur lui, et chaque chiffre se recompte dans sa liste', async () => {
+    const d = await (await b.as('Roussel')).get<any>('/pilotage/commercial'), me = (await b.db.one<any>(`select id from users where last_name = 'Roussel'`))!.id, boss = await (await b.as('Vasseur')).get<any>(`/pilotage/direction?commercial=${me}`);
+    expect(d.status.map((x: any) => [x.key, x.count])).toEqual(boss.status.map((x: any) => [x.key, x.count])); expect(d.kpis.tasksOpen).toBe(d.taskList.length); expect(d.kpis.tasksLate).toBe(d.taskList.filter((t: any) => t.late).length);
+    const mine = new Set(d.affairs.map((a: any) => a.id)); for (const t of d.taskList) expect(mine.has(t.affairId), t.title).toBe(true);
+    const held = await b.db.q<any>(`select distinct a.affair_id as id from approvals a join affairs f on f.id = a.affair_id where a.status = 'en_cours' and f.owner_id = $1 and f.state = 'active' and f.submitted_at is null and f.outcome is null`, [me]); expect([...d.sets.approval].sort()).toEqual(held.map((x) => x.id).sort());
+  });
+  it('se ferme à qui ne peut pas ouvrir d’affaire, écran et document compris', async () => {
+    const c = await b.as('Leclerc'); expect((await refusal(c.get('/pilotage/commercial'))).status).toBe(403); expect((await refusal(c.bytes('/exports/commercial?format=pdf'))).status).toBe(403);
+    const made = await (await b.as('Roussel')).bytes('/exports/commercial?format=xlsx'); expect(made.name).toMatch(/^Portefeuille de Camille Roussel .*\.xlsx$/); expect(made.bytes.length).toBeGreaterThan(5000);
+  });
+});
 describe('responsables d’activité', () => {
   it('ne montre que les contributions de l’activité, avec la charge et les compétences', async () => {
     const lead = await b.as('Lacaze'), d = await lead.get<any>('/pilotage/equipe'), mine = d.activities.map((a: any) => a.id); expect(mine).toHaveLength(1); for (const t of d.tasks) expect(t.activityId).toBe(mine[0]);

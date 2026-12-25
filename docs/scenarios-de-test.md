@@ -17,7 +17,7 @@ Dans la démonstration, on entre en choisissant une personne, sans mot de passe.
 | Administrateur | Isabelle Noël | Workflows, connecteurs, comptes, données |
 | Exploitant de la plateforme | Iris Delmas, par *Console d'exploitation* | Entreprises, licences, factures |
 
-Sept affaires en cours sont à des étapes différentes, de la qualification à la proposition ; une huitième attend la décision du client. Neuf affaires closes et vingt-neuf consultations plus anciennes nourrissent la prévision. Trois consultations attendent dans *Réceptions*, et trois dossiers d'essai se trouvent dans *Nouvelle affaire*.
+Sept affaires en cours sont à des étapes différentes, de la qualification à la proposition ; une huitième attend la décision du client. Neuf affaires closes et vingt-huit consultations plus anciennes nourrissent la prévision. Trois consultations attendent dans *Réceptions*, et trois dossiers d'essai se trouvent dans *Nouvelle affaire*.
 
 ## Parcours métier
 

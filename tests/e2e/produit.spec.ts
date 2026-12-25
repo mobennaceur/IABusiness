@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadFonts, Pdf } from '../../src/engine/pdf.ts';
-import { expect, HOME, openTab, ready, step, test } from './appli.ts';
+import { expect, inWords, HOME, openTab, ready, step, test } from './appli.ts';
 
 const asset = async (p: string) => new Uint8Array(await readFile(join(process.cwd(), 'public', p)));
 async function pdfFile(name: string, lines: string[]): Promise<string> { const d = new Pdf(await loadFonts(asset), { title: name, author: 'Essai' }); d.addPage(); lines.forEach((l, i) => d.text(50, 80 + i * 20, l)); const p = join(await mkdtemp(join(tmpdir(), 'offre-')), name); await writeFile(p, await d.save()); return p; }
@@ -46,7 +46,7 @@ test('un administrateur ajoute une étape au workflow, le simule, le publie, et 
   await page.getByRole('button', { name: 'Simuler' }).click(); await expect(page.locator('aside').last()).toContainText('Visite du site'); await page.getByRole('button', { name: 'Simuler' }).click();
   await page.locator('aside').last().getByLabel('MCO', { exact: false }).first().check(); await page.getByRole('button', { name: 'Enregistrer les réglages' }).click(); await toast(page, 'Réglages enregistrés');
   await page.getByRole('button', { name: 'Publier', exact: true }).click(); if (await box.getByRole('textbox').count()) await box.getByRole('textbox').first().fill('Visite obligatoire en maintenance.'); await box.getByRole('button', { name: 'Publier la version' }).click(); await expect(box).toBeHidden(); await expect(page.locator('#contenu').getByRole('status').filter({ hasText: /Version 1 publiée/ })).toBeVisible();
-  await app.as('Ferrand'); await app.go('/affaires/nouvelle'); await page.getByRole('button', { name: 'Saisir à la main' }).click(); await page.getByLabel(/^Demande du client/).fill('Bonjour, nous cherchons un prestataire pour la maintenance de nos applications. Réponse attendue le 15 mars 2027 à 12h00.'); await page.getByLabel('Nom de l’affaire').fill('Maintenance des applications de gestion'); await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Habitat Meridia' }); await page.getByRole('radiogroup', { name: 'Type d’offre' }).getByRole('radio', { name: /MCO/ }).click();
+  await app.as('Ferrand'); await app.go('/affaires/nouvelle'); await page.getByRole('button', { name: 'Saisir à la main' }).click(); await page.getByLabel(/^Demande du client/).fill(`Bonjour, nous cherchons un prestataire pour la maintenance de nos applications. Réponse attendue le ${inWords(80)} à 12h00.`); await page.getByLabel('Nom de l’affaire').fill('Maintenance des applications de gestion'); await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Habitat Meridia' }); await page.getByRole('radiogroup', { name: 'Type d’offre' }).getByRole('radio', { name: /MCO/ }).click();
   await page.getByRole('button', { name: 'Créer l’affaire' }).click(); await expect(page.getByRole('heading', { level: 1 })).toContainText('Maintenance des applications de gestion'); await step(page, 'Qualification'); await expect(page.getByRole('list', { name: 'Étapes de l’affaire' })).toContainText('Visite du site');
 });
 test('un fichier de clients est contrôlé ligne à ligne avant d’être importé', async ({ app }) => {
@@ -65,7 +65,7 @@ test('une licence de plus annonce son coût avant d’être attribuée', async (
   const { page } = app; await app.as('Noël'); await app.go('/administration/utilisateurs'); await expect(page.getByText('26 licences actives')).toBeVisible(); await expect(page.getByText(/390,00\s€ HT/)).toBeVisible();
   await page.getByRole('switch', { name: /Licence de Hugo Blanchet|Licence d’Hugo Blanchet/ }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click(); await expect(page.getByText('25 licences actives')).toBeVisible();
   await page.getByRole('switch', { name: /Hugo Blanchet/ }).click(); const box = page.getByRole('dialog'); await expect(box).toContainText('HT par mois'); await box.getByRole('button', { name: 'Attribuer' }).click(); await expect(page.getByText('26 licences actives')).toBeVisible();
-  await page.getByRole('link', { name: 'Voir l’abonnement' }).click(); await expect(page.getByRole('heading', { level: 1 })).toContainText(/Abonnement/); await expect(page.getByText(/F2026-\d{5}/).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Voir l’abonnement' }).click(); await expect(page.getByRole('heading', { level: 1 })).toContainText(/Abonnement/); await expect(page.getByText(/F20\d\d-\d{5}/).first()).toBeVisible();
 });
 test('l’exploitant ouvre une entreprise, isolée des autres, et suit ses factures', async ({ browser }) => {
   test.setTimeout(220_000); const context = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', viewport: { width: 1440, height: 900 }, baseURL: HOME }), page = await context.newPage(); context.setDefaultTimeout(15_000); await page.goto('/'); await ready(page);

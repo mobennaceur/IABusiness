@@ -16,7 +16,7 @@ it('répond sans modèle aux questions courantes, avec les chiffres de l’appli
 });
 it('répond par les constats du dossier, et dit quand rien ne répond', async () => {
   b = await bench(); const c = await b.as('Roussel'), a = await b.affair('012'), said = async (q: string) => (await ask(c, q, a.id)) as { content: string; sources: any[] };
-  expect((await said('Quand est la soutenance ?')).content).toMatch(/auditionnés le mardi 2 février 2027/); expect((await said('Combien de techniciens utilisent l’application ?')).content).toContain('620 techniciens');
+  expect((await said('Quand est la soutenance ?')).content).toMatch(/auditionnés le \p{L}+ \d{1,2} \p{L}+ 20\d\d/u); expect((await said('Combien de techniciens utilisent l’application ?')).content).toContain('620 techniciens');
   expect((await said('Où sont hébergées les données ?')).content).toContain('Union européenne'); expect((await said('Le client a-t-il déjà un prestataire ?')).content).toContain('Un concurrent est en place');
   // Un mot absent du dossier ne ramène pas des passages sans rapport.
   for (const [q, word] of [['Le client autorise-t-il la sous-traitance ?', 'sous-traitance'], ['Y a-t-il une visite obligatoire ?', 'visite']]) { const r = await said(q!); expect(r.content, q).toContain(`ne traite de « ${word} »`); expect(r.sources, q).toEqual([]); }

@@ -30,6 +30,8 @@ import { DEMO_RATES } from './reference.ts';
 import { installExpress, installStrategic } from './workflows.ts';
 
 export interface Scene { core: Core; host: Host; api: Hono; idle(): Promise<void>; base: BaseIds; report?(percent: number, step: string): void | Promise<void> }
+/** Heure passée d'un jour ouvré : avant cette heure-là, celle du jour ouvré précédent. */
+const earlier = (d: Day, time: string): string => { const at = parisToIso(d, time); return Date.parse(at) < Date.now() ? at : parisToIso(previousBusinessDay(addDays(d, -1)), time); };
 const biz = (d: Day) => nextBusinessDay(d), RULES = { engine: 'regles' }, TO_REVIEW = 'Modernisation de la maintenance terrain';
 
 export async function installDemo(s: Scene): Promise<void> {
@@ -46,7 +48,7 @@ export async function installDemo(s: Scene): Promise<void> {
     const cardId = newId('gri');
     await t.insert('rate_cards', { id: cardId, name: 'Grille générale (démonstration)', source: 'Valeurs fictives livrées avec la démonstration', validFrom: `${+now.slice(0, 4) - 1}-01-01`, createdBy: user.garnier });
     await t.insert('rates', Object.entries(DEMO_RATES).flatMap(([profile, by]) => Object.entries(by).map(([seniority, [dailyRate, dailyCost]]) => ({ id: newId('tar'), rateCardId: cardId, profileId: base.profiles[profile], seniority, dailyRate, dailyCost }))));
-    await t.insert('consultants', CONSULTANTS.map((k) => { const skills = k.k.map(([name, years]) => ({ name, years })), experiences = k.xp.map(([role, sector, months, description]) => ({ role, sector, months, description, skills: [] })), confirmed = k.av === 'confirmee', availableFrom = k.free === null ? null : biz(addDays(now, k.free)); return { id: newId('csl'), source: 'local', firstName: k.p, lastName: k.n, title: k.t, seniority: k.s, years: k.y, city: k.c, mobility: k.mob ?? [], remote: true, dailyRate: k.r, languages: (k.lang ?? []).map(([name, level]) => ({ name, level })), certifications: k.cert ?? [], skills, experiences, availability: k.av, availableFrom: k.av === 'inconnue' ? null : availableFrom, availabilityNote: confirmed ? 'Confirmée par entretien téléphonique et courriel' : k.av === 'declaree' ? 'Déclarée par le consultant, à confirmer' : null, availabilityBy: confirmed ? user.lacaze : null, availabilityAt: confirmed ? `${previousBusinessDay(addDays(now, -2))}T09:30:00Z` : null, searchText: normalize([k.p, k.n, k.t, k.c, ...skills.map((x) => x.name), ...(k.cert ?? []), ...experiences.map((x) => `${x.role} ${x.sector}`)].join(' ')) }; }));
+    await t.insert('consultants', CONSULTANTS.map((k, i) => { const skills = k.k.map(([name, years]) => ({ name, years })), experiences = k.xp.map(([role, sector, months, description]) => ({ role, sector, months, description, skills: [] })), confirmed = k.av === 'confirmee', availableFrom = k.free === null ? null : biz(addDays(now, k.free)); return { id: newId('csl'), source: 'local', firstName: k.p, lastName: k.n, title: k.t, seniority: k.s, years: k.y, city: k.c, mobility: k.mob ?? [], remote: true, dailyRate: k.r, languages: (k.lang ?? []).map(([name, level]) => ({ name, level })), certifications: k.cert ?? [], skills, experiences, updatedAt: parisToIso(previousBusinessDay(addDays(now, -(2 + ((i * 9) % 47)))), '10:12'), availability: k.av, availableFrom: k.av === 'inconnue' ? null : availableFrom, availabilityNote: confirmed ? 'Confirmée par entretien téléphonique et courriel' : k.av === 'declaree' ? 'Déclarée par le consultant, à confirmer' : null, availabilityBy: confirmed ? user.lacaze : null, availabilityAt: confirmed ? `${previousBusinessDay(addDays(now, -2))}T09:30:00Z` : null, searchText: normalize([k.p, k.n, k.t, k.c, ...skills.map((x) => x.name), ...(k.cert ?? []), ...experiences.map((x) => `${x.role} ${x.sector}`)].join(' ')) }; }));
   });
   await db.tx(async (t) => {
     const skill = new Map(SKILLS.map(([name]) => [name, newId('cmp')])); await t.insert('skills', SKILLS.map(([name, category, activity]) => ({ id: skill.get(name), name, category, activityId: base.activities[activity] })));
@@ -77,8 +79,10 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- Étapes communes, jouées par les personnes concernées ---------- */
   interface Spec { client: string; owner: string; division: string; name: string; ref: string; consultation: 'RFI' | 'RFP' | 'RFQ'; service: 'forfait' | 'regie' | 'mco'; received: number; docs: dossiers.DemoDoc[]; questions: Day | null; due: Day; dueTime: string; defense?: Day; priority: string; budget?: number; restricted?: boolean; summary: string; go?: string }
   const marks: { id: string; from: number; to: number; start: Day; end: Day }[] = [];
+  /** Les échéances se comptent en jours ouvrés depuis le dernier jour travaillé : ouverte un dimanche ou un jour férié, la démonstration raconte la même situation qu'en semaine. */
+  const within = (days: number): Day => addBusinessDays(previousBusinessDay(now), Math.round((days * 5) / 7));
   /** Un dossier se reçoit un jour ouvré, et la réponse se lance le suivant. */
-  const received = (a: Spec): Day => previousBusinessDay(addDays(now, -a.received)), launched = (a: Spec): Day => biz(addDays(received(a), 1));
+  const received = (a: Spec): Day => within(-a.received), launched = (a: Spec): Day => biz(addDays(received(a), 1));
   const create = async (a: Spec): Promise<string> => {
     const c = as(a.owner), from = Date.now(), { id } = await c.post('/affaires', { name: a.name, clientId: org[a.client], consultationRef: a.ref, consultationType: a.consultation, serviceType: a.service, divisionId: base.divisions[a.division], estimatedBudget: a.budget ?? null, publishedOn: previousBusinessDay(addDays(received(a), -2)), receivedOn: received(a), questionsDueOn: a.questions, dueAt: parisToIso(a.due, a.dueTime), defenseOn: a.defense ?? null, priority: a.priority, confidentiality: a.restricted ? 'restreinte' : 'standard', summary: a.summary });
     marks.push({ id, from, to: 0, start: received(a), end: now });
@@ -135,7 +139,7 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- 1. MCO : proposition composée ---------- */
   await say(16, 'Coopérative Agri-Brévanne : maintien en condition opérationnelle');
   {
-    const due = biz(addDays(now, 7)), d = { questions: previousBusinessDay(addDays(now, -20)), due, defense: biz(addDays(due, 12)), start: biz(addDays(now, 75)) }, a: Spec = { client: 'brevanne', owner: 'ferrand', division: 'infra', name: 'Maintien en condition opérationnelle du système d’information', ref: 'AGB-MCO-27', consultation: 'RFP', service: 'mco', received: 36, docs: dossiers.brevanne(d), questions: d.questions, due, dueTime: '16:00', defense: d.defense, priority: 'P1', budget: 3_900_000, summary: 'Reprise de l’exploitation de 38 applications, dont 7 critiques pour la campagne de collecte. Contrat de 36 mois.', go: 'Périmètre maîtrisé, équipe d’exploitation disponible et certification ISO 20000 en cours de validité.' };
+    const due = within(7), d = { questions: within(-20), due, defense: biz(addDays(due, 12)), start: biz(addDays(now, 75)) }, a: Spec = { client: 'brevanne', owner: 'ferrand', division: 'infra', name: 'Maintien en condition opérationnelle du système d’information', ref: 'AGB-MCO-27', consultation: 'RFP', service: 'mco', received: 36, docs: dossiers.brevanne(d), questions: d.questions, due, dueTime: '16:00', defense: d.defense, priority: 'P1', budget: 3_900_000, summary: 'Reprise de l’exploitation de 38 applications, dont 7 critiques pour la campagne de collecte. Contrat de 36 mois.', go: 'Périmètre maîtrisé, équipe d’exploitation disponible et certification ISO 20000 en cours de validité.' };
     const id = await create(a), c = as('ferrand');
     await analyse('ferrand', id); await step('ferrand', id, 'contribution'); await plan('ferrand', id, a); await write('ferrand', id, brevanneTexts(d)); await review('ferrand', id); await step('ferrand', id, 'audit'); await audit('ferrand', id); await step('ferrand', id, 'chiffrage');
     await c.post(`/affaires/${id}/chiffrages`, RULES); await idle();
@@ -149,7 +153,7 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- 2. Forfait : validation du prix en cours ---------- */
   await say(40, 'Habitat Meridia : refonte de l’extranet');
   {
-    const due = biz(addDays(now, 11)), d = { questions: previousBusinessDay(addDays(now, -14)), due, start: biz(addDays(now, 60)), live: biz(addDays(now, 60 + 250)) }, a: Spec = { client: 'meridia', owner: 'roussel', division: 'appli', name: 'Refonte de l’extranet locataires', ref: 'HM-EXT-27', consultation: 'RFP', service: 'forfait', received: 29, docs: dossiers.meridia(d), questions: d.questions, due, dueTime: '12:00', priority: 'P2', budget: 380_000, summary: 'Portail pour 41 000 locataires : paiement, suivi des pannes, attestations. Échanges avec Salesforce et SAP.', go: 'Client connu, technologies maîtrisées, équipe disponible au démarrage.' };
+    const due = within(11), d = { questions: within(-14), due, start: biz(addDays(now, 60)), live: biz(addDays(now, 60 + 250)) }, a: Spec = { client: 'meridia', owner: 'roussel', division: 'appli', name: 'Refonte de l’extranet locataires', ref: 'HM-EXT-27', consultation: 'RFP', service: 'forfait', received: 29, docs: dossiers.meridia(d), questions: d.questions, due, dueTime: '12:00', priority: 'P2', budget: 380_000, summary: 'Portail pour 41 000 locataires : paiement, suivi des pannes, attestations. Échanges avec Salesforce et SAP.', go: 'Client connu, technologies maîtrisées, équipe disponible au démarrage.' };
     const id = await create(a), c = as('roussel');
     await analyse('roussel', id); await step('roussel', id, 'contribution'); await plan('roussel', id, a); await write('roussel', id, meridiaTexts(d)); await review('roussel', id);
     await finish(db, id, user, by, leadOf, 'roussel'); await step('roussel', id, 'audit'); await audit('roussel', id); await step('roussel', id, 'chiffrage');
@@ -163,14 +167,14 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- 3. Forfait : audit à traiter ---------- */
   await say(56, 'Énergies de Saône-Vive : audit du dossier');
   {
-    const due = biz(addDays(now, 14)), d = { questions: previousBusinessDay(addDays(now, -9)), due, start: biz(addDays(now, 70)), live: biz(addDays(now, 70 + 230)) }, a: Spec = { client: 'saone', owner: 'roussel', division: 'appli', name: 'Supervision des bornes de recharge', ref: 'ESV-IRVE-06', consultation: 'RFP', service: 'forfait', received: 23, docs: dossiers.saone(d), questions: d.questions, due, dueTime: '17:00', priority: 'P2', summary: 'Collecte et supervision de 640 bornes, portail pour 312 communes.', go: 'Projet proche de la supervision déjà réalisée pour un autre client.' };
+    const due = within(14), d = { questions: within(-9), due, start: biz(addDays(now, 70)), live: biz(addDays(now, 70 + 230)) }, a: Spec = { client: 'saone', owner: 'roussel', division: 'appli', name: 'Supervision des bornes de recharge', ref: 'ESV-IRVE-06', consultation: 'RFP', service: 'forfait', received: 23, docs: dossiers.saone(d), questions: d.questions, due, dueTime: '17:00', priority: 'P2', summary: 'Collecte et supervision de 640 bornes, portail pour 312 communes.', go: 'Projet proche de la supervision déjà réalisée pour un autre client.' };
     const id = await create(a);
     await analyse('roussel', id); await step('roussel', id, 'contribution'); await plan('roussel', id, a); await write('roussel', id, saoneTexts()); await review('roussel', id); await finish(db, id, user, by, leadOf, 'roussel'); await step('roussel', id, 'audit'); await as('roussel').post(`/affaires/${id}/audits`, RULES); await idle(); done(id);
   }
   /* ---------- 4. Forfait multi-activités : contributions en cours, dont une en retard ---------- */
   await say(68, 'Régie des Transports de Vauclair : contributions en cours');
   {
-    const due = biz(addDays(now, 26)), d = { questions: biz(addDays(now, 3)), due, defense: biz(addDays(due, 14)), start: biz(addDays(due, 50)), live: biz(addDays(due, 50 + 345)) }, a: Spec = { client: 'vauclair', owner: 'roussel', division: 'appli', name: 'Modernisation de la maintenance terrain', ref: 'RTV-2027-014', consultation: 'RFP', service: 'forfait', received: 12, docs: dossiers.vauclair(d), questions: d.questions, due, dueTime: '12:00', defense: d.defense, priority: 'P1', budget: 1_500_000, summary: 'Application mobile sans connexion pour 620 techniciens, portail de dépôt, intégration à la GMAO et première brique prédictive.', go: 'Offre stratégique : référence transport, équipes mobile et données disponibles.' };
+    const due = within(26), d = { questions: within(3), due, defense: biz(addDays(due, 14)), start: biz(addDays(due, 50)), live: biz(addDays(due, 50 + 345)) }, a: Spec = { client: 'vauclair', owner: 'roussel', division: 'appli', name: 'Modernisation de la maintenance terrain', ref: 'RTV-2027-014', consultation: 'RFP', service: 'forfait', received: 12, docs: dossiers.vauclair(d), questions: d.questions, due, dueTime: '12:00', defense: d.defense, priority: 'P1', budget: 1_500_000, summary: 'Application mobile sans connexion pour 620 techniciens, portail de dépôt, intégration à la GMAO et première brique prédictive.', go: 'Offre stratégique : référence transport, équipes mobile et données disponibles.' };
     const id = await create(a), c = as('roussel');
     await analyse('roussel', id); await step('roussel', id, 'contribution'); await plan('roussel', id, a); await write('roussel', id, vauclairTexts());
     const { tasks } = await c.get(`/affaires/${id}/taches`), find = (re: RegExp) => tasks.find((t: any) => re.test(t.title));
@@ -188,7 +192,7 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- 5. Régie : profils à comparer ---------- */
   await say(82, 'Banque Solenne : recherche de profils');
   {
-    const due = biz(addDays(now, 9)), d = { due, start: biz(addDays(now, 40)) }, a: Spec = { client: 'solenne', owner: 'kessler', division: 'infra', name: 'Renfort de l’équipe plateforme cloud', ref: 'SOL-AT-118', consultation: 'RFQ', service: 'regie', received: 6, docs: dossiers.solenne(d), questions: null, due, dueTime: '18:00', priority: 'P2', summary: 'Un architecte AWS et deux ingénieurs DevOps à Lyon, pour 12 mois.', go: 'Client référencé, profils présents dans le vivier.' };
+    const due = within(9), d = { due, start: biz(addDays(now, 40)) }, a: Spec = { client: 'solenne', owner: 'kessler', division: 'infra', name: 'Renfort de l’équipe plateforme cloud', ref: 'SOL-AT-118', consultation: 'RFQ', service: 'regie', received: 6, docs: dossiers.solenne(d), questions: null, due, dueTime: '18:00', priority: 'P2', summary: 'Un architecte AWS et deux ingénieurs DevOps à Lyon, pour 12 mois.', go: 'Client référencé, profils présents dans le vivier.' };
     const id = await create(a), c = as('kessler');
     await analyse('kessler', id);
     const flow = stageFlow('regie', 'RFQ');
@@ -205,11 +209,11 @@ export async function installDemo(s: Scene): Promise<void> {
   /* ---------- 6. Diffusion restreinte, analyse à relire ---------- */
   await say(90, 'Ateliers Portelune et Mutuelle Concordance');
   {
-    const due = biz(addDays(now, 25)), d = { questions: biz(addDays(now, 9)), due, start: biz(addDays(now, 80)) }, id = await create({ client: 'portelune', owner: 'kessler', division: 'infra', name: 'Migration du système d’information industriel', ref: 'PTL-SI-11', consultation: 'RFP', service: 'forfait', received: 4, docs: dossiers.portelune(d), questions: d.questions, due, dueTime: '12:00', priority: 'P3', restricted: true, summary: 'Sortie d’une plateforme obsolète de 46 serveurs. Consultation confidentielle.', go: 'Méthode de bascule déjà appliquée au port de Lanvézac.' });
+    const due = within(25), d = { questions: within(9), due, start: biz(addDays(now, 80)) }, id = await create({ client: 'portelune', owner: 'kessler', division: 'infra', name: 'Migration du système d’information industriel', ref: 'PTL-SI-11', consultation: 'RFP', service: 'forfait', received: 4, docs: dossiers.portelune(d), questions: d.questions, due, dueTime: '12:00', priority: 'P3', restricted: true, summary: 'Sortie d’une plateforme obsolète de 46 serveurs. Consultation confidentielle.', go: 'Méthode de bascule déjà appliquée au port de Lanvézac.' });
     await analyse('kessler', id, 'aucun'); done(id);
   }
   {
-    const due = biz(addDays(now, 28)), d = { questions: biz(addDays(now, 12)), due }, id = await create({ client: 'concordance', owner: 'roussel', division: 'appli', name: 'Plateforme de données de santé', ref: 'RFI-DATA-09', consultation: 'RFI', service: 'forfait', received: 1, docs: dossiers.concordance(d), questions: d.questions, due, dueTime: '12:00', priority: 'P3', summary: 'Demande d’information avant un appel d’offres au second semestre.' });
+    const due = within(28), d = { questions: within(12), due }, id = await create({ client: 'concordance', owner: 'roussel', division: 'appli', name: 'Plateforme de données de santé', ref: 'RFI-DATA-09', consultation: 'RFI', service: 'forfait', received: 1, docs: dossiers.concordance(d), questions: d.questions, due, dueTime: '12:00', priority: 'P3', summary: 'Demande d’information avant un appel d’offres au second semestre.' });
     done(id);
   }
 
@@ -228,10 +232,11 @@ export async function installDemo(s: Scene): Promise<void> {
   await say(94, 'Consultations reçues');
   for (const a of dossiers.ARRIVALS) {
     const due = biz(addDays(now, a.due)), d = { questions: previousBusinessDay(addDays(due, -10)), due, start: biz(addDays(due, 60)) }, files = await Promise.all(a.docs(d).map(async (x) => ({ name: x.fileName, type: '', bytes: await dossiers.render(x, a.client) })));
-    await receive(host, { connectionId: null, source: 'exemple', externalId: a.title, title: a.title, clientName: a.client, sender: a.sender, summary: a.summary, amount: a.amount ?? null, dueAt: parisToIso(due, '12:00'), receivedAt: parisToIso(previousBusinessDay(addDays(now, -a.in)), '08:40'), data: { exemple: true }, files });
+    await receive(host, { connectionId: null, source: 'exemple', externalId: a.title, title: a.title, clientName: a.client, sender: a.sender, summary: a.summary, amount: a.amount ?? null, dueAt: parisToIso(due, '12:00'), receivedAt: earlier(previousBusinessDay(addDays(now, -a.in)), '08:40'), data: { exemple: true }, files });
   }
   await say(95, 'Mise en place du calendrier');
   await db.tx(async (t) => { await spread(t, marks, now); });
+  await s.core.root.tx((t) => recount(t, host.tenant.id));
   // Qui est là, qui ne l'est pas : l'équipe se lit d'un coup d'œil.
   for (const [key, presence, note, until] of [['thevenot', 'occupe', 'En atelier chez un client', null], ['perrin', 'absent', 'Congés', 6], ['mercier', 'occupe', 'Soutenance à préparer', null], ['aumont', 'absent', 'Formation', 2]] as const) await db.q(`update users set presence = $2, presence_note = $3, away_from = $4, away_until = $5 where id = $1`, [user[key], presence, note, until ? addDays(now, -1) : null, until ? addDays(now, until) : null]);
   // Personne ne s'est encore connecté : ces sessions n'ont servi qu'au chargement.
@@ -274,6 +279,20 @@ async function installPast(db: Db, now: Day, user: Record<string, string>, org: 
   });
 }
 
+/** Le chargement n'est pas un usage : ce qu'il a compté rejoint le jour que portent les données, et ses connexions disparaissent. Sur la connexion propriétaire : une entreprise ne peut pas effacer ses compteurs. */
+async function recount(root: Db, tenant: string): Promise<void> {
+  await root.q(`delete from usage_counters where tenant_id = $1`, [tenant]);
+  await root.q(`insert into usage_counters (tenant_id, day, metric, value) select $1, day, metric, sum(n) from (
+    select at::date as day, 'affaires' as metric, 1::float8 as n from audit_log where tenant_id = $1 and object_type = 'affaire' and action = 'creer'
+    union all select v.created_at::date, 'documents', 1 from document_versions v join documents d on d.id = v.document_id where v.tenant_id = $1 and d.affair_id is not null
+    union all select created_at::date, 'octets', size from document_versions where tenant_id = $1
+    union all select created_at::date, 'octets', pdf_size from offer_versions where tenant_id = $1 and pdf_size is not null
+    union all select i.received_at::date, 'octets', (f->>'size')::float8 from intake i, jsonb_array_elements(i.files) f where i.tenant_id = $1
+    union all select created_at::date, 'analyses', 1 from analysis_runs where tenant_id = $1 and finished_at is not null
+    union all select created_at::date, 'taches', 1 from tasks where tenant_id = $1 and kind = 'tache'
+    union all select started_at::date, 'missions_agents', 1 from agent_runs where tenant_id = $1 and parent_id is not null) x group by day, metric`, [tenant]);
+}
+
 /** Une version encore ouverte date de cette semaine. */
 const stillOpen = (status: string) => status === 'soumise' || status === 'brouillon';
 /** Étale sur les jours ouvrés écoulés les instants produits en quelques secondes par le chargement. */
@@ -282,7 +301,7 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
   const moments = await db.q<any>(`select c.table_name, c.column_name, exists (select 1 from information_schema.columns k where k.table_schema = 'public' and k.table_name = c.table_name and k.column_name = 'affair_id') as direct from information_schema.columns c where c.table_schema = 'public' and c.data_type = 'timestamp with time zone' and c.table_name not in ('affairs', 'sessions', 'users', 'jobs', 'settings', 'schema_migrations', 'audit_log', 'clients', 'consultants', 'integrations', 'knowledge', 'rate_cards', 'deck_templates', 'api_keys', 'approval_policies', 'blobs')`);
   const LINK: Record<string, string> = { document_versions: `document_id in (select id from documents where affair_id = $3)`, deliverable_versions: `deliverable_id in (select id from deliverables where affair_id = $3)`, approval_steps: `approval_id in (select id from approvals where affair_id = $3)`, slides: `deck_id in (select id from decks where affair_id = $3)` };
   // La durée mesurée d'une mission reste la sienne : seul son début change de date.
-  const spans = await db.q<any>(`select id, extract(epoch from finished_at - started_at)::float8 as s from agent_runs where finished_at is not null`);
+  const spans = await db.q<any>(`select id, started_at, extract(epoch from finished_at - started_at)::float8 as s from agent_runs where finished_at is not null`);
   for (const m of marks) {
     const days = Math.max(1, businessDaysBetween(m.start, m.end)), last = Date.now() - 20 * 60_000;
     // Le plan existe avant que la première tâche commence : tout ce qui précède sa création se resserre sur les premiers jours, le reste occupe la suite.
@@ -303,15 +322,29 @@ async function spread(db: Db, marks: { id: string; from: number; to: number; sta
     await shift('audit_log', 'at', 'affair_id = $3');
   }
   await db.q(`update agent_runs r set finished_at = r.started_at + make_interval(secs => x.s) from unnest($1::text[], $2::float8[]) as x(id, s) where r.id = x.id`, [spans.map((x) => x.id), spans.map((x) => x.s)]);
+  await db.q(`update agent_steps e set at = r.started_at + (e.at - x.at) from agent_runs r, unnest($1::text[], $2::timestamptz[]) as x(id, at) where r.id = e.run_id and x.id = r.id`, [spans.map((x) => x.id), spans.map((x) => x.startedAt)]);
   // Le catalogue et les workflows existaient avant ces affaires : chacun retrouve une date d'écriture, de validation et de publication.
   const at = (day: Day, time: string) => parisToIso(day, time), log = (type: string, id: string, by: Record<string, string>) => Promise.all(Object.entries(by).map(([action, v]) => db.q(`update audit_log set at = $3 where object_type = $1 and object_id = $2 and action = $4`, [type, id, v, action])));
   for (const [i, o] of (await db.q<any>(`select o.id, v.id as version, v.status from offers o join offer_versions v on v.offer_id = o.id order by o.reference`)).entries()) {
-    const fresh = stillOpen(o.status), written = biz(addDays(now, fresh ? -3 : -(190 - i * 11))), sent = addBusinessDays(written, 1), out = addBusinessDays(written, fresh ? 1 : 3), first = at(written, '09:20'), asked = at(sent, '16:05'), done = at(out, '11:30');
+    const fresh = stillOpen(o.status), written = fresh ? previousBusinessDay(addDays(now, -3)) : biz(addDays(now, -(190 - i * 11))), sent = fresh ? minDay(addBusinessDays(written, 1), previousBusinessDay(addDays(now, -1))) : addBusinessDays(written, 1), out = addBusinessDays(written, fresh ? 1 : 3), first = at(written, '09:20'), asked = at(sent, '16:05'), done = at(out, '11:30');
     await db.q(`update offer_versions set created_at = $2, updated_at = $3, submitted_at = case when submitted_at is null then null else $3::timestamptz end, decided_at = case when decided_at is null then null else $4::timestamptz end, published_at = case when published_at is null then null else $4::timestamptz end where id = $1`, [o.version, first, asked, done]);
     await db.q(`update offers set created_at = $2, updated_at = $3 where id = $1`, [o.id, first, o.status === 'publiee' ? done : asked]); await log('offre', o.id, { creer: first, deposer: at(written, '10:45'), soumettre: asked, publier: done });
   }
   const steps: Record<string, [number, number]> = { 'Réponse standard': [-400, -400], 'Demande d’information': [-95, -94], 'Consultation stratégique': [-16, -14] };
   for (const w of await db.q<any>(`select w.id, w.name, v.id as version, v.status from workflows w join workflow_versions v on v.workflow_id = w.id`)) { const [a, b] = steps[w.name] ?? [-30, -29], made = at(biz(addDays(now, a)), '14:10'), out = at(biz(addDays(now, b)), '10:15'), draft = at(previousBusinessDay(addDays(now, -1)), '17:20'); await db.q(`update workflow_versions set created_at = $2, updated_at = $2, published_at = case when status = 'publiee' then $3::timestamptz end where id = $1`, [w.version, w.status === 'brouillon' ? draft : made, out]); if (w.status !== 'brouillon') { await db.q(`update workflows set created_at = $2, updated_at = $2 where id = $1`, [w.id, made]); await log('workflow', w.id, { creer: made, modifier: made, publier: out }); } }
+  // Les affaires reprises de l'historique datent de leur clôture, et la fiche d'un client précède sa première affaire.
+  await db.q(`update affairs set updated_at = stage_since where stage = 'cloture'`); await db.q(`update estimate_versions v set updated_at = coalesce(v.approved_at, v.created_at) from affairs a where a.id = v.affair_id and a.stage in ('cloture', 'resultat')`);
+  await db.q(`update estimates e set created_at = x.at from (select estimate_id, min(created_at) as at from estimate_versions group by estimate_id) x where x.estimate_id = e.id`); await db.q(`update retrospectives set updated_at = completed_at where completed_at is not null`);
+  for (const c of await db.q<any>(`select c.id, c.logo_document_id, c.logo_status, min(a.received_on)::text as first from clients c left join affairs a on a.client_id = c.id group by c.id`)) {
+    const made = biz(addDays(c.first ?? now, c.first ? -12 : -120)), logo = at(c.logoStatus === 'a_valider' ? previousBusinessDay(addDays(now, -1)) : made, '10:05'), kept = at(addBusinessDays(made, 1), '15:30');
+    await db.q(`update clients set created_at = $2, updated_at = $3, logo_validated_at = case when logo_validated_at is null then null else $4::timestamptz end where id = $1`, [c.id, at(made, '09:40'), c.logoStatus === 'valide' ? kept : logo, kept]);
+    for (const [table, key] of [['documents', 'id'], ['document_versions', 'document_id']] as const) await db.q(`update ${table} set created_at = $2 where ${key} = $1`, [c.logoDocumentId, logo]);
+    await db.q(`update audit_log set at = case when summary like 'Logo validé%' then $3::timestamptz else $2::timestamptz end where object_type = 'client' and object_id = $1`, [c.id, logo, kept]);
+  }
+  // Les avis suivent les faits qu'ils annoncent. Au-delà de deux jours ouvrés, ils ont été lus, sauf ce qui attend encore une décision.
+  await db.q(`update notifications n set created_at = coalesce(case when n.title like 'Offre à valider%' then v.submitted_at else v.decided_at end, n.created_at) from offer_versions v where n.link = '/offres/' || v.offer_id`);
+  await db.q(`update notifications n set created_at = i.received_at from intake i where n.dedupe = 'reception-' || i.id`);
+  await db.q(`update notifications set read_at = least(created_at + interval '3 hours', now()) where read_at is not null or (created_at < $1 and coalesce(dedupe, '') !~ '^(attente:|reception-)' and coalesce(link, '') not like '/validations?demande=%')`, [at(previousBusinessDay(addDays(previousBusinessDay(addDays(now, -1)), -1)), '00:00')]);
   // Les dates des affaires fictives viennent d'être replacées dans le passé : leurs rattachements comptent comme antérieurs aux réponses.
   await db.q(`update task_findings set linked_at = null`);
   await reseal(db);
