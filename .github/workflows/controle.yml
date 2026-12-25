@@ -64,7 +64,11 @@ jobs:
         run: |
           cp .env.example .env
           sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 16)|; s|^ADJUGO_SECRET_KEY=.*|ADJUGO_SECRET_KEY=$(openssl rand -base64 32)|; s|^ADJUGO_ADMIN_EMAIL=.*|ADJUGO_ADMIN_EMAIL=direction@exemple.fr|; s|^ADJUGO_ADMIN_PASSWORD=.*|ADJUGO_ADMIN_PASSWORD=Essai-de-la-chaine-2026|; s|^ADJUGO_ORGANISATION=.*|ADJUGO_ORGANISATION=Cabinet d'essai|" .env
-          docker compose up --build --detach --wait --wait-timeout 180
+          # Le registre d'images refuse parfois une demande : on reprend, sans confondre ce raté avec une panne de l'application.
+          encore() { for i in 1 2 3; do "$@" && return 0; echo "Essai $i manqué : $*"; sleep $((i * 15)); done; return 1; }
+          encore docker compose pull --ignore-buildable
+          encore docker compose build
+          docker compose up --detach --wait --wait-timeout 180
           curl --fail --silent http://127.0.0.1:8080/sante
       - name: Se connecter, écrire, sauvegarder, restaurer, relire
         run: |
