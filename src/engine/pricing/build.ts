@@ -285,12 +285,13 @@ export function totalize(lines: PricedLine[], months: number, adjustment?: { day
   const mult = (l: PricedLine) => (l.nature === 'recurrent' ? months : 1), sell = (l: PricedLine) => lineAmount(l, months), sum = (f: (l: PricedLine) => number, ls = lines) => ls.reduce((n, l) => n + f(l), 0);
   const incomplete = lines.filter((l) => l.missing || (l.days > 0 && l.dailyRate === null)).length, costed = lines.every((l) => l.days === 0 || l.dailyCost !== null), adj = Math.round(adjustment?.amount ?? 0), total = sum(sell) + adj, base = costed ? sum((l) => l.days * (l.dailyCost ?? 0) * mult(l)) : null, worked = sum((l) => l.days * mult(l));
   // Une provision pour aléas correspond à des jours qui seront probablement travaillés : elle porte un coût, sans quoi la marge serait surestimée.
-  const cost = base === null ? null : base + (worked ? ((adjustment?.days ?? 0) * base) / worked : 0);
+  // Arrondi comme dans le classeur exporté : la marge et son taux découlent des montants affichés.
+  const cost = base === null ? null : Math.round(base + (worked ? Math.round(((adjustment?.days ?? 0) * base) / worked) : 0));
   const group = (key: (l: PricedLine) => string) => [...Map.groupBy(lines, key)].map(([label, ls]) => ({ label, days: round(sum((l) => l.days * mult(l), ls), 1), sell: sum(sell, ls) })).filter((g) => g.days > 0);
   const days = sum((l) => l.days * mult(l));
   return {
     days: round(days, 1), oneOff: sum(sell, lines.filter((l) => l.nature === 'ponctuel')), transition: sum(sell, lines.filter((l) => l.nature === 'transition')), monthly: sum((l) => lineAmount(l, 1), lines.filter((l) => l.nature === 'recurrent')), recurring: sum(sell, lines.filter((l) => l.nature === 'recurrent')),
-    sell: total, cost: cost === null ? null : Math.round(cost), margin: cost === null ? null : Math.round(total - cost), marginRate: cost === null || !total ? null : (total - cost) / total, adjustment: adj, adjustmentDays: round(adjustment?.days ?? 0, 1),
+    sell: total, cost, margin: cost === null ? null : Math.round(total - cost), marginRate: cost === null || !total ? null : (total - cost) / total, adjustment: adj, adjustmentDays: round(adjustment?.days ?? 0, 1),
     lines: lines.length, incomplete, byLot: group((l) => l.lot || l.phase), byProfile: group((l) => l.profileName ?? 'Profil à définir').sort((a, b) => b.sell - a.sell), averageRate: days ? (total - adj) / days : null,
   };
 }
