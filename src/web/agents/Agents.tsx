@@ -294,7 +294,7 @@ function Watch() {
                   />
                 </div>
               </Card>
-              <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+              <div className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
                 <Card title="Missions par jour">
                   <DataView
                     labels={d.daily.map((x: any) => formatDay(x.day))}
@@ -363,7 +363,7 @@ function Watch() {
                   {!d.agents.length && <p className="py-3 text-sm text-gris">Aucune mission sur la période.</p>}
                 </div>
               </Card>
-              <div className="grid items-start gap-5 xl:grid-cols-2">
+              <div className="grid gap-5 xl:grid-cols-2">
                 <Card title="Appels aux modèles">
                   {d.models.length ? (
                     <Scroll>

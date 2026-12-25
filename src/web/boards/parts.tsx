@@ -6,6 +6,7 @@ import { addDays, addMonths, countdown, formatDay, today, type Day } from '@shar
 import { AFFAIR_STATES, OUTCOMES, SERVICE_TYPES } from '@shared/domain.ts';
 import { EXPORT_RIGHT, EXPORTS, FORMATS, type ExportKey } from '@shared/exports.ts';
 import { euros, pct, plural } from '@shared/format.ts';
+import { unpriced } from '@shared/stake.ts';
 import { qs } from '../lib/api.ts';
 import { useApi, useDownload, useSession } from '../lib/hooks.tsx';
 import {
@@ -405,7 +406,7 @@ export function AffairsDetail({
                               {a.awarded === null && a.amount === null && <span className="block text-xs text-gris">budget du client</span>}
                             </>
                           ) : (
-                            <span className="text-gris">À chiffrer</span>
+                            <span className="text-gris">{unpriced(a.consultationType)}</span>
                           )}
                         </td>
                       )}

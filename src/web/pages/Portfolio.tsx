@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { countdown, formatDay } from '@shared/dates.ts';
 import { AFFAIR_STATES, HEALTH_LEVELS, OPEN_STAGES, OUTCOMES, SERVICE_TYPES, STAGES, type Stage } from '@shared/domain.ts';
 import { euros, eurosCompact, plural } from '@shared/format.ts';
-import { inPlay, stakeOf, sumStakes } from '@shared/stake.ts';
+import { inPlay, stakeOf, sumStakes, unpriced } from '@shared/stake.ts';
 import { useApi, useLocal, useSession } from '../lib/hooks.tsx';
 import { axisOf, MiniRail, type Axis } from '../timeline/Rail.tsx';
 import {
@@ -209,7 +209,7 @@ export function AffairTable({ rows, axis, showOwner = true, seePrice }: { rows: 
                         <span className="block text-xs text-gris">{stake.basis}</span>
                       </>
                     ) : (
-                      <span className="text-gris">{a.consultationType === 'RFI' ? 'Sans prix' : 'À chiffrer'}</span>
+                      <span className="text-gris">{unpriced(a.consultationType)}</span>
                     )}
                   </td>
                 )}

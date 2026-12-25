@@ -10,7 +10,7 @@ const TEXT = 'L’équipe assure la supervision du lundi au vendredi, avec une a
 /** Un livrable encore vierge, son responsable et un autre membre de l'affaire qui peut écrire. */
 async function blank(): Promise<{ url: string; author: string; owner: string; id: string; taskId: string }> {
   const d = (await b.db.one<any>(
-    `select d.id, d.task_id, d.affair_id, u.last_name as author, o.last_name as owner from deliverables d join tasks t on t.id = d.task_id join affairs a on a.id = d.affair_id join users u on u.id = t.assignee_id join users o on o.id = a.owner_id where a.reference like '%012' and d.current_version = 0 and t.status in ('a_faire', 'en_cours') and t.review <> 'a_revoir' and u.id <> o.id and exists (select 1 from task_findings f where f.task_id = t.id) order by t.code limit 1`,
+    `select d.id, d.task_id, d.affair_id, u.last_name as author, o.last_name as owner from deliverables d join tasks t on t.id = d.task_id join affairs a on a.id = d.affair_id join users u on u.id = t.assignee_id join users o on o.id = a.owner_id where a.name = 'Modernisation de la maintenance terrain' and d.current_version = 0 and t.status in ('a_faire', 'en_cours') and t.review <> 'a_revoir' and u.id <> o.id and exists (select 1 from task_findings f where f.task_id = t.id) order by t.code limit 1`,
   ))!;
   return { ...d, url: `/affaires/${d.affairId}/livrables/${d.id}` };
 }

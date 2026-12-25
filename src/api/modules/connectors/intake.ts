@@ -11,7 +11,7 @@ import { keepFile } from '../../kernel/blobs.ts';
 import type { Db } from '../../kernel/db.ts';
 import { AppError, conflict, notFound } from '../../kernel/errors.ts';
 import { journal } from '../../kernel/journal.ts';
-import { notify } from '../../kernel/notify.ts';
+import { notify, settle } from '../../kernel/notify.ts';
 import { file, route, type Route } from '../../kernel/route.ts';
 import { onOpened } from '../affairs.ts';
 import { PERSON } from '../common.ts';
@@ -134,6 +134,7 @@ onOpened.reception = async (c, receptionId, affairId) => {
     decidedAt: new Date().toISOString(),
     decisionNote: refused.join(' ') || null,
   });
+  await settle(c.db, `reception-${r.id}`);
   if (r.connectionId && r.data?.opportunite)
     await saveLink(c.db, {
       connectionId: r.connectionId,
@@ -198,6 +199,7 @@ export const intakeRoutes: Route[] = [
       const r = await intakeOf(c, c.params.id!);
       if (r.status !== 'a_traiter') throw conflict('Cette réception a déjà été traitée.');
       await c.db.update('intake', r.id, { status: 'ecartee', decidedBy: c.user.id, decidedAt: new Date().toISOString(), decisionNote: c.body.note });
+      await settle(c.db, `reception-${r.id}`);
       await journal(
         c.db,
         c.user,

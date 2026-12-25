@@ -201,7 +201,7 @@ function Pool({ manage }: { manage: boolean }) {
                           {k.skills.slice(0, 5).map((s: any) => (
                             <Tag key={s.name}>{s.name}</Tag>
                           ))}
-                          {k.skills.length > 5 && <span className="text-xs text-gris">et {k.skills.length - 5} autres</span>}
+                          {k.skills.length > 5 && <span className="text-xs text-gris">et {plural(k.skills.length - 5, 'autre')}</span>}
                         </span>
                       </td>
                       <td>

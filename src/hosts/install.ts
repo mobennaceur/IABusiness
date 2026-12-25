@@ -13,7 +13,7 @@ import { installDemo } from '../db/seed/demo.ts';
 import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
 
-export const VERSION = '2.0.0';
+export const VERSION = '2.1.0';
 export interface BootOptions
   extends
     Pick<CoreOptions, 'mode' | 'ai' | 'asset'>,

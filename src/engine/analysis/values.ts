@@ -269,12 +269,12 @@ export function volumesIn(text: string): Volume[] {
   const norm = normalize(text),
     staff = HEADCOUNT.test(norm) && !SERVES.test(norm),
     out: Volume[] = [],
-    put = (known: (typeof VOLUME_NOUNS)[number], exact: number, low?: number, noun = '') => {
+    put = (known: (typeof VOLUME_NOUNS)[number], exact: number, low?: number, noun = '', told?: { said: string; as: string }) => {
       const hit = known[1] !== 'utilisateurs' || !staff ? known : sizeOf(noun);
       const value = Math.round(exact * 10) / 10,
         min = low === undefined ? undefined : Math.round(low * 10) / 10;
       if (value > 0 && !out.some((o) => o.driver === hit[1]))
-        out.push({ driver: hit[1], label: hit[2], value, ...(min !== undefined && min < value ? { min } : {}) });
+        out.push({ driver: hit[1], label: hit[2], value, ...(min !== undefined && min < value ? { min } : {}), ...(told ?? {}) });
     };
   // Ce qui suit « hors » ou « sauf » ne compte pas dans le périmètre.
   const aside = (at: number) =>
@@ -294,6 +294,12 @@ export function volumesIn(text: string): Volume[] {
       hit = nounAt(noun),
       k = SCALE(m[3]) * paceOf(noun);
     if (!hit || aside(m.index)) continue;
+    // « Une équipe de 18 personnes » mène le projet, elle ne se sert pas de l'outil. « Les trois applications signalées par un astérisque » renvoient à une liste, elles n'en donnent pas la taille.
+    if (
+      /\bequipes?(?: [a-z']+){0,3} (?:de|d'environ)\s*$/.test(norm.slice(Math.max(0, m.index - 50), m.index)) ||
+      /^\S+ (?:signale|marque|cite|mentionne|designe|vise|ci-dessus|precite)/.test(noun)
+    )
+      continue;
     // « 8 sites et 140 serveurs » n'est pas une fourchette : il faut « entre … et », « de … à » ou « 80 à 120 ».
     const range = (m[1] && /^(?:entre |de )/.test(m[0])) || (m[1] && /^\S+ ?(?:a|-|–) ?/.test(m[0].replace(/^(?:entre |de )/, '')));
     put(hit, toNumber(m[2]!) * k, range ? toNumber(m[1]!) * k : undefined, noun);
@@ -301,6 +307,14 @@ export function volumesIn(text: string): Volume[] {
   // « 180 incidents et 240 demandes par mois », « 2 160 tickets sont ouverts chaque année », « le volume annuel est de 2 160 incidents ».
   const flow = (word: string) => VOLUME_NOUNS.find(([, driver]) => driver === (word.startsWith('incident') ? 'incidents_mois' : 'demandes_mois'))!,
     rate = (w: string | undefined) => (/^(?:an|annee|annuel)/.test(w ?? '') ? 1 / 12 : /^(?:semaine|hebdo)/.test(w ?? '') ? 52 / 12 : 1),
+    // Une cadence ramenée au mois garde le chiffre du dossier : « Tickets : 2 350 par an, soit 195,8 par mois ».
+    told = (word: string, n: string, w: string | undefined) =>
+      rate(w) === 1
+        ? undefined
+        : {
+            said: `${new Intl.NumberFormat('fr-FR').format(toNumber(n))} par ${rate(w) < 1 ? 'an' : 'semaine'}`,
+            as: capitalize(word.replace(/\s+de service$/, ' de service')),
+          },
     FLOW = "(incidents?|demandes?(?: de service)?|tickets?)(?! d(?:e|es|u)\\b| d')";
   for (const m of norm.matchAll(
     new RegExp(
@@ -308,23 +322,24 @@ export function volumesIn(text: string): Volume[] {
       'g',
     ),
   )) {
-    const k = rate(m[5] ?? m[6]);
-    put(flow(m[2]!), toNumber(m[1]!) * k);
-    put(flow(m[4]!), toNumber(m[3]!) * k);
+    const w = m[5] ?? m[6],
+      k = rate(w);
+    put(flow(m[2]!), toNumber(m[1]!) * k, undefined, '', told(m[2]!, m[1]!, w));
+    put(flow(m[4]!), toNumber(m[3]!) * k, undefined, '', told(m[4]!, m[3]!, w));
   }
   for (const m of norm.matchAll(new RegExp(String.raw`${count} ${FLOW}(?: [a-z]+){0,4} (?:chaque|par) (mois|an|annee|semaine)\b`, 'g')))
-    put(flow(m[2]!), toNumber(m[1]!) * rate(m[3]));
+    put(flow(m[2]!), toNumber(m[1]!) * rate(m[3]), undefined, '', told(m[2]!, m[1]!, m[3]));
   for (const m of norm.matchAll(
     new RegExp(String.raw`volume (mensuel|annuel|hebdomadaire)[a-z ]{0,25}? (?:est|s'eleve|atteint)[^.;\d]{0,20}?${count} ${FLOW}`, 'g'),
   ))
-    put(flow(m[3]!), toNumber(m[2]!) * rate(m[1]));
+    put(flow(m[3]!), toNumber(m[2]!) * rate(m[1]), undefined, '', told(m[3]!, m[2]!, m[1]));
   for (const m of norm.matchAll(
     new RegExp(
       String.raw`nombre (?:total |moyen |mensuel |annuel )?(?:de |d')${FLOW}(?: [a-z]+){0,3}? (?:est|s'eleve|atteint)[^.;\d]{0,20}?${count} (?:par|chaque) (mois|an|annee|semaine)`,
       'g',
     ),
   ))
-    put(flow(m[1]!), toNumber(m[2]!) * rate(m[3]));
+    put(flow(m[1]!), toNumber(m[2]!) * rate(m[3]), undefined, '', told(m[1]!, m[2]!, m[3]));
   // « En 2026, le centre de services a traité 4 320 incidents » : un constat sur une année entière. Quelques incidents marquants n'en sont pas un.
   if (
     /\b(?:en|sur|pour|durant|pendant|au cours de|au titre de)\s(?:l'(?:annee|exercice) )?20\d\d\b|\b(?:douze|12) derniers mois\b|\bl'(?:an|annee) (?:dernier|derniere|passe|passee|ecoulee)\b/.test(
@@ -332,7 +347,8 @@ export function volumesIn(text: string): Volume[] {
     ) &&
     !/\b(?:mensuel|par mois|chaque mois|hebdo|par semaine|par jour)/.test(norm)
   )
-    for (const m of norm.matchAll(new RegExp(String.raw`${count} ${FLOW}`, 'g'))) if (toNumber(m[1]!) >= 60) put(flow(m[2]!), toNumber(m[1]!) / 12);
+    for (const m of norm.matchAll(new RegExp(String.raw`${count} ${FLOW}`, 'g')))
+      if (toNumber(m[1]!) >= 60) put(flow(m[2]!), toNumber(m[1]!) / 12, undefined, '', told(m[2]!, m[1]!, 'an'));
   // « 26 applications, dont 5 critiques ».
   const key = norm.match(new RegExp(String.raw`applications?[^.;\d]{0,25}?\bdont ${count} (?:sont |dites? |jugees? )?critiques?`));
   if (key && !out.some((o) => o.driver === 'applications_critiques'))
@@ -361,6 +377,16 @@ export function volumesIn(text: string): Volume[] {
   );
   if (taken && toNumber(taken[1]!) >= 100 && !out.some((o) => o.driver === 'enregistrements'))
     out.push({ driver: 'enregistrements', label: 'Enregistrements à reprendre', value: toNumber(taken[1]!) });
+  // « Sont à reprendre les fiches des machines, trois années d'interventions, soit environ 280 000 fiches ».
+  const sum = /\brepren\w+|\breprise\b|\bmigr\w+/.test(norm)
+    ? norm.match(
+        new RegExp(
+          String.raw`\bsoit (?:environ |pres de |plus de |quelque )?(${NUM}) (?:fiches?|dossiers?|enregistrements?|documents?|lignes?|comptes?|contrats?|factures?|articles?|pieces?)\b`,
+        ),
+      )
+    : null;
+  if (sum && toNumber(sum[1]!) >= 100 && !out.some((o) => o.driver === 'enregistrements'))
+    out.push({ driver: 'enregistrements', label: 'Enregistrements à reprendre', value: toNumber(sum[1]!) });
   // « La reprise porte sur 2 à 3 millions d'examens ».
   const moved = norm.match(
     new RegExp(
@@ -423,12 +449,20 @@ const slug = (s: string) =>
 /** Colonne qui porte une quantité, et premier mot d'une ligne qui la nomme. */
 const QUANTITY = /^(?:quantites?|qtes?|volumes?|volumetries?|nombres?|nb|effectifs?|total|parc|valeurs?|unites?)\b/,
   UNIT_CELL = new RegExp(
-    String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?))?$`,
+    String.raw`^(?:environ |pres de |plus de |~ ?)?(${NUM})\s*(to|tb|go|gb|po|mo|(?:par|\/) ?(?:an|mois|jour|semaine|heure))?(?:\s*(?:au total|environ|unites?|utiles?|bruts?|nets?|occupes?|alloues?))?$`,
   ),
   UNITS: Record<string, string> = { to: 'To', tb: 'To', go: 'Go', gb: 'Go', po: 'Po', mo: 'Mo' };
 /** Ce qui se compte par an ou par jour sans mesurer une activité : réunions, jours de présence, euros. */
 const NOT_ACTIVITY =
   /^(?:fois|jours?|heures?|h|minutes?|mn|min|mois|semaines?|ans?|annees?|euros?|eur|k|m|points?|pages?|personnes?|comites?|reunions?|ateliers?|sessions?|seances?|visites?|audits?|tests?|exercices?|revues?|pour cent|incidents?|demandes?|tickets?|conges?|astreintes?|venues?|passages?|to|go|sur|a|au|et|ou)\b/;
+/** « 2 visites par an » est une présence demandée ; « 2 900 visites par an » est l'activité d'un service. */
+const OFTEN = /^(?:visites?|sessions?|seances?|passages?|venues?|tests?|audits?|revues?)\b/;
+/** Une année entière d'activité : « En 2026, le service a traité 9 200 inscriptions ». */
+const PAST_YEAR =
+  /\b(?:en|sur|pour|durant|pendant|au cours de|au titre de)\s(?:l['’](?:année|exercice)\s)?20\d\d\b|\bl['’](?:an|année)\s(?:derni[eè]re?|passée?|écoulée)\b|\b(?:douze|12)\sderniers\smois\b/i;
+/** Lieux du client, comptés tels que le dossier les nomme. */
+const PLACES =
+  /(?<![\d.,/-])(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)\s((?:centres?|magasins?|jardineries|cliniques|écoles|collèges|lycées|usines|entrepôts|boutiques|points de vente|casernes|communes|bibliothèques|médiathèques|crèches|piscines|gymnases|hôtels|restaurants|stations|gares|chantiers|guichets|pharmacies|résidences|déchèteries|gymnases)(?:\sde\s(?:vente|santé|soins|loisirs|formation|tri|secours)|\sd['’]\p{L}+(?:\set\sde\s\p{L}+)?)?)(?![\p{L}-])/giu;
 /** Quantités que le chiffrage n'emploie pas, relevées telles que le dossier les écrit : lignes de volumétrie, activité par an ou par jour, capacité de stockage. */
 export function measuresIn(text: string): Volume[] {
   const out: Volume[] = [],
@@ -495,13 +529,22 @@ export function measuresIn(text: string): Volume[] {
     ),
   )) {
     const what = normalize(m[3]!);
-    if (NOT_ACTIVITY.test(what)) continue;
+    if ((NOT_ACTIVITY.test(what) && !(OFTEN.test(what) && toNumber(m[1]!) >= 100)) || /^utilisateurs?\b|\bse\b/.test(what)) continue;
     add(m[3]!, toNumber(m[1]!) * SCALE(m[2]?.toLowerCase()), `par ${m[4] === 'année' ? 'an' : m[4]}`);
   }
   for (const m of flat.matchAll(
     /(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?(To|Po)\b(?:\s(?:de |d['’])(données|stockage|documents|fichiers|archives|sauvegardes?))?/g,
   ))
     add(m[3] && !/^stockage$/i.test(m[3]) ? `Volume de ${m[3]}` : 'Stockage', toNumber(m[1]!), m[2]);
+  for (const m of flat.matchAll(
+    /(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+(?:[.,]\d+)?)\s?Go\s(?:de |d['’])(données|documents|fichiers|archives|sauvegardes?|pièces jointes|images|photos|plans)\b/g,
+  ))
+    if (toNumber(m[1]!) >= 5) add(`Volume de ${m[2]}`, toNumber(m[1]!), 'Go');
+  // « Qui réalisent chaque année près de 96 000 interventions » : la cadence vient avant le nombre.
+  for (const m of flat.matchAll(
+    /\b(?:chaque|par)\s(an|année|mois|jour|semaine)\s(?:environ\s|près de\s|plus de\s|quelque\s|en moyenne\s|jusqu['’]à\s)?(\d{1,3}(?: \d{3})+|\d{3,})\s((?:\p{L}[\p{L}’'-]*)(?:\s(?:de |d['’]|du |des )\p{L}{3,})?)/giu,
+  ))
+    if (!NOT_ACTIVITY.test(normalize(m[3]!))) add(m[3]!, toNumber(m[2]!), `par ${m[1] === 'année' ? 'an' : m[1]}`);
   // « Le volume estimé est de 180 jours par an » : une charge annoncée, en jours ou en unités d'œuvre.
   const load =
     normalize(flat).match(
@@ -515,6 +558,22 @@ export function measuresIn(text: string): Volume[] {
       ),
     );
   if (load) add('Charge annoncée', toNumber(load[1]!), /^(?:u|unite)/.test(load[2]!) ? 'unités d’œuvre par an' : 'jours par an');
+  // « Une croissance moyenne du stockage de 11 % par an » : elle dimensionne la plateforme sur la durée du contrat.
+  const grown = flat.match(
+    /\b(croissance|augmentation|progression|hausse)\b([^.;%\d]{0,70}?)\s(?:de\s|d['’]environ\s|estimée?\sà\s|évaluée?\sà\s|:\s)?(\d{1,2}(?:[.,]\d+)?)\s?%([^.;]{0,24})/i,
+  );
+  if (grown && /annuel|par an|chaque année|\/ ?an\b/i.test(`${grown[2]} ${grown[4]}`)) {
+    const of = grown[2]!.match(/\s(?:du|de la|de l['’]|des)\s?\p{L}+(?:\s(?:de |d['’]|du |des )\p{L}+)?/u)?.[0]?.trim();
+    add(`${capitalize(grown[1]!.toLowerCase())} annuelle${of ? ` ${of}` : ''}`, toNumber(grown[3]!), '%');
+  }
+  if (PAST_YEAR.test(flat))
+    for (const m of flat.matchAll(
+      /(?<!\p{L})(?:a|ont|avons)\s(?:été\s)?(?:traité|reçu|enregistré|géré|accueilli|instruit|délivré|réalisé|édité|émis|produit|comptabilisé|recensé|organisé|facturé|expédié|livré)e?s?\s(?:environ\s|près de\s|plus de\s|quelque\s)?(\d{1,3}(?: \d{3})+|\d+)\s(\p{L}{4,}(?:\s(?:de |d['’]|du |des )\p{L}{3,})?)/giu,
+    ))
+      if (toNumber(m[1]!) >= 60 && !/^(?:incidents?|demandes?|tickets?|euros?|heures?|jours?)\b/.test(normalize(m[2]!)))
+        add(m[2]!, toNumber(m[1]!), 'par an');
+  for (const m of flat.matchAll(PLACES))
+    if (toNumber(m[1]!) >= 5) add(m[2]!.replace(/\sd['’](?:articles?|objets?|habillement|occasion)$/i, ''), toNumber(m[1]!));
   for (const m of flat.matchAll(
     /(?<![\d.,/-])(\d{1,3}(?: \d{3})+|\d+)\s(traitements?|jobs?|batchs?)\s(?:de nuit|nocturnes?|planifiés?|ordonnancés?|batch|quotidiens?)/gi,
   ))
@@ -524,13 +583,14 @@ export function measuresIn(text: string): Volume[] {
 export interface Length {
   months: number;
   /** Mois de reconduction possibles, en plus de la durée ferme. */ renewal: number;
+  /** « Renouvelable », sans dire combien de fois ni pour combien de temps. */ open?: boolean;
 }
 const TERM = String.raw`${COUNT}${AGAIN}\s*(ans?|annees?|mois)\b`,
   inMonths = (n: string, u: string) => Math.round(toNumber(n) * (u.startsWith('mois') ? 1 : 12));
 const CONTRACT =
     /\b(?:marche|contrat|accord-cadre|convention(?! collective)|engagement (?:contractuel|ferme|initial|minimal|minimum|de (?=\d|un|deux|trois|quatre|cinq))|conclu\w*|duree|periode (?:ferme|initiale|contractuelle)|retenue? pour|confiee?s? au (?:titulaire|prestataire))\b/,
   OTHER =
-    /\b(?:garantie|experience|anciennete|conserv\w*|archiv\w*|preavis|delai|depuis|transition|prise en charge|reversibilite|pilote|phase|historique|retention|moins de|validite|derniere?s?|bout de|existe|expirer?a?|termine\w*|prend fin|prendra fin|echeance|actuel|dans)\b(?![^.;]*\b(?:marche|contrat|accord-cadre|mission) (?:(?:est |sera )?(?:conclu|passe|attribue|signe)|court|porte|dure))[^.;]{0,45}$/;
+    /\b(?:garantie|experience|anciennete|conserv\w*|archiv\w*|preavis|delai|depuis|transition|prise en charge|reversibilite|pilote|phase|historique|retention|moins de|validite|transfert|accompagnement|recouvrement|tuilage|formation|periode d'essai|derniere?s?|bout de|existe|expirer?a?|termine\w*|prend fin|prendra fin|echeance|actuel|dans)\b(?![^.;]*\b(?:marche|contrat|accord-cadre|mission) (?:(?:est |sera )?(?:conclu|passe|attribue|signe)|court|porte|dure))[^.;]{0,45}$/;
 /** « La durée de vie des équipements », « la durée d'utilité administrative » : autre chose que la durée du marché. */
 const OF_CONTRACT =
     'marche|contrat|accord|convention|engagement|mission|prestations?|execution|exploitation|infogerance|externalisation|maintenance|supports?|services?|hebergement|tma|mco|periode|lot|tranche',
@@ -545,7 +605,7 @@ const OWNED_TERM =
   /^(?!.*\b(?:marche|contrat|accord-cadre|convention|mission|prestations?|titulaire|prestataire|infogerance|service|consultation|engagement)\b).*\b(?:a|ont|ayant|avec|d') ?une duree\b/;
 /** « À la fin du contrat, le prestataire accompagne la reprise pendant quatre mois » : la durée est celle de la sortie. */
 const CLOSING =
-  /\b(?:fin|terme|issue|echeance|expiration|cessation|sortie) (?:du |de la |de l'|de ce |de cette |d'un )\s?(?:present |presente )?(?:marche|contrat|mission|accord-cadre|convention|periode|prestation)\b(?![^.;]*\b(?:duree|conclu\w*|nouveau|nouvelle|futur)\b)[^.;]*$/;
+  /\b(?:fin|terme|issue|echeance|expiration|cessation|sortie) (?:du |de la |de l'|de ce |de cette |d'un |de )\s?(?:present |presente )?(?:marche|contrat|mission|accord-cadre|convention|periode|prestation)\b(?![^.;]*\b(?:duree|conclu\w*|nouveau|nouvelle|futur)\b)[^.;]*$/;
 const alien = (before: string): boolean =>
   CURRENT.test(before) ||
   CLOSING.test(before) ||
@@ -572,7 +632,8 @@ export function contractLength(text: string): Length | null {
     ),
     best = terms.find((m) => /^\s*fermes?\b/.test(firm.slice(m.index + m[0].length))) ?? terms[0];
   let months = best ? inMonths(best[1]!, best[2]!) : 0,
-    renewal = 0;
+    renewal = 0,
+    open = false;
   if (!months && !CURRENT.test(firm)) {
     const d = findDates(text),
       link = d.length === 2 ? norm.slice(d[0]!.index + d[0]!.text.length, d[1]!.index) : '';
@@ -590,10 +651,12 @@ export function contractLength(text: string): Length | null {
       step = tail.replace(times?.[0] ?? '\u0000', '').match(new RegExp(TERM)),
       per = step ? inMonths(step[1]!, step[2]!) : months;
     // « Quatre ans, reconductions comprises » : la durée donnée est déjà un maximum.
-    if (!/^reconductions? (?:comprises?|incluses?)/.test(tail))
-      renewal = per * (times ? toNumber(times[1]!) : step || /tacite|reconductible|renouvelable|prolongeable/.test(tail) ? 1 : 0);
+    if (!/^reconductions? (?:comprises?|incluses?)/.test(tail)) {
+      if (times || step) renewal = per * (times ? toNumber(times[1]!) : 1);
+      else open = /tacite|reconductible|renouvelable|prolongeable/.test(tail) && !/\b(?:non|pas) $/.test(norm.slice(0, again));
+    }
   }
-  return months > 0 && months <= 240 ? { months, renewal } : null;
+  return months > 0 && months <= 240 ? { months, renewal, ...(open ? { open } : {}) } : null;
 }
 
 /** « Une garantie de 12 mois », « garantie d'un an » : la durée qui suit un mot donné, en mois. */
@@ -650,5 +713,28 @@ export function budgetIn(norm: string): Money | null {
     basis,
     ...(low !== undefined && low < top.v ? { min: Math.round(low / k) } : {}),
     yearly: /budget annuel|par an\b|\/ ?an\b|annuelle?ment/.test(norm.slice(Math.max(0, key - 5), top.end + 25)) && own < 0,
+  };
+}
+
+/** « 620 € HT par jour au maximum », « entre 480 et 520 € / jour », « budget : 550 € maxi » dans une demande de profils : la borne haute fait le plafond. */
+export function dailyIn(norm: string): { value: number; min?: number; ht: boolean; top: boolean } | null {
+  const N3 = String.raw`(\d[\d ]{1,6}\d)`,
+    m =
+      norm.match(
+        new RegExp(
+          String.raw`(?:${N3}\s*(?:€|euros?)?\s*(?:ht\s*)?(?:et|a|-|–)\s*)?${N3}\s*(?:€|euros?)\s*(?:ht|hors taxes?)?\s*(?:\/ ?j(?:our)?\b|par jour)`,
+        ),
+      ) ??
+      (/^(?:budget|tarif|tjm|taux journalier|prix)\b[^.;\d]{0,24}/.test(norm)
+        ? norm.match(new RegExp(String.raw`(?:${N3}\s*(?:€|euros?)?\s*(?:et|a|-|–)\s*)?${N3}\s*(?:€|euros?)(?!\s*(?:k|m)\b)`))
+        : null);
+  const value = m ? toNumber(m[2]!) : 0,
+    min = m?.[1] ? toNumber(m[1]) : 0;
+  if (value < 100 || value > 3000 || /\bpar semaine\b/.test(norm.slice(m!.index!, m!.index! + m![0].length + 14))) return null;
+  return {
+    value,
+    ...(min >= 100 && min < value ? { min } : {}),
+    ht: /\bht\b|hors taxes?/.test(norm),
+    top: /\bmax\w*|\bplafon\w+|\bau plus\b|au-dessus|pas plus/.test(norm),
   };
 }

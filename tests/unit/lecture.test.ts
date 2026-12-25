@@ -133,7 +133,7 @@ describe('ce qui engage et ce qui n’engage pas', () => {
       ],
       'regie',
     ).findings.filter((x) => x.nature === 'fait');
-    expect(f).toEqual([]);
+    expect(f.map((x) => [x.title, x.obligation])).toEqual([['Interlocuteur : Claire Dormeuil', 'information']]); // l'expéditeur est noté, rien n'est exigé
   });
   it('une ligne élimine au présent comme au futur', () => {
     for (const s of [
@@ -330,7 +330,12 @@ describe('dossiers de styles différents', () => {
       ]),
     );
     expect(r.of('exclusion')).toEqual(['Hors périmètre : postes de travail']);
-    expect(r.of('volumetrie')).toEqual(['Serveurs : 42', 'Volume de données : 18 To', 'Utilisateurs simultanés : 1 200']);
+    expect(r.of('volumetrie')).toEqual([
+      'Serveurs : 42',
+      'Volume de données : 18 To',
+      'Croissance annuelle : 20 %',
+      'Utilisateurs simultanés : 1 200',
+    ]);
   });
   it('appel d’offres d’entreprise, en style direct', async () => {
     const r = await open('intranet.md', 'forfait');

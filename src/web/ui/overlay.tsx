@@ -149,7 +149,7 @@ export function Drawer({
       aria-label={label}
       className={cx(
         'panneau m-0 ml-auto h-dvh max-h-none w-full overflow-hidden bg-white p-0 text-encre shadow-flottant',
-        wide ? 'max-w-3xl' : 'max-w-xl',
+        wide ? 'max-w-4xl' : 'max-w-xl',
       )}
     >
       {open && (

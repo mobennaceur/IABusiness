@@ -2,6 +2,7 @@ import { Pencil } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ORIGINS, type Origin } from '@shared/domain.ts';
+import { plural } from '@shared/format.ts';
 import { api } from '../lib/api.ts';
 import { useAct } from '../lib/hooks.tsx';
 import { Button, Empty, Input, Modal, Tag, Textarea } from '../ui/index.tsx';
@@ -46,7 +47,7 @@ export function Brief({ brief }: { brief: any }) {
                           </Link>
                         </span>
                       ))}
-                      {i.refs.length > 4 && ` et ${i.refs.length - 4} autres`}
+                      {i.refs.length > 4 && ` et ${plural(i.refs.length - 4, 'autre')}`}
                     </span>
                   )}
                   {i.doubt && (

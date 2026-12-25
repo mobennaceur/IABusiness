@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Stage } from '@shared/domain.ts';
+import { plural } from '@shared/format.ts';
 import { readCondition, type Issue, type StepAction, type WorkflowGraph, type WorkflowLink, type WorkflowStep } from '@shared/workflow.ts';
 import { cx, IconButton } from '../ui/index.tsx';
 import type { Names } from './names.tsx';
@@ -376,7 +377,11 @@ function StepNode({ data }: NodeProps) {
             <Mark
               icon={Timer}
               n={s.delay.from === 'remise' ? `J-${s.delay.days}` : `${s.delay.days} j`}
-              title={s.delay.from === 'remise' ? `À finir ${s.delay.days} jours ouvrés avant la remise` : `${s.delay.days} jours ouvrés dans l’étape`}
+              title={
+                s.delay.from === 'remise'
+                  ? `À finir ${plural(s.delay.days, 'jour ouvré', 'jours ouvrés')} avant la remise`
+                  : `${plural(s.delay.days, 'jour ouvré', 'jours ouvrés')} dans l’étape`
+              }
             />
           )}
           {agents > 0 && <Mark icon={Bot} n={agents} title={`${agents} intervention${agents > 1 ? 's' : ''} d’agent`} />}

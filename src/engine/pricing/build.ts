@@ -716,7 +716,9 @@ export function uncovered(all: PlanFinding[], lines: DraftLine[]): string[] {
   return [
     ...forgotten.slice(0, 8).map((f) => `Exigence sans ligne de prix, à rattacher ou à chiffrer : ${lcFirst(f.title)}.`),
     ...(forgotten.length > 8
-      ? [`${forgotten.length - 8} autres exigences sans ligne de prix : ${listFr(forgotten.slice(8, 24).map((f) => f.code))}.`]
+      ? [
+          `${plural(forgotten.length - 8, 'autre exigence', 'autres exigences')} sans ligne de prix : ${listFr(forgotten.slice(8, 24).map((f) => f.code))}.`,
+        ]
       : []),
   ];
 }
@@ -1006,7 +1008,7 @@ const position = (f: PlanFinding): string =>
 function assumptionsFrom(all: PlanFinding[], lessons: Lesson[] = []): Assumption[] {
   const of = (test: (f: PlanFinding) => boolean) => all.filter(test),
     cut = (list: PlanFinding[], max = 12) =>
-      `${listFr(list.slice(0, max).map((f) => lcFirst(f.title.replace(/^Hors périmètre : /, ''))))}${list.length > max ? `, et ${list.length - max} autres` : ''}`,
+      `${listFr(list.slice(0, max).map((f) => lcFirst(f.title.replace(/^Hors périmètre : /, ''))))}${list.length > max ? `, et ${plural(list.length - max, 'autre')}` : ''}`,
     note = (text: string, origin = 'regles', findingId?: string): Assumption => ({ text, origin, findingId, status: 'a_valider' });
   const wished = of((f) => isRequirement(f) && f.obligation === 'souhaite' && PRICEABLE.includes(f.category)),
     loose = of((f) => isRequirement(f) && f.obligation === 'information' && PRICEABLE.includes(f.category)),
@@ -1247,7 +1249,8 @@ export function totalize(lines: PricedLine[], months: number, adjustment?: { day
     base = costed ? sum((l) => l.days * (l.dailyCost ?? 0) * mult(l)) : null,
     worked = sum((l) => l.days * mult(l));
   // Une provision pour aléas correspond à des jours qui seront probablement travaillés : elle porte un coût, sans quoi la marge serait surestimée.
-  const cost = base === null ? null : base + (worked ? ((adjustment?.days ?? 0) * base) / worked : 0);
+  // Arrondi comme dans le classeur exporté : la marge et son taux découlent des montants affichés.
+  const cost = base === null ? null : Math.round(base + (worked ? Math.round(((adjustment?.days ?? 0) * base) / worked) : 0));
   const group = (key: (l: PricedLine) => string) =>
     [...Map.groupBy(lines, key)]
       .map(([label, ls]) => ({
@@ -1279,7 +1282,7 @@ export function totalize(lines: PricedLine[], months: number, adjustment?: { day
       lines.filter((l) => l.nature === 'recurrent'),
     ),
     sell: total,
-    cost: cost === null ? null : Math.round(cost),
+    cost,
     margin: cost === null ? null : Math.round(total - cost),
     marginRate: cost === null || !total ? null : (total - cost) / total,
     adjustment: adj,

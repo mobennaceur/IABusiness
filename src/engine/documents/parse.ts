@@ -138,6 +138,12 @@ function inOrder(t: string, before: string | undefined, after: string | undefine
 const MAIL = /^(?:De|À|A|Cc|Cci|Envoyé(?: le)?|Date|Objet|From|To|Sent|Subject) ?: ?\S/;
 const looksLikeHeading = (t: string): boolean => {
   if (t.length > 130 || /[;:,]$/.test(t)) return false;
+  // « 118 To de sauvegardes. Nous avons constaté » : une phrase qui commence par un nombre, pas un titre numéroté. Une phrase finie au milieu de la ligne trahit un texte courant.
+  if (
+    /^\d+\s(?:[KMGTP]o|[km]?€|%|k?Wh?|h|j|Mbit\/s|Gbit\/s)(?![\p{L}])/u.test(t) ||
+    /[\p{Ll}\d)»]{2}\.\s+\p{Lu}\p{Ll}/u.test(t.replace(/^(?:article|chapitre|section|annexe|partie|lot)\s+[\dA-Z][\d.A-Z]*\.?\s/i, ''))
+  )
+    return false;
   if (ARTICLE.test(t)) return !/[.!?]$/.test(t) || t.length < 70;
   const m = t.match(NUMBERED);
   return (
@@ -202,6 +208,20 @@ export function parseText(text: string, ext: string): ParsedDocument {
       (BULLET.test(rows[i + 1]!) || orderOf(rows[i + 1]) !== null || next.length > t.length)
     );
   };
+  /** Un titre en capitales, seul entre deux lignes vides : « RÈGLES COMMUNES À TOUS LES BESOINS ». */
+  const shouted = (line: string, i: number): boolean => {
+    const t = line.replace(/\s*\([^()]{1,70}\)$/, '');
+    return (
+      plain &&
+      t.length > 11 &&
+      t.length < 90 &&
+      t === t.toUpperCase() &&
+      /\p{Lu}{2,}[^\p{L}]+\p{Lu}/u.test(t) &&
+      !/[.,;:!?@]$|\d{4,}/.test(t) &&
+      !rows[i - 1]?.trim() &&
+      !rows.slice(Math.max(0, i - 4), i).some((l) => /cordialement|salutations|bien à (?:vous|toi)/i.test(l))
+    );
+  };
   for (const [i, line] of rows.entries()) {
     // « ===== » sous une ligne en fait un titre ; seul, ce trait ne dit rien.
     if (/^\s*([=_*~-])\1{3,}\s*$/.test(line)) {
@@ -242,7 +262,7 @@ export function parseText(text: string, ext: string): ParsedDocument {
       sheet.push(line.split(/\s\|\s|\t/).map((c) => c.trim()));
       continue;
     }
-    if (md || looksLikeHeading(t) || lone(t, i)) {
+    if (md || looksLikeHeading(t) || lone(t, i) || shouted(t, i)) {
       flush();
       section = (md ? md[1]! : t).trim();
       passages.push({ page: null, section, kind: 'titre', text: section });
@@ -275,7 +295,7 @@ export function parseText(text: string, ext: string): ParsedDocument {
 }
 
 const HEADER =
-  /^(perimetres?|themes?|rubriques?|criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|ref|repere|id|n°|code|obligatoire|caractere|importance|criticite|besoins?|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?)\b/;
+  /^(perimetres?|themes?|rubriques?|criteres?|ponderation|poids|coefficient|note|indicateurs?|engagements?|valeur|cible|seuil|priorite|definition|niveau|delai|gravite|postes?|quantite|unite|prix|montant|designation|description|intitule|libelle|nom|role|fonction|date|echeance|jalon|etape|phase|livrables?|documents?|pieces?|type|nature|lot|profil|nombre|volume|applications?|serveurs?|sites?|version|environnements?|exigences?|reference|ref|repere|id|n°|code|obligatoire|caractere|importance|criticite|besoins?|activite|responsable|action|frequence|duree|periode|commentaires?|observations?|competences?|experience|categorie|domaine|elements?|precisions?|details?|remarques?|informations?|contenu|sens|usage|situation|objet|classe|attendus?|statut|mode|format|acteur|montant|taux|part|frequence)\b/;
 /** Une ligne de tableau devient « En-tête : valeur | En-tête : valeur », lisible hors de son tableau. */
 function rowsToPassages(
   rows: (string | number | boolean | null)[][],
@@ -549,6 +569,10 @@ async function pdfjs() {
   })();
   return pdfReady;
 }
+/** Une ligne numérotée dont la dernière colonne porte une valeur est une ligne de tableau : « 2. Prix des prestations | 35 % ». */
+const titled = (l: Line): boolean =>
+  looksLikeHeading(l.text) &&
+  !(l.cells.length > 1 && /\|\s*(?:[<>≥≤]\s*)?\d[\d\s.,]*(?:%|€|k€|points?|pts|jours?|heures?|h|mois|ans)?$/.test(l.text));
 const isMargin = (y: number, view: number[]) => y < view[1]! + (view[3]! - view[1]!) * 0.07 || y > view[3]! - (view[3]! - view[1]!) * 0.06;
 interface Bit {
   s: string;
@@ -580,7 +604,19 @@ function tableAt(
     fits = (l: Line) => !!cut && l.cells.every((x) => cut.some((c) => Math.abs(c - x) < Math.max(6, l.size * 0.6))),
     goes = !!cut && first.cells.length > 1 && fits(first);
   if (first.cells.length < 2 || (near.length < 2 && !goes)) return null;
-  const ref = goes ? cut! : near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells,
+  // Une colonne alignée à droite touche presque la suivante : « 9,4 To Oracle 19c ». Un début de fragment repris au même endroit par trois lignes au moins est celui d'une colonne.
+  const wide = near.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells,
+    block = lines.slice(i, i + 16).filter((l) => l.page === first.page && l.cells.length > 1),
+    starts = block.flatMap((l) =>
+      l.bits
+        .slice(1)
+        .filter((b, k) => b.x - l.bits[k]!.end > l.size * 0.3)
+        .map((b) => b.x),
+    ),
+    extra: number[] = [];
+  for (const x of starts)
+    if (![...wide, ...extra].some((c) => Math.abs(c - x) < 10) && starts.filter((y) => Math.abs(y - x) < 0.8).length >= 3) extra.push(x);
+  const ref = goes ? cut! : extra.length ? [...wide, ...extra].sort((a, b) => a - b) : wide,
     body: Line[] = [];
   const columnOf = (x: number) => {
     let c = 0;
@@ -605,7 +641,7 @@ function tableAt(
       !/\d/.test(after.text)
     )
       break;
-    if (l.page !== first.page || (j > i && (before!.y - l.y > l.size * 4.5 || looksLikeHeading(l.text) || BULLET.test(l.text)))) break;
+    if (l.page !== first.page || (j > i && (before!.y - l.y > l.size * 4.5 || titled(l) || BULLET.test(l.text)))) break;
     // Une ligne d'un seul tenant qui déborde sur la colonne voisine est du texte courant : le tableau est fini.
     if (l.cells.length < 2 && !aligned(l)) {
       const c = columnOf(l.x),
@@ -792,7 +828,7 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
   for (let at = 0; at < lines.length; at++) {
     const l = lines[at]!,
       follows = resume(open, prev, l),
-      table = l.text.includes(' | ') && !looksLikeHeading(l.text) ? tableAt(lines, at, follows?.ref) : null;
+      table = l.text.includes(' | ') && !titled(l) ? tableAt(lines, at, follows?.ref) : null;
     if (table) {
       // Un tableau coupé par la fin de page garde son en-tête, que la page suivante le répète ou non.
       const again = table.goes && normalize(table.rows[0]!.join('|')) === normalize(follows!.head.join('|')),
@@ -829,8 +865,17 @@ async function parsePdf(bytes: Bytes): Promise<ParsedDocument> {
         (gap === 0 || gap > l.size * 1.75 || below > l.size * 1.75);
     const near = (x: Line | null | undefined, ok: number) => (x && x.page === l.page && Math.abs(x.y - l.y) < l.size * ok ? x.text : undefined),
       listed = !l.text.includes(' | ') && inOrder(l.text, near(prev, 1.9), near(after, 1.9));
+    // « RÈGLEMENT DE LA CONSULTATION », seul sur sa ligne et détaché du texte : un titre, même dans la police du corps.
+    const loud =
+      l.text.length > 11 &&
+      l.text.length < 90 &&
+      l.text === l.text.toUpperCase() &&
+      /\p{Lu}{3,}[^\p{L}]+\p{Lu}/u.test(l.text) &&
+      !/[.;:,!?@|]|\d{4,}/.test(l.text) &&
+      (gap <= 0 || gap > l.size * 1.7) &&
+      below > l.size * 1.7;
     const big = l.size > median * 1.14 && l.text.length < 110,
-      heading = (!listed && looksLikeHeading(l.text)) || (big && !/[.;,]$/.test(l.text)) || (short && apart),
+      heading = (!listed && titled(l)) || (big && !/[.;,]$/.test(l.text)) || (short && apart) || loud,
       title = passages.at(-1);
     // Un titre écrit sur deux lignes n'en fait qu'un.
     if (

@@ -855,6 +855,7 @@ const taches: Sync = async (x) => {
               body: `${t.title}, terminée dans ${name}`,
               link: `/affaires/${t.affairId}/taches?tache=${t.id}`,
               affairId: t.affairId,
+              awaits: `tache:${t.id}`,
             });
         });
         t.status = reached;

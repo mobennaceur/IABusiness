@@ -11,6 +11,7 @@ import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
 import { journal, platformJournal, SYSTEM } from '../kernel/journal.ts';
 import { letterHtml } from '../kernel/mail.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
+import { storedBytes } from '../kernel/blobs.ts';
 import { usedThisMonth } from '../kernel/tenancy.ts';
 import { advance, forecast } from './platform/billing.ts';
 import { invoicePdf, missingBuyer, setting } from './platform/invoices.ts';
@@ -92,7 +93,7 @@ export const subscriptionRoutes: Route[] = [
             [id],
           ),
           setting<BillingRules>(p, 'facturation'),
-          c.db.one<{ n: number }>(`select coalesce(sum(size), 0)::float8 as n from document_versions`),
+          storedBytes(c.db),
         ]);
       return {
         subscription: sub,
@@ -103,7 +104,7 @@ export const subscriptionRoutes: Route[] = [
         forecast: sub!.status === 'resiliee' ? null : await forecast(p, id),
         rules: { paymentDays: rules.paymentDays, retentionDays: rules.retentionDays, vatRate: rules.vatRate },
         online: !!(await openProvider(c.core)),
-        usage: { storageBytes: storage!.n, documents: await usedThisMonth(c.db, 'documents') },
+        usage: { storageBytes: storage, documents: await usedThisMonth(c.db, 'documents') },
         quotas: c.host.tenant.quotas,
         showcase: c.host.demo,
       };

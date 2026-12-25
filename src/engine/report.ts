@@ -1,6 +1,6 @@
 /** Rapports : un même contenu, écrit une fois, rendu en PDF, en Word ou en classeur. Les graphiques sont tracés, pas photographiés. */
 import { formatDay, type Day } from '@shared/dates.ts';
-import { num } from '@shared/format.ts';
+import { num, plural } from '@shared/format.ts';
 import { compose, type PlacedSlide } from './deck/layout.ts';
 import type { SlideContent } from './deck/model.ts';
 import { writeDeck } from './deck/pptx.ts';
@@ -573,16 +573,41 @@ export function reportCsv(r: Report): Uint8Array {
 }
 
 /* ---------- Présentation ---------- */
+const CODE = String.raw`(?:C\d{3}|T\d{2,3}|AFF-\d{4}-\d{3,})`,
+  ONLY_CODES = new RegExp(`^${CODE}(?:, ${CODE})*$`),
+  LED_BY_CODES = new RegExp(`(^|[;.] )${CODE}(?:, ${CODE})*(?: et \\d+ autres?)?(?:, | : )(\\p{Ll}?)`, 'gu'),
+  CITED = new RegExp(` ?\\((?:${CODE}(?:, )?)+\\)|(?:\\. Référence|,) AFF-\\d{4}-\\d{3,}`, 'g');
+/** Devant un auditoire, un numéro interne n'apprend rien : « C024, Plan de reprise » devient « Plan de reprise », et « C021, C086 » devient « 2 exigences ». Les documents écrits le gardent, pour remonter au dossier. */
+export function uncoded(s: string): string {
+  if (ONLY_CODES.test(s)) {
+    const n = s.split(', ').length;
+    return s[0] === 'C' ? plural(n, 'exigence') : s[0] === 'T' ? plural(n, 'tâche') : plural(n, 'affaire');
+  }
+  return s.replace(CITED, '').replace(LED_BY_CODES, (_, before: string, first: string) => before + (before === '; ' ? first : first.toUpperCase()));
+}
+/** Un intitulé abrégé par la lecture (« … de 4 heures et une… ») s'arrête, à l'écran, à son dernier mot plein. Le texte complet reste dans les documents écrits. */
+const LOOSE_END =
+  /(?:[\s,;:(]+(?:et|ou|de|du|des|d’|la|le|les|l’|un|une|à|au|aux|en|dans|sur|sous|pour|par|avec|sans|que|qui|dont|où|ce|cette|ces|son|sa|ses|leur|leurs|lorsqu[e’](?:une?|il|elle)?|selon|entre|vers|chez|si|ne|se|est|sont|soit|afin|ainsi|chaque|tout|toute|tous|toutes))+$/i;
+export const whole = (s: string): string =>
+  /…$/.test(s)
+    ? s
+        .replace(/\s*…$/, '')
+        .replace(LOOSE_END, '')
+        .replace(/[\s,;:(]+$/, '')
+    : s;
 /** Les mêmes données en diapositives : un message par diapositive, chiffres, graphiques et tableaux ; les paragraphes restent au rapport. */
 export async function reportPptx(r: Report, o: { template: Uint8Array; analysis: TemplateAnalysis }): Promise<Uint8Array> {
   const slides: PlacedSlide[] = [
       {
         section: null,
         title: r.title,
-        content: { kind: 'couverture', subtitle: r.subtitle?.slice(0, 200) ?? r.firm, date: formatDay(r.date, 'plein') },
+        content: { kind: 'couverture', subtitle: uncoded(r.subtitle ?? r.firm).slice(0, 200), date: formatDay(r.date, 'plein') },
       },
     ],
-    cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+    cut = (raw: string, n: number) => {
+      const t = whole(uncoded(raw));
+      return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
+    };
   let section = 'Synthèse',
     title = 'Synthèse',
     prose: string[] = [],
@@ -592,7 +617,7 @@ export async function reportPptx(r: Report, o: { template: Uint8Array; analysis:
       filled = true;
     },
     flush = () => {
-      if (!filled && prose.length) add(title, { kind: 'points', items: prose.slice(0, 8).map((x) => ({ text: cut(x.replace(/\*\*/g, ''), 160) })) });
+      if (!filled && prose.length) add(title, { kind: 'points', items: prose.slice(0, 8).map((x) => ({ text: cut(x.replace(/\*\*/g, ''), 400) })) });
       prose = [];
     };
   for (const b of r.blocks) {
@@ -602,7 +627,7 @@ export async function reportPptx(r: Report, o: { template: Uint8Array; analysis:
       title = b.text;
       filled = false;
     } else if (b.t === 'p') prose.push(b.text);
-    else if (b.t === 'list') add(title, { kind: 'points', items: b.items.slice(0, 24).map((x) => ({ text: cut(x.replace(/\*\*/g, ''), 160) })) });
+    else if (b.t === 'list') add(title, { kind: 'points', items: b.items.slice(0, 24).map((x) => ({ text: cut(x.replace(/\*\*/g, ''), 400) })) });
     else if (b.t === 'facts')
       for (let i = 0; i < b.items.length; i += 6)
         add(title, {

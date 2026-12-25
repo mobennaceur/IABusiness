@@ -158,6 +158,9 @@ const EXCLUSIVE: { label: string; options: [RegExp, string][] }[] = [
 const REJECTED =
   /\becarte|\betudie|\bcompar|\balternative|\bplutot que\b|\bnon retenu|\brejete|\bau lieu d|\bcontrairement|\bn'est pas retenu|\babandonne/;
 /** Une quantité partielle n'est pas une erreur sur le total du client. */
+/** Ce qui réduit un ensemble à une partie : « critiques », « prioritaires », « externes ». */
+const SUBSET =
+  /^(?:critiques?|sensibles?|vitale?s?|vitaux|principa\w+|prioritaires?|secondaires?|essentiel\w*|standards?|courante?s?|externes?|internes?|restante?s?|concernee?s?|pilotes?|majeure?s?|strategiques?|importante?s?|recente?s?|ancien\w*|nouve\w+|metiers?|distante?s?|regionale?s?|regionaux|locale?s?|locaux|actifs?|actives?|simultane\w*|physiques?|virtuel\w*)$/;
 const PARTIAL =
   /\b(?:vagues?|puis|premiere?s?|seconde?s?|deuxieme|ensuite|dont|d'abord|pilotes?|par (?:groupes?|lots?|etapes?)|restante?s?|autres|tranches?|chaque|chacun)\b/;
 const FORBIDDEN: { when: RegExp; found: RegExp; unless?: RegExp; problem: string; fix: string }[] = [
@@ -651,7 +654,7 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
           !k.has(v.value) &&
           !cites(s, k) &&
           !PARTIAL.test(normalize(s)) &&
-          ['utilisateurs', 'applications', 'serveurs', 'sites', 'incidents_mois', 'environnements'].includes(v.driver) &&
+          ['utilisateurs', 'applications', 'applications_critiques', 'serveurs', 'sites', 'incidents_mois', 'environnements'].includes(v.driver) &&
           [...k].some((x) => Math.abs(x - v.value) / x < 0.35)
         )
           add(
@@ -716,8 +719,10 @@ export function auditByRules(a: AuditInput): AuditFinding[] {
   for (const d of written.filter((x) => x.section !== 'references'))
     for (const s of sentences(d.content))
       for (const m of normalize(s).matchAll(
-        /\b(?:exploite|gere|compte|regroupe|dispose de|comprend|emploie|loge|equipe|les|ses|leurs)\s+(\d[\d ]*)\s+([a-z]{4,})/g,
+        /\b(?:exploite|gere|compte|regroupe|dispose de|comprend|emploie|loge|equipe|les|ses|leurs)\s+(\d[\d ]*)\s+([a-z]{4,})(?: ([a-z]{4,}))?/g,
       )) {
+        // « Les 7 applications critiques » ne sont pas « les 38 applications » : un sous-ensemble se compare à son propre nombre.
+        if (m[3] && SUBSET.test(m[3])) continue;
         const k = counts.get(m[2]!),
           v = +m[1]!.replace(/ /g, '');
         if (

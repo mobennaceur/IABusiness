@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import { formatDateTime, formatDay } from '@shared/dates.ts';
 import { CATEGORIES, OBLIGATIONS, type Category } from '@shared/domain.ts';
 import { num, pct, plural } from '@shared/format.ts';
-import { CAPABILITIES, RESPONSES, SKILL_STATES, VERDICTS, type Verdict } from '@shared/offers.ts';
+import { measured, CAPABILITIES, RESPONSES, SKILL_STATES, VERDICTS, type Verdict } from '@shared/offers.ts';
 import { ReportsMenu } from '../boards/parts.tsx';
 import { Curves, Ring } from '../charts/index.tsx';
 import { api } from '../lib/api.ts';
@@ -67,7 +67,7 @@ export function Indicators() {
                 <ReportsMenu base={base} documents={['analyse', 'conformite']} />
               </div>
             </div>
-            <div className={cx('grid items-start gap-5 lg:grid-cols-2', d.forecast ? 'xl:grid-cols-[1fr_1.25fr_1.25fr]' : '')}>
+            <div className={cx('grid gap-5 lg:grid-cols-2', d.forecast ? 'xl:grid-cols-[1fr_1.25fr_1.25fr]' : '')}>
               {d.forecast && (
                 <>
                   <Card
@@ -249,7 +249,10 @@ export function Indicators() {
                                 {x.code}
                               </Link>
                             </td>
-                            <td className="font-medium whitespace-nowrap">{x.asked}</td>
+                            <td>
+                              <span className="font-medium whitespace-nowrap">{x.asked}</span>
+                              <span className="block text-xs text-gris">{measured(x)}</span>
+                            </td>
                             <td>
                               {x.best ? (
                                 <>

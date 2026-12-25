@@ -16,7 +16,14 @@ export const pct = (ratio: number | null | undefined, digits = 0): string =>
 export const plural = (n: number, one: string, many = `${one}s`): string => `${NUM.format(n)} ${Math.abs(n) < 2 ? one : many}`;
 /** Volume chiffré, en clair : 5 et « par fonction » donnent « 5 fonctions » ; 171 et « % de la réalisation » donnent « sur 171 j de réalisation ». */
 export function workload(quantity: number, driver: string): string {
-  const d = driver.replace(/\s*\(.*\)$/, '').trim();
+  // « 11 bases Oracle » : un nom de produit garde sa casse, quelle que soit celle du catalogue.
+  const d = driver
+    .replace(/\s*\(.*\)$/, '')
+    .trim()
+    .replace(/\boracle\b/i, 'Oracle')
+    .replace(/\bsql server\b/i, 'SQL Server')
+    .replace(/\bpostgres(?:ql)?\b/i, 'PostgreSQL')
+    .replace(/\bmysql\b/i, 'MySQL');
   if (d.startsWith('%')) return `sur ${NUM.format(quantity)} j de ${d.replace(/^%\s*(de la |du |de l’|d’|de )?/, '')}`;
   const [first = '', ...rest] = d
       .replace(/^par\s+/, '')

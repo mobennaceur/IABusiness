@@ -31,9 +31,13 @@ const JUDGED =
 const criterionLabel = (s: string): string =>
   s
     .replace(/^[\s,;]+/, '')
+    .replace(/^(.{4,70}?),\s(?:appréciée?s?|jugée?s?|évaluée?s?|notée?s?|mesurée?s?|analysée?s?|calculée?s?)\s.*$/iu, '$1')
+    .replace(/^\d{1,2}(?:\.\d+)*\s*[.)–-]\s*(?=\p{L})/u, '')
+    .replace(/[\s,]*(?:\(?dont\)?|se décomposant (?:en|comme suit)|détaillée? comme suit)\s*:?\s*$/iu, '')
     .replace(JUDGED, '')
     .replace(/^(?:et|puis|ainsi que)\s+/i, '')
     .replace(/^crit[èe]re\s*(?:n°\s*)?\d+\s*[-–:.]?\s*/i, '')
+    .replace(/^((?:les?|la|l['’])\s*(?=\p{L}{3})[^,;:]{3,50}?\set\s)(?:l['’]|la\s|le\s|les\s)/iu, '$1')
     .replace(/^(?:les?|la|l['’])\s*(?=\p{L}{3})/iu, '')
     .replace(
       /\s+(?:compte(?:nt|ra|ront)?|(?:est|sont|sera|seront)?\s*(?:pondérée?s?|notée?s?|évaluée?s?)|représentent?|valent|vaut|interviennent|intervient)(?:\s+(?:pour|à|sur|à hauteur de))?$/i,
@@ -43,7 +47,14 @@ const criterionLabel = (s: string): string =>
     .trim();
 /** Critères et poids d'une phrase : « prix (35 points) », « Prix : 40 points », « Critère 2 - Valeur technique : coefficient 6 ». */
 function scoresIn(source: string): [string, string, boolean][] {
-  const s = source.replace(/\s*:\s*$/, '');
+  const s = source.replace(/[\s:;,.]+$/, '');
+  // « On compte 50 % sur la technique, 30 % sur le tarif et 20 % sur la disponibilité » : le poids vient avant son critère.
+  const before = [
+    ...s.matchAll(
+      /(\d{1,3}(?:[.,]\d+)?)\s*(%|points?\b)\s+(?:sur|pour|au titre d(?:e|u|es)|portent sur|concernent)\s+(.{3,90}?)(?=\s*(?:[,;]|(?:,\s*)?(?:et|puis|enfin))\s+(?:enfin\s+|et\s+)?\d{1,3}(?:[.,]\d+)?\s*(?:%|points?)|$)/giu,
+    ),
+  ];
+  if (before.length > 1) return before.map((m): [string, string, boolean] => [criterionLabel(m[3]!), m[1]!, m[2] !== '%']);
   const one = s.match(/^([^:]{3,80}?)\s*:\s*(?:(coef\p{L}*\.?)\s*(?:de\s*)?)?(\d{1,3}(?:[.,]\d+)?)\s*(%|points?\b|pts?\b)?\s*\.?$/iu);
   const found: [string, string, boolean][] =
     one && (one[2] || one[4])
@@ -64,9 +75,9 @@ export function criteriaIn(s: string, p: SourcePassage, chapter: boolean): Crite
   const norm = normalize(s),
     pairs =
       p.kind === 'tableau' && !s.includes(' | ') && s.includes(' : ')
-        ? [[s.slice(0, s.indexOf(' : ')), ...scoreIn(s)] as const]
+        ? [[criterionLabel(s.slice(0, s.indexOf(' : '))), ...scoreIn(s)] as const]
         : s.includes(' | ')
-          ? [[s.split(' | ')[0]!.replace(/^[^:]+ : /, ''), ...scoreIn(s)] as const]
+          ? [[criterionLabel(s.split(' | ')[0]!.replace(/^[^:]+ : /, '')), ...scoreIn(s)] as const]
           : scoresIn(s);
   const list = pairs.flatMap(([label, w, points]): Criterion[] =>
     w && label.trim().length > 2 && !/^(?:sous-)?total\b/i.test(label.trim())

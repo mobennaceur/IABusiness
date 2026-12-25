@@ -7,28 +7,16 @@ import { skillFit } from './matching.ts';
 import { normalize } from './text.ts';
 
 /* ---------- Engagements ---------- */
-export const METRIC_LABEL: Record<string, string> = {
-  disponibilite: 'Disponibilité',
-  prise_en_charge: 'Prise en charge',
-  retablissement: 'Rétablissement',
-  rto: 'Délai de reprise (RTO)',
-  rpo: 'Perte de données admise (RPO)',
-  plage: 'Plage de service',
-  garantie: 'Garantie',
-};
 /** Durée de garantie annoncée, en mois. La retenue de garantie, la garantie bancaire et la garantie de temps de rétablissement n'en sont pas une. */
 export const warranty = (norm: string): number | null =>
   /retenue de garantie/.test(norm)
     ? null
     : monthsAfter(norm, /\bgaranties?\b(?! (?:bancaire|financiere|a premiere demande|de temps|de paiement|decennale))/);
-export const SCOPE_LABEL: Record<string, string> = {
-  bloquant: 'incident bloquant',
-  majeur: 'incident majeur',
-  mineur: 'incident mineur',
-  demande: 'demande',
-  sinistre: 'après sinistre',
-  global: '',
-};
+/** Corriger une vulnérabilité en trois jours ne dit rien du temps de rétablissement après un incident : les deux ne se comparent pas. */
+const aimed = <T extends { metric: string; scope: string }>(norm: string, v: T): T =>
+  v.metric === 'retablissement' && /\bvulnerabilites?\b|\bfailles?\b|\bcve\b/.test(norm) && !/\b(?:incidents?|anomalies?|pannes?)\b/.test(norm)
+    ? { ...v, scope: 'vulnerabilite' }
+    : v;
 export interface Commitment {
   metric: string;
   scope: string;
@@ -56,19 +44,14 @@ export function commitmentsIn(text: string, from: Omit<Commitment, 'metric' | 's
       months = warranty(n);
     return [
       ...(months ? [{ ...from, metric: 'garantie', scope: 'global', value: months, unit: 'mois', excerpt: s.trim() }] : []),
-      ...slaValues(n).map((v) => ({
-        ...from,
-        metric: v.metric as string,
-        scope: v.scope,
-        value: v.value,
-        unit: v.unit as string,
-        excerpt: s.trim(),
-      })),
+      ...slaValues(n)
+        .map((v) => aimed(n, v))
+        .map((v) => ({ ...from, metric: v.metric as string, scope: v.scope, value: v.value, unit: v.unit as string, excerpt: s.trim() })),
       ...(range?.hours ? [{ ...from, metric: 'plage', scope: 'global', value: range.hours, unit: 'h/sem', excerpt: s.trim() }] : []),
     ];
   });
 }
-export { VERDICTS, type Verdict } from '@shared/offers.ts';
+export { measured, METRIC_LABEL, SCOPE_LABEL, VERDICTS, type Verdict } from '@shared/offers.ts';
 export interface Comparison {
   findingId: string;
   code: string;
@@ -82,7 +65,7 @@ export interface Comparison {
 }
 const show = (metric: string, value: number, unit: string) =>
   metric === 'garantie'
-    ? `garantie de ${value} mois`
+    ? `${value} mois`
     : metric === 'plage'
       ? value >= 168
         ? '24 h sur 24'
@@ -94,10 +77,11 @@ function wanted(a: Asked): Wanted[] {
   const n = normalize(a.statement ?? ''),
     months = warranty(n),
     held: Wanted[] = months ? [{ kind: 'garantie', months }] : [],
-    first = a.value as Wanted | null;
+    raw = a.value as Wanted | null,
+    first = raw?.kind === 'sla' ? aimed(n, raw) : raw;
   if (first?.kind !== 'sla' && first?.kind !== 'plage') return held;
   const hours = coverage(n),
-    more: Wanted[] = [...held, ...slaValues(n), ...(hours?.hours ? [{ kind: 'plage' as const, hours: hours.hours }] : [])],
+    more: Wanted[] = [...held, ...slaValues(n).map((v) => aimed(n, v)), ...(hours?.hours ? [{ kind: 'plage' as const, hours: hours.hours }] : [])],
     key = (v: Wanted) => (v.kind === 'sla' ? `${v.metric}|${v.scope}` : v.kind),
     seen = new Set([key(first)]);
   return [first, ...more.filter((v) => !seen.has(key(v)) && !!seen.add(key(v)))];
@@ -113,7 +97,10 @@ export function compareCommitments(asked: Asked[], ours: Commitment[]): Comparis
         less = (x: Commitment, y: { value: number; unit: string }) =>
           metric === 'plage' || metric === 'garantie' ? (x.value < y.value ? 'oui' : null) : weaker(metric, y, x);
       const pool = ours.filter(
-          (o) => o.metric === metric && (o.scope === scope || o.scope === 'global' || (scope === 'global' && o.scope !== 'demande')),
+          (o) =>
+            o.metric === metric &&
+            (o.scope === scope ||
+              (![scope as string, o.scope].includes('vulnerabilite') && (o.scope === 'global' || (scope === 'global' && o.scope !== 'demande')))),
         ),
         best =
           pool.sort((x, y) => (less(x, y) === 'oui' ? 1 : less(y, x) === 'oui' ? -1 : Number(y.scope === scope) - Number(x.scope === scope)))[0] ??

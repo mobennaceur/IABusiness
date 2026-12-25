@@ -119,7 +119,9 @@ it('date la démonstration de façon cohérente, quelle que soit la précision d
     'decks where validated_at < created_at',
   ])
     expect(await n(x), x).toBe(0);
-  expect(await n(`tasks t join affairs a on a.id = t.affair_id where a.reference like '%009' and t.created_at > now() - interval '1 day'`)).toBe(0);
+  expect(
+    await n(`tasks t join affairs a on a.id = t.affair_id where a.name like 'Maintien en condition%' and t.created_at > now() - interval '1 day'`),
+  ).toBe(0);
 });
 it('démarre sans donnée fictive hors démonstration : ni tarif, ni client, ni consultant', async () => {
   await start({ empty: true });

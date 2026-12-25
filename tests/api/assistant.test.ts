@@ -34,7 +34,7 @@ it('répond par les constats du dossier, et dit quand rien ne répond', async ()
   const c = await b.as('Roussel'),
     a = await b.affair('012'),
     said = async (q: string) => (await ask(c, q, a.id)) as { content: string; sources: any[] };
-  expect((await said('Quand est la soutenance ?')).content).toMatch(/auditionnés le mardi 2 février 2027/);
+  expect((await said('Quand est la soutenance ?')).content).toMatch(/auditionnés le \p{L}+ \d{1,2} \p{L}+ 20\d\d/u);
   expect((await said('Combien de techniciens utilisent l’application ?')).content).toContain('620 techniciens');
   expect((await said('Où sont hébergées les données ?')).content).toContain('Union européenne');
   expect((await said('Le client a-t-il déjà un prestataire ?')).content).toContain('Un concurrent est en place');

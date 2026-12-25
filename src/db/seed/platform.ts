@@ -2,12 +2,13 @@
  * Console d'exploitation de la démonstration : une équipe d'exploitation et des entreprises clientes fictives.
  * Leurs factures ne sont pas écrites à la main : le moteur de facturation rejoue chaque échéance à sa date. Ne s'installe que dans le navigateur.
  */
-import { addDays, addMonths, diffDays, isBusinessDay, nextBusinessDay, today, type Day } from '@shared/dates.ts';
+import { addDays, addMonths, diffDays, isBusinessDay, nextBusinessDay, previousBusinessDay, today, type Day } from '@shared/dates.ts';
 import { normalize } from '@engine/text.ts';
 import type { Core, Host } from '../../api/kernel/core.ts';
 import { newId } from '../../api/kernel/crypto.ts';
 import { advance } from '../../api/modules/platform/billing.ts';
 import { recordPayment } from '../../api/modules/platform/invoices.ts';
+import { resealPlatform } from '../../api/kernel/journal.ts';
 import { provisionTenant } from '../../api/modules/platform/provision.ts';
 
 const FIRST =
@@ -243,6 +244,11 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
   const steps = await story(core, demo.tenant.id, addMonths(addDays(now, -9), -5), { method: 'virement' });
   let n = 0;
   const counters: Record<string, unknown>[] = [];
+  /** Un jour ouvré passé, même quand la démonstration s'ouvre à l'aube. */
+  const seen = (ago: number, time: string): string => {
+    const at = `${previousBusinessDay(addDays(now, -ago))}T${time}:00Z`;
+    return Date.parse(at) < Date.now() ? at : `${previousBusinessDay(addDays(now, -1))}T${time}:00Z`;
+  };
   for (const o of ORGS) {
     const { host } = await provisionTenant(core, { name: o.name, slug: o.key, status: 'essai', sector: o.sector, sizeLabel: o.size, trialDays: 6 }),
       id = host.tenant.id,
@@ -256,7 +262,7 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
           ...p,
           email: mail(p, i),
           jobTitle: i ? 'Collaborateur' : 'Administrateur',
-          lastLoginAt: i % 6 === 5 ? null : `${addDays(now, -((i * 3) % 11))}T0${7 + (i % 3)}:${10 + (i % 45)}:00Z`,
+          lastLoginAt: i % 6 === 5 ? null : seen((i * 3) % 11, `0${7 + (i % 3)}:${10 + (i % 45)}`),
         };
       });
     await host.db.tx(async (t) => {
@@ -308,7 +314,21 @@ export async function installPlatformDemo(core: Core, demo: Host, say: (percent:
       }
     }
   }
-  for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) await x.run();
+  // Chaque étape se joue en un instant : ses avis et ses entrées au journal prennent ensuite son jour.
+  const dates = new Map<number, string>(),
+    last = async () => Number((await db.one<any>(`select coalesce(max(seq), 0)::float8 as n from platform_log`))!.n);
+  for (const x of steps.sort((a, b) => a.day.localeCompare(b.day) || a.rank - b.rank)) {
+    const from = await last(),
+      start = new Date().toISOString(),
+      when = Math.min(Date.parse(`${x.day}T05:10:00Z`), Date.now() - 60_000);
+    await x.run();
+    for (let s = from + 1, end = await last(); s <= end; s++) dates.set(s, new Date(when + s * 1000).toISOString());
+    await core.root.q(
+      `update notifications set created_at = $2, read_at = case when $3 then $2::timestamptz + interval '5 hours' end where created_at >= $1 and kind = 'facturation'`,
+      [start, new Date(when).toISOString(), x.day < addDays(now, -20)],
+    );
+  }
+  await core.root.tx((t) => resealPlatform(t, dates));
   await db.insert('usage_counters', counters);
   await db.q(`insert into platform_settings (key, value) values ('cycle', $1::jsonb) on conflict (key) do update set value = excluded.value`, [
     JSON.stringify({

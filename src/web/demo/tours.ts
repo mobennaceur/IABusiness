@@ -71,7 +71,7 @@ export const TOURS: Tour[] = [
       },
       {
         to: `${VAUCLAIR}/indicateurs`,
-        title: 'Dix pour cent de chances, et pourquoi',
+        title: 'Des chances de succès, et leurs raisons',
         text: 'L’estimation part de l’historique des consultations. Chaque critère dit combien de points il ajoute ou retire, et l’intervalle montre ce que l’on ne sait pas.',
       },
       {

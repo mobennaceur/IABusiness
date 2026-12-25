@@ -41,6 +41,16 @@ const INFINITIVES = new Set([
   ),
 ]);
 export const isInfinitive = (word: string): boolean => INFINITIVES.has(word);
+export const isPresent = (word: string): boolean => PRESENT.has(word);
+/** « Il est interdit de », « il serait apprécié que », « il s'agit de » : ce « il » ne reprend personne. */
+export const IMPERSONAL =
+  /^il (?:ne |n')?(?:(?:est|sera|serait|a ete) (?:pas |donc |egalement |toutefois |en outre |vivement )?(?:interdit|possible|impossible|demande|prevu|precise|rappele|entendu|attendu|necessaire|obligatoire|souhaitable|souhaite|apprecie|conseille|recommande|envisage|convenu|exige|requis|fait|procede|tenu compte|loisible|permis|admis|autorise|donne|mis (?:fin|a (?:la )?disposition de)|propose|utile|indispensable|imperatif|accorde|laisse)\b|y a|y aura|s'agit|s'agira|convient|conviendra|faut|faudra|faudrait|appartient|incombe|revient|importe|suffit|existe|en (?:va|est|sera)\b)/;
+/** La phrase sans la liaison ni le complément qui l'ouvrent : « En cas de départ, nous attendons un remplaçant » → « nous attendons un remplaçant ». */
+export const core = (norm: string): string => {
+  let s = norm.replace(LINK, '');
+  for (let i = 0; i < 2; i++) s = s.replace(OPENING, '');
+  return s;
+};
 /** Noms courants qui sont aussi des verbes au présent : « Région Azure France Centre imposée ». Ils ne valent verbe que suivis de ce qui suit un verbe. */
 const HOMOGRAPH =
   /^(?:centre|guide|liste|note|offre|compte|marque|demande|commande|charge|recherche|controle|base|cadre|programme|lutte|place|visite|forme|sauvegarde|mesure|source|adresse|figure|masse|trace|reste|montre|groupe|date|copie|facture|reserve|garde|borne|cible|code|cote|echange|interface|cause|cache|poste|porte|type|filtre|titre|test|teste|site|classe|cloture|collecte|relance|livre|conseil|entree|envoi|ferme|finance|fiche|image|implante|installe|libre|maitrise|manque|maquette|marche|modele|pilote|plage|point|pointe|prime|projet|propre|publique|rapide|regle|relie|risque|route|signale|simule|somme|structure|suite|support|supporte|taxe|telephone|terme|traite|transfert|transporte|unique|usage|valide|veille|vente|zone)$/;
@@ -58,14 +68,14 @@ const PRONOUN_BEFORE = /^(?:il|elle|ils|elles|qui|on|nous|vous|ne|n|se|s|y|lui|e
 
 /* ---------- Sujets ---------- */
 const PROVIDER_HEAD =
-  /^(?:(?:le|la|l'|les|chaque|tout|tous les|un|une|son|ses|leurs?|votre|vos)\s?)?(?:futur\w* |meme )?(?:titulaires?|prestataires?|attributaires?|fournisseurs?|cocontractants?|mainteneurs?|infogereurs?|hebergeurs?|integrateurs?|editeur retenu|intervenants?|consultants?|equipe (?:projet|proposee|dediee|du (?:titulaire|prestataire)|d'intervention|de (?:realisation|maintenance|support))|personnel (?:du (?:titulaire|prestataire)|affecte)|societe retenue|vous)\b(?! (?:actuel|sortant|en place|precedent|historique))/;
+  /^(?:(?:le|la|l'|les|chaque|tout|tous les|un|une|son|ses|leurs?|votre|vos)\s?)?(?:futur\w* |meme )?(?:titulaires?|prestataires?|attributaires?|fournisseurs?|cocontractants?|mainteneurs?|infogereurs?|hebergeurs?|integrateurs?|editeur retenu|intervenants?|consultants?|equipe (?:projet|proposee|dediee|du (?:titulaire|prestataire)|d'intervention|de (?:realisation|maintenance|support))|personnel (?:du (?:titulaire|prestataire)|affecte)|societe retenue|vous)\b(?! (?:actuel|sortant|en place|precedent|historique))|^(?:votre|vos) (?:equipes?|chefs?|consultants?|intervenants?|developpeurs?|interlocuteurs?|personnels?|techniciens?|solution|support|hebergeur|agences?|outils?|prix|tarifs?)\b/;
 /** Métiers demandés en régie : ce qu'une phrase leur prête est la mission elle-même. */
 const JOB =
-  /^(?:(?:le|la|l'|les|chaque|cette|ce|un|une|notre|nos|l'un d\w+)\s?)?(?:developpeurs?|ingenieurs?|architectes?|chefs? de projets?|product owners?|scrum masters?|administrateurs?|techniciens?|testeurs?|recetteurs?|coordinateurs?|superviseurs?|charges? de (?:recette|projets?|deploiement|support)|gestionnaires? (?:applicati|d'application|de (?:configuration|changement|incident|parc))|analystes?|experts?|devops|dba|tech leads?|data (?:engineers?|scientists?|analysts?)|profils?|candidat retenu|personne|ressources?)\b/;
+  /^(?:(?:le|la|l'|les|chaque|cette|ce|un|une|notre|nos|l'un d\w+)\s?)?(?:futur\w* )?(?:responsables? (?:de (?:service|compte|projet|mission|contrat)|du (?:projet|service|contrat)|techniques?|operationnels?)|directeurs? de (?:projet|programme|compte)|developpeurs?|ingenieurs?|architectes?|chefs? de projets?|product owners?|scrum masters?|administrateurs?|techniciens?|testeurs?|recetteurs?|coordinateurs?|superviseurs?|charges? de (?:recette|projets?|deploiement|support)|gestionnaires? (?:applicati|d'application|de (?:configuration|changement|incident|parc))|analystes?|experts?|devops|dba|tech leads?|data (?:engineers?|scientists?|analysts?)|profils?|candidat retenu|personne|ressources?)\b/;
 const CLIENT_HEAD =
   /^(?:(?:notre|nos) [a-z]|(?:(?:le|la|l'|les|ses|son|sa|chaque)\s?)?(?:(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|\d+) )?(?:present )?(?:clients?|acheteurs?|maitre d'ouvrage|maitrise d'ouvrage|moa\b|pouvoir adjudicateur|entite adjudicatrice|administration|collectivite|communaute|agglomeration|intercommunalite|conseil (?:departemental|regional|municipal)|commune|ville|mairie|metropole|region|departement|regie|banque|cooperative|mutuelle|syndicat|dsi\b|direction\w*|etablissements?|groupe|societe|entreprise|port|hopital|hopitaux|centre hospitalier|universite|office|agence|caisse|chambre|ministere|service (?:informatique|achats|juridique|marches)|services (?:informatiques|internes|techniques)|equipes? (?:internes?|informatiques?|metiers?|en place|actuelles?)|equipe\b(?! (?:projet|proposee|dediee|du (?:titulaire|prestataire)|d'intervention|de (?:realisation|maintenance|support)))|usines?|magasins?|agences?|salaries|collaborateurs|nous|on|je|j')\b)/;
 const PROCEDURE_HEAD =
-  /^(?:(?:le|la|l'|les|chaque|toute?|tous les|toutes les|un|une|aucune?|cette|ce|ces)\s?)?(?:present\w* )?(?:offres?|plis?|candidatures?|candidats?|soumissionnaires?|consultation|procedure|appel d'offres|dossiers? (?:de (?:consultation|candidature|reponse)|est (?:telechargeable|disponible|remis))|variantes?|negociations?|jury|commission|groupements?|marche|contrat|accord-cadre|lots(?! \w+ (?:livres|testes))|entretiens?|auditions?|attribution|analyse des offres|notation|criteres?|prix|tarifs|factur\w+|paiements?|reglements?|interets?|avances?|acomptes?|retenue de garantie|delai (?:global )?de paiement)\b/;
+  /^(?:(?:le|la|l'|les|chaque|toute?|tous les|toutes les|un|une|aucune?|cette|ce|ces)\s?)?(?:present\w* )?(?:offres?|plis?|candidatures?|candidats?|soumissionnaires?|consultation(?! (?:d'une? |des |de (?:ses|leurs?) ))|procedure|appel d'offres|dossiers? (?:de (?:consultation|candidature|reponse)|est (?:telechargeable|disponible|remis))|variantes?|negociations?|jury|commission|groupements?|marche|contrat|accord-cadre|lots(?! \w+ (?:livres|testes))|entretiens?|auditions?|attribution|analyse des offres|notation|criteres?|prix|tarifs|factur\w+|paiements?|reglements?|interets?|avances?|acomptes?|retenue de garantie|delai (?:global )?de paiement)\b/;
 const DOCUMENT_HEAD =
   /^(?:(?:le|la|l'|les|ce|cette|ces|cet)\s?)?(?:present\w* )?(?:(?:projet|demarche|operation|programme|initiative|besoin|objectifs?|enjeux?|ambition|contexte|chantier)\b(?! (?:est (?:pilote|conduit|decoupe)|comprend))|documents?\b(?! (?:techniques?|sont remis|d'exploitation))|cahier\b|tableaux? (?:suivant|ci-)|annexes?|travaux de (?!(?:developpement|integration|maintenance|migration|reprise|mise|parametrage|recette))[a-z]+|articles?|chapitres?|sections?|paragraphes?|chiffres?|volumes?|volumetries?|estimations?|elements? (?:suivants|ci-)|liste (?:suivante|ci-)|schema|figure|glossaire|sommaire|message|courriel)\b/;
 /** Complément placé en tête de phrase : « À l'échéance, », « Avant leur arrivée, », « En cas de perte d'une salle, ». */
@@ -96,6 +106,8 @@ export function voiceOf(
     [...raw.matchAll(/\p{L}+é(?:e|s|es)?(?!\p{L})/gu)].map((m) => normalize(m[0])).filter((w) => !/^(?:re)?cree$|^agree$|^supplee$/.test(w)),
   );
   let norm = source.replace(/^\s*[a-z]{1,6}[-_. ]?\d{1,4}(?:[.-]\d{1,3})*\s*[:.)–-]\s*/, '').trim();
+  // « Soumise à redevance » : sans accent, la préposition se confond avec l'auxiliaire. La phrase d'origine tranche.
+  const auxiliary = !raw || /(?<!\p{L})a(?!\p{L})/iu.test(raw);
   norm = norm.replace(LINK, '');
   for (let i = 0; i < 2; i++) norm = norm.replace(OPENING, '');
   const t = words(norm);
@@ -128,7 +140,7 @@ export function voiceOf(
     const w = t[i]!,
       prev = t[i - 1] ?? '',
       next = t.slice(i + 1).find((x) => !ADVERB.test(x)) ?? '';
-    if (/^(?:qui|que|qu|dont)$/.test(w) && i > 0) {
+    if (/^(?:qui|que|qu|dont|auquel|auxquels|auxquelles|laquelle|lequel|lesquels|lesquelles|duquel|desquels|desquelles)$/.test(w) && i > 0) {
       skip++;
       continue;
     }
@@ -140,8 +152,22 @@ export function voiceOf(
     else if (/^(?:est|sont)$/.test(w)) {
       // « A été », « est resté » : l'état présent se lit sur le participe ou l'adjectif qui suit.
       tense = PARTICIPLE.test(next) && !ADJECTIVE.test(next) ? 'passif' : 'etat';
-    } else if (/^(?:a|ont)$/.test(w) && i > 0 && !/^(?:jusqu'?|quant|grace|face|suite|conformement|par rapport)$/.test(prev)) {
+    } else if (
+      /^(?:a|ont)$/.test(w) &&
+      (w === 'ont' || auxiliary) &&
+      i > 0 &&
+      !/^(?:jusqu'?|quant|grace|face|suite|conformement|par rapport)$/.test(prev)
+    ) {
       if (/^(?:lieu|pour|acces|vocation|la|le|une?|des|les|trait)$/.test(t[i + 1] ?? '') && w === 'ont') tense = 'present';
+      else if (
+        i < 8 &&
+        !/^(?:h|\d+)$/.test(prev) &&
+        /^(?:\d+|deux|trois|quatre|cinq|six|sept|huit|neuf|dix(?:-[a-z]+)?|onze|douze|quinze|vingt|trente|quarante|cinquante)$/.test(
+          t[i + 1] ?? '',
+        ) &&
+        /^(?:ans?|annees?|mois)$/.test(t[i + 2] ?? '')
+      )
+        tense = 'etat';
       else if (
         /^(?:lieu|vocation|acces|trait)$/.test(t[i + 1] ?? '') ||
         (t[i + 1] === 'pour' && /^(?:objet|objectif|mission|but|role|vocation)$/.test(t[i + 2] ?? ''))
@@ -166,7 +192,11 @@ export function voiceOf(
       (!HOMOGRAPH.test(w) ||
         DETERMINER.test(t[i + 1] ?? '') ||
         ADVERB.test(t[i + 1] ?? '') ||
-        /^(?:\d|que$|qu$|l$|d$|jusqu|chaque|son|sa|ses|par$|lors$|dans$|leur)/.test(t[i + 1] ?? '')) &&
+        /^(?:\d|que$|qu$|l$|d$|jusqu|chaque|son|sa|ses|par$|lors$|dans$|leur)/.test(t[i + 1] ?? '') ||
+        (w === 'reste' &&
+          /^(?:disponible|accessible|ouvert|valable|inchange|applicable|acti[fv]|joignable|operationnel|au$|sous$|proprietaire|libre|responsable|tenue?$|due?$|acquis)/.test(
+            next,
+          ))) &&
       (!DETERMINER.test(prev) || (/^(?:le|la|les|l|en|et)$/.test(prev) && PRONOUN_BEFORE.test(t[i - 2] ?? '') && i > 1))
     )
       tense = 'present';
@@ -210,13 +240,32 @@ const SOLUTION =
     /^(?:(?:le|la|l'|les|chaque|cette|ce)\s?)?(?:futur\w* |nouvel\w* )?(?:solution|plateforme|portail|application|logiciel|outil|progiciel|systeme(?! d'information)|modules?|interfaces?|moteur|api|base|infrastructure cible|architecture)\b/,
   FLOW =
     /\b(?:recoi(?:t|vent)|traite(?:nt)?|gere(?:nt)?|transporte(?:nt)?|delivre(?:nt)?|produi(?:t|sent)|transforme(?:nt)?|accueille(?:nt)?|distribue(?:nt)?|instrui(?:t|sent)|edite(?:nt)?|sui(?:t|vent)) (?:chaque [a-z]+ |environ |pres de |plus de |en moyenne |quelque )*\d/;
+/** « Le service de santé réalise environ 2 900 visites par an ». */
+const YEARLY =
+  /\b(?:environ|pres de|plus de|en moyenne|quelque) \d[\d ]*(?:[.,]\d+)? [a-z][^.;]{2,50}\b(?:par|chaque) (?:an|annee|mois|semaine|jour)\b/;
 /** « Le parc comprend 164 serveurs » mesure ; « la solution comprend trois modules » demande. */
 const ESTATE =
   /^(?:le |la |l'|les |notre |nos |son |sa |ses )?(?:parc|infrastructure|systeme d'information|perimetre|patrimoine|reseau|environnement|portefeuille|flotte|activite|territoire|magasins?|sites?|usines?)\b/;
 /** Le présent vaut-il obligation ? Seulement hors du contexte et de la procédure, pour une chose attendue ou pour le prestataire. */
 export function binds(v: Voice | null, norm: string): boolean {
   if (!v || v.tense === 'passe' || v.tense === 'conditionnel' || v.tense === 'pouvoir') return false;
+  // « Chaque établissement est raccordé par deux liaisons » : le client subit l'action, le prestataire la mène.
+  if (
+    v.subject === 'client' &&
+    v.tense === 'passif' &&
+    /^(?:est|sont) (?:raccord|equip|reli|connect|form|accompagn|supervis|desserv|migr|alert|averti|prevenu)[a-z]*$/.test(v.verb) &&
+    !/\b(?:aujourd'hui|actuellement|deja|depuis|par (?:nos|notre|ses|son|leurs?) )/.test(norm)
+  )
+    return true;
   if (v.subject === 'client' || v.subject === 'document' || v.subject === 'procedure') return false;
+  // « Ce module remplace les classeurs », « les référents forment leurs collègues » : ce qui change chez le client, sans travail demandé.
+  if (
+    /^(?:remplace(?:nt)?|constitue(?:nt)?|correspond(?:ent)?|vise(?:nt)?|represente(?:nt)?)$/.test(v.verb) ||
+    (/^(?:forment|accompagnent|aident|assistent|encadrent|animent)$/.test(v.verb) &&
+      !JOB.test(v.who) &&
+      /\bleurs? (?:collegues|equipes?|pairs)\b/.test(norm))
+  )
+    return false;
   if (v.subject === 'prestataire')
     return (
       !/^(?:est|sont) (?:informee?s?|avertie?s?|remuneree?s?|payee?s?|reglee?s?|indemnisee?s?|libres?|autorisee?s?|convoquee?s?|invitee?s?|dispensee?s?|accompagnee?s?)$/.test(
@@ -231,7 +280,9 @@ export function binds(v: Voice | null, norm: string): boolean {
   if (/^(?:est|sont) (?:utilise|employe|consulte|frequente|visite)/.test(v.verb) && /\bpar (?:environ |pres de |plus de |quelque )?\d/.test(norm))
     return false;
   if (/telechargeable|(?:est|sont) disponibles? (?:sur|aupres)/.test(norm) && /\b(?:dossier|documents?|pieces?)\b/.test(v.who)) return false;
-  if ((MEASURE.test(norm) || FLOW.test(norm)) && !SOLUTION.test(v.who)) return false;
+  if ((MEASURE.test(norm) || FLOW.test(norm) || (v.tense === 'present' && YEARLY.test(norm))) && !SOLUTION.test(v.who)) return false;
+  // « Environ 1 900 utilisateurs se connectent chaque jour » : un sujet compté décrit une activité.
+  if (v.tense === 'present' && /^(?:environ|pres de|plus de|quelque|\d)/.test(v.who)) return false;
   if (
     ESTATE.test(v.who) &&
     /\d|\b(?:deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|quinze|vingt)\b/.test(norm) &&

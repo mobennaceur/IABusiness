@@ -44,10 +44,11 @@ const base = (c: Ctx<any, any>, vue: string, q: Q) =>
   );
 const change = (now: number, before: number): number | null => (before ? round((now - before) / before, 3) : null);
 
-/* ---------- Direction générale ---------- */
-async function direction(c: Ctx<any, Q>) {
-  const vue = c.user.permissions.has('pilotage.global') ? 'global' : 'division',
-    d = await base(c, vue, c.query),
+/* ---------- Direction générale, et la même vue réduite aux affaires d'un commercial ---------- */
+async function direction(c: Ctx<any, Q>, own = false) {
+  const d = await (own
+      ? base(c, 'personnel', { ...c.query, division: undefined, commercial: c.user.id })
+      : base(c, c.user.permissions.has('pilotage.global') ? 'global' : 'division', c.query)),
     by = new Map<string, any>(d.affairs.map((a: any) => [a.id, a])),
     live = [...d.sets.open, ...d.sets.waiting].map((id: string) => by.get(id)).filter((a: any) => a.state === 'active'),
     chances = c.host.tenant.features.has('predictif')
@@ -72,6 +73,7 @@ async function direction(c: Ctx<any, Q>) {
         owner: a.owner,
         stepLabel: a.stepLabel,
         stage: a.stage,
+        consultationType: a.consultationType,
         dueAt: a.dueAt,
         submittedAt: a.submittedAt,
         level: a.level,
@@ -416,7 +418,16 @@ export const boardRoutes: Route[] = [
     summary: 'Vue de la direction : activité, statuts, montants, prévisions',
     access: { profil: ['pilotage.global', 'pilotage.division'] },
     query,
-    handler: direction,
+    handler: (c) => direction(c),
+  }),
+  route({
+    method: 'GET',
+    path: '/pilotage/commercial',
+    tag,
+    summary: 'Vue d’un commercial : les affaires qu’il porte, leurs montants, leurs résultats, ce qu’elles attendent',
+    access: { profil: ['affaire.creer'] },
+    query,
+    handler: (c) => direction(c, true),
   }),
   route({
     method: 'GET',

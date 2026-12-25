@@ -129,7 +129,7 @@ function Board({ d, table, onTable, onFilter }: { d: any; table: boolean; onTabl
       : []),
     ...(d.costs && k.marginRate !== null
       ? [
-          ['Marge des chiffrages approuvés', pct(k.marginRate, 1), `pondérée, sur ${k.marginKnown} affaires`] as [
+          ['Marge des chiffrages approuvés', pct(k.marginRate, 1), `pondérée, sur ${plural(k.marginKnown, 'affaire')}`] as [
             string,
             React.ReactNode,
             React.ReactNode,
@@ -196,7 +196,7 @@ function Board({ d, table, onTable, onFilter }: { d: any; table: boolean; onTabl
           </Section>
         )}
       </div>
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         <Section
           title="Affaires ouvertes par étape"
           intro={d.seePrice ? 'Chaque affaire est nommée par son client. Le montant chiffré figure à droite.' : undefined}
@@ -249,10 +249,7 @@ function Board({ d, table, onTable, onFilter }: { d: any; table: boolean; onTabl
           )}
         </Section>
       </div>
-      <Section
-        title="Repères"
-        intro={`Sur la période, comparée à celle du ${formatDay(was.from, 'court')} au ${formatDay(was.to, 'court')} quand elle a des données.`}
-      >
+      <Section title="Repères" intro={`Sur la période, comparée à celle du ${formatDay(was.from)} au ${formatDay(was.to)} quand elle a des données.`}>
         <div className="gap-x-12 md:columns-2">
           {marks.map(([l, v, note]) => (
             <div key={l} className="break-inside-avoid">
@@ -304,7 +301,7 @@ function Board({ d, table, onTable, onFilter }: { d: any; table: boolean; onTabl
         </Section>
       )}
       <Breakdown d={d} onFilter={onFilter} />
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid gap-5 xl:grid-cols-2">
         <Section title="Contributions par personne">
           {d.people.length ? (
             <Scroll>

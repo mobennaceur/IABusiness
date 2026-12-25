@@ -3,7 +3,7 @@ import { formatDay, today, dayOf } from '@shared/dates.ts';
 import { OPEN_STAGES } from '@shared/domain.ts';
 import type { AffairRow } from './kernel/access.ts';
 import type { Db } from './kernel/db.ts';
-import { notify } from './kernel/notify.ts';
+import { demand, notify } from './kernel/notify.ts';
 import { healthOf, loadPlan, pendingApprovals, peopleNames, thresholds } from './modules/common.ts';
 
 export async function sendAlerts(db: Db): Promise<number> {
@@ -40,7 +40,7 @@ export async function sendAlerts(db: Db): Promise<number> {
         kind: 'alerte',
         title: x.title,
         body: `${a.reference}, ${a.clientName}. ${x.detail}`,
-        link: x.kind === 'validation' ? `/validations?demande=${x.objectId}` : `${link(x.tab)}${task ? `?tache=${task.id}` : ''}`,
+        link: x.kind === 'validation' ? demand(x.objectId!) : `${link(x.tab)}${task ? `?tache=${task.id}` : ''}`,
         affairId: a.id,
         dedupe: `alerte-${a.id}-${x.kind}-${x.objectId ?? ''}-${now}`,
       });

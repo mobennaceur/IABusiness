@@ -97,7 +97,7 @@ export async function dashboard(c: Ctx<any, z.output<typeof filters>>): Promise<
   const tasks = ids.length
     ? (
         await c.db.q<any>(
-          `select t.id, t.affair_id, t.code, t.title, t.status, t.start_on, t.due_on, t.effort_days, t.progress, t.assignee_id, t.activity_id, t.validated_at, t.completed_at, u.first_name, u.last_name, x.name as activity, x.color, coalesce(x.division_id, a.division_id) as division_id, coalesce(z.name, y.name) as division from tasks t join affairs a on a.id = t.affair_id left join users u on u.id = t.assignee_id left join activities x on x.id = t.activity_id left join divisions z on z.id = x.division_id left join divisions y on y.id = a.division_id where t.affair_id = any($1::text[]) and t.kind <> 'jalon' and t.status <> 'annulee' and ($2::text[] is null or t.activity_id = any($2::text[])) and ($3::text is null or t.assignee_id = $3)`,
+          `select t.id, t.affair_id, t.code, t.title, t.status, t.start_on, t.due_on, t.effort_days, t.progress, t.assignee_id, t.activity_id, t.validated_at, t.completed_at, t.priority, t.blocked_reason, u.first_name, u.last_name, u.photo_key is not null as photo, x.name as activity, x.color, coalesce(x.division_id, a.division_id) as division_id, coalesce(z.name, y.name) as division from tasks t join affairs a on a.id = t.affair_id left join users u on u.id = t.assignee_id left join activities x on x.id = t.activity_id left join divisions z on z.id = x.division_id left join divisions y on y.id = a.division_id where t.affair_id = any($1::text[]) and t.kind <> 'jalon' and t.status <> 'annulee' and ($2::text[] is null or t.activity_id = any($2::text[])) and ($3::text is null or t.assignee_id = $3)`,
           [ids, scopeAct, onlyMe],
         )
       ).filter((t) => t.assigneeId === c.user.id || !mineOnly(t.affairId))
@@ -142,6 +142,16 @@ export async function dashboard(c: Ctx<any, z.output<typeof filters>>): Promise<
     load.set(key, row);
     byDiv.set(dv.key, dv);
   }
+  const held = new Set(
+      ids.length
+        ? (
+            await c.db.q<{ affairId: string }>(`select distinct affair_id from approvals where affair_id = any($1::text[]) and status = 'en_cours'`, [
+              ids,
+            ])
+          ).map((x) => x.affairId)
+        : [],
+    ),
+    affairOf = new Map(all.map((a) => [a.id as string, a]));
   const versions = ids.length
       ? await c.db.q<any>(
           `select v.deliverable_id, v.status, v.version, v.decided_at from deliverable_versions v join deliverables d on d.id = v.deliverable_id join tasks t on t.id = d.task_id where d.affair_id = any($1::text[]) and v.decided_at is not null and ($2::text[] is null or t.activity_id = any($2::text[])) and ($3::text is null or t.assignee_id = $3)`,
@@ -430,21 +440,28 @@ export async function dashboard(c: Ctx<any, z.output<typeof filters>>): Promise<
         lost: decided.filter((a) => a.outcome === 'perdue'),
         dropped,
         qualification: open.filter((a) => a.stage === 'qualification'),
+        approval: open.filter((a) => held.has(a.id)),
+        deposit: open.filter((a) => a.stage === 'remise' && !a.submittedAt),
       }).map(([k, l]) => [k, (l as any[]).map((a) => a.id)]),
     ),
-    taskList: live
-      .filter((t) => late.includes(t) || t.status === 'a_valider' || t.status === 'bloquee')
-      .slice(0, 300)
+    // Contributions encore attendues, la plus proche d'abord. Au-delà de 500, la liste s'arrête et l'écran le dit.
+    taskList: [...live]
+      .sort((x, y) => (x.dueOn ?? '9').localeCompare(y.dueOn ?? '9'))
+      .slice(0, 500)
       .map((t) => ({
         id: t.id,
         affairId: t.affairId,
-        code: t.code,
+        affair: affairOf.get(t.affairId)!.name,
+        client: affairOf.get(t.affairId)!.client.name,
         title: t.title,
         status: t.status,
+        priority: t.priority,
+        progress: t.progress,
+        blockedReason: t.blockedReason,
         dueOn: t.dueOn,
         late: late.includes(t),
         activity: t.activity,
-        assignee: t.assigneeId ? fullName(t) : null,
+        assignee: t.assigneeId ? { id: t.assigneeId, firstName: t.firstName, lastName: t.lastName, photo: t.photo } : null,
       })),
     affairs: all.map((a) => ({
       id: a.id,

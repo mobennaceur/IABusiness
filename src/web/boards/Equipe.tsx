@@ -68,7 +68,7 @@ function Content({ d, f }: { d: any; f: BoardFilters }) {
               value={all ? c.done / all : null}
               label="Validées"
               text={all ? `${Math.round((c.done / all) * 100)} %` : 'n.d.'}
-              title={`${c.done} contributions validées sur ${all}`}
+              title={`${plural(c.done, 'contribution validée', 'contributions validées')} sur ${all}`}
             />
             <div className="min-w-44 flex-1">
               <Row label="Ouvertes" onPick={() => open('Contributions ouvertes', (t) => t.status !== 'validee')}>
@@ -276,7 +276,7 @@ function Content({ d, f }: { d: any; f: BoardFilters }) {
                       </td>
                       <td className="text-gris">
                         {s.affairs.slice(0, 3).join(', ')}
-                        {s.affairs.length > 3 && ` et ${s.affairs.length - 3} autres`}
+                        {s.affairs.length > 3 && ` et ${plural(s.affairs.length - 3, 'autre')}`}
                       </td>
                       <td>
                         {s.holders.length ? (

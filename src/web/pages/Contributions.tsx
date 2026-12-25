@@ -54,6 +54,7 @@ export function Contributions() {
       );
     }, [q.data, p]),
     now = today(),
+    marks = rows.filter((t) => t.kind === 'jalon').length,
     ready = rows.filter((t) => t.status === 'a_valider'),
     rest = rows.filter((t) => t.status !== 'a_valider'),
     bands: [string, any[]][] = [
@@ -68,7 +69,7 @@ export function Contributions() {
         title="Tâches"
         intro={
           q.data
-            ? `${plural(rows.length, 'contribution')}${g('statut') ? '' : ' à terminer'} sur ${plural(new Set(rows.map((t) => t.affair.id)).size, 'affaire')}.`
+            ? `${plural(rows.length - marks, 'contribution')}${marks ? ` et ${plural(marks, 'jalon')}` : ''}${g('statut') ? '' : ' à terminer'} sur ${plural(new Set(rows.map((t) => t.affair.id)).size, 'affaire')}.`
             : ' '
         }
       >

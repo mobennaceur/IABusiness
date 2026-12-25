@@ -10,7 +10,7 @@ import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
-import { notify } from '../kernel/notify.ts';
+import { notify, settle } from '../kernel/notify.ts';
 import { route, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { orRules } from './ai/gateway.ts';
@@ -252,6 +252,7 @@ export const qualityRoutes: Route[] = [
             body: `${f.problem} Motif ${ofName(who)} : ${b.note}`,
             link: `/affaires/${c.affair.id}/audit`,
             affairId: c.affair.id,
+            awaits: `anomalie:${f.id}`,
           },
           c.user.id,
         );
@@ -291,6 +292,7 @@ export const qualityRoutes: Route[] = [
           );
       }
       if (b.status === 'modifiee' && !b.text) throw invalid('Indiquez la correction retenue.');
+      await settle(c.db, `anomalie:${f.id}`);
       let taskId = f.taskId as string | null;
       if (b.createTask && ['acceptee', 'modifiee'].includes(b.status) && !taskId) {
         const link =

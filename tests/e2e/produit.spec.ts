@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadFonts, Pdf } from '../../src/engine/pdf.ts';
-import { expect, HOME, openTab, ready, step, test } from './appli.ts';
+import { expect, inWords, HOME, openTab, ready, step, test } from './appli.ts';
 
 const asset = async (p: string) => new Uint8Array(await readFile(join(process.cwd(), 'public', p)));
 async function pdfFile(name: string, lines: string[]): Promise<string> {
@@ -176,7 +176,7 @@ test('un administrateur ajoute une étape au workflow, le simule, le publie, et 
   await page.getByRole('button', { name: 'Saisir à la main' }).click();
   await page
     .getByLabel(/^Demande du client/)
-    .fill('Bonjour, nous cherchons un prestataire pour la maintenance de nos applications. Réponse attendue le 15 mars 2027 à 12h00.');
+    .fill(`Bonjour, nous cherchons un prestataire pour la maintenance de nos applications. Réponse attendue le ${inWords(80)} à 12h00.`);
   await page.getByLabel('Nom de l’affaire').fill('Maintenance des applications de gestion');
   await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Habitat Meridia' });
   await page.getByRole('radiogroup', { name: 'Type d’offre' }).getByRole('radio', { name: /MCO/ }).click();
@@ -259,7 +259,7 @@ test('une licence de plus annonce son coût avant d’être attribuée', async (
   await expect(page.getByText('26 licences actives')).toBeVisible();
   await page.getByRole('link', { name: 'Voir l’abonnement' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText(/Abonnement/);
-  await expect(page.getByText(/F2026-\d{5}/).first()).toBeVisible();
+  await expect(page.getByText(/F20\d\d-\d{5}/).first()).toBeVisible();
 });
 test('l’exploitant ouvre une entreprise, isolée des autres, et suit ses factures', async ({ browser }) => {
   test.setTimeout(220_000);

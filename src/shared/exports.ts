@@ -15,6 +15,7 @@ export type ExportKey =
   | 'plan'
   | 'dossier'
   | 'direction'
+  | 'commercial'
   | 'equipe'
   | 'travail'
   | 'portefeuille'
@@ -64,6 +65,12 @@ export const EXPORTS: Record<ExportKey, ExportDef> = {
     help: 'Activité, statuts, taux de réussite, montants et prévisions',
     formats: ['pdf', 'pptx', 'docx', 'xlsx'],
     permission: ['pilotage.global', 'pilotage.division'],
+  },
+  commercial: {
+    label: 'Tableau de bord commercial',
+    help: 'Mes affaires : statuts, résultats, montants, prévisions et remises à surveiller',
+    formats: ['pdf', 'pptx', 'docx', 'xlsx'],
+    permission: ['affaire.creer'],
   },
   equipe: {
     label: 'Tableau de bord d’activité',

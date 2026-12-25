@@ -80,7 +80,7 @@ export function Users() {
       extra = f?.add?.netCents ?? 0;
     const body = u.licensed
       ? `${name(u)} ne pourra plus ouvrir l’application. Son travail reste en place. La période en cours reste due ; la facture suivante compte une licence de moins.`
-      : `${name(u)} pourra ouvrir l’application. ${extra > 0 ? `${cents(extra)} HT pour les ${f.add.days} jours qui restent, puis ` : ''}${cents(f?.unitCents ?? 1500)} HT par mois.`;
+      : `${name(u)} pourra ouvrir l’application. ${extra > 0 ? `${cents(extra)} HT pour ${f.add.days > 1 ? `les ${f.add.days} jours qui restent` : 'le jour qui reste'}, puis ` : ''}${cents(f?.unitCents ?? 1500)} HT par mois.`;
     if (
       (await ask({
         title: u.licensed ? `Retirer la licence ${ofName(name(u))}` : `Attribuer une licence à ${name(u)}`,

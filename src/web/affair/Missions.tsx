@@ -271,7 +271,7 @@ function Mission({ m, manage, onEdit }: { m: any; manage: boolean; onEdit(): voi
         <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-filet pt-3 sm:grid-cols-3 lg:grid-cols-6">
           <Fact label="Postes">{m.headcount}</Fact>
           <Fact label="Ancienneté">
-            {[m.minYears ? `${m.minYears} ans` : null, m.seniority ? SENIORITIES[m.seniority as Seniority].toLowerCase() : null]
+            {[m.minYears ? plural(m.minYears, 'an') : null, m.seniority ? SENIORITIES[m.seniority as Seniority].toLowerCase() : null]
               .filter(Boolean)
               .join(', ') || null}
           </Fact>

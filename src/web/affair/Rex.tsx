@@ -61,7 +61,7 @@ function Form({ d }: { d: any }) {
       >
         <div className="space-y-5">
           {d.fields.map((f: any) => (
-            <Field key={f.key} label={f.label} optional={!f.required} hint={f.help}>
+            <Field key={f.key} label={f.label} optional={edit && !f.required} hint={edit ? f.help : undefined}>
               {(id) =>
                 !edit ? (
                   <div id={id} className="max-w-[76ch] text-sm">
@@ -101,8 +101,14 @@ function Form({ d }: { d: any }) {
             <div>
               <dt className="text-xs text-gris">Charge de réponse</dt>
               <dd className="font-medium">
-                {num(d.bid.actual)} j passés, {num(d.bid.estimated)} j estimés
-                {d.bid.estimated ? <span className="font-normal text-gris">, {pct(d.bid.actual / d.bid.estimated - 1)} d’écart</span> : ''}
+                {d.bid.actual || d.bid.estimated ? (
+                  <>
+                    {num(d.bid.actual)} j passés, {num(d.bid.estimated)} j estimés
+                    {d.bid.estimated ? <span className="font-normal text-gris">, {pct(d.bid.actual / d.bid.estimated - 1)} d’écart</span> : ''}
+                  </>
+                ) : (
+                  <span className="font-normal text-gris">Non suivie dans l’application</span>
+                )}
               </dd>
             </div>
             <div>

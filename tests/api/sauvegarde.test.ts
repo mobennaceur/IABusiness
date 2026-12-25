@@ -8,7 +8,7 @@ import { verifyJournal } from '../../src/api/kernel/journal.ts';
 import { sweepTransfers } from '../../src/api/modules/backup.ts';
 import { provisionTenant } from '../../src/api/modules/platform/provision.ts';
 import { backupOf, restoreFrom, rewrite, sendArchive } from '../archive.ts';
-import { bench, refusal, type Bench } from '../banc.ts';
+import { AFFAIRS, bench, refusal, type Bench } from '../banc.ts';
 
 let b!: Bench;
 const PASSWORD = 'Peuplier-au-bord-du-lac-7';
@@ -41,7 +41,7 @@ it('restaure le contenu à l’identique, sans effacer ce que le journal a noté
     bytes = await backupOf(b, admin),
     files = await b.db.q<any>(CITED),
     log = await n('audit_log');
-  await b.db.q(`delete from affairs where reference like '%012'`);
+  await b.db.q(`delete from affairs where name = $1`, [AFFAIRS['012']]);
   await b.db.q(`update clients set name = 'Altéré' where name = (select min(name) from clients)`);
   await b.db.q(`delete from blobs where key = (select blob_key from document_versions limit 1)`);
   await admin.post('/clients', { name: 'Ajouté depuis' });
@@ -99,7 +99,7 @@ it('garde les accès et les secrets en vigueur dans la même entreprise', async 
   await b.db.q(`update users set totp_secret = $2, totp_confirmed_at = now(), recovery_codes = '["h1"]' where id = $1`, [roy, await seal('CLE')]);
   const bytes = await backupOf(b, admin),
     text = new TextDecoder('latin1').decode(bytes);
-  expect(text).not.toContain('v1:');
+  expect(text).not.toMatch(/v1:[0-9a-f]{8}:/);
   await rewrite(bytes, (t) => {
     expect(JSON.stringify(t)).not.toMatch(/v1:[0-9a-f]{8}:/);
   });

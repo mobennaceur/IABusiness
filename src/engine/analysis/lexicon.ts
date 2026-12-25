@@ -705,7 +705,7 @@ export const SECTION_HINTS: [RegExp, Category][] = [
     'livrable',
   ],
   [
-    /critere|jugement|notation|attribution|comment (?:nous |on )?(?:choisi|juge|select|retien|not)|selection des (?:offres|candidats?)|evaluation des (?:offres|reponses)/,
+    /critere|jugement|notation|attribution|\bchoix (?:du |de l'|des )\s?(?:prestataire|titulaire|candidat|fournisseur|attributaire|laureat|offre)s?\b|comment (?:nous |on )?(?:choisi|juge|select|retien|not)|selection des (?:offres|candidats?)|evaluation des (?:offres|reponses)/,
     'critere',
   ],
   [
@@ -714,9 +714,12 @@ export const SECTION_HINTS: [RegExp, Category][] = [
   ],
   [/securite/, 'securite'],
   [/rgpd|\breglement(?! de (?:la )?consultation)|(?<!(?:matrice|grille|tableau|cadre|etat|fichier)s? (?:de |des )?)conformite/, 'reglementaire'],
-  [/objectif|enjeu|finalite/, 'objectif'],
   [
-    /contexte|presentation (de|du) (la|l|client|groupe|entreprise|projet)|^[\d. ]*presentation( generale)?$|introduction|preambule|situation (?:actuelle|existante|de depart)|^situation$|etat des lieux|^constats?$|existant\b|qui (?:sommes[- ]nous|est|nous sommes)|^(?:le |la |l'|notre |nos )\s?(?:groupe|societe|entreprise|etablissement|organisation|maison|metiers?|activites?|chiffres?(?: cles)?)$|a propos d|historique/,
+    /objectif|enjeu|finalite|ce que (?:nous attendons|le client attend|l'on attend) (?:du projet|de ce projet|de la demarche)|\bambitions?\b/,
+    'objectif',
+  ],
+  [
+    /contexte|presentation (de|du) (la|l|client|groupe|entreprise|projet)|^[\d. ]*presentation( generale)?$|introduction|preambule|situation (?:actuelle|existante|de depart)|^situation$|etat des lieux|^constats?$|existant\b|\bou en (?:est|sont|sommes)|\bavancement\b|point d'etape|qui (?:sommes[- ]nous|est|nous sommes)|^(?:le |la |l'|notre |nos )\s?(?:groupe|societe|entreprise|etablissement|organisation|maison|metiers?|activites?|chiffres?(?: cles)?)$|a propos d|historique/,
     'contexte',
   ],
   [
@@ -732,11 +735,11 @@ export const SECTION_HINTS: [RegExp, Category][] = [
 ];
 
 export const MANDATORY =
-  /\b(doit|doivent|devra|devront|est tenue? (de|d')|sont tenus|s'engage|obligatoire(ment|s)?|imperati(f|ve|vement|fs)|exigee?s?|est requise?|sont requis(es)?|indispensables?|primordiale?s?|imposee?s?|(est|sont) a la charge|(?<!\breste )(est|sont) a (?!noter|venir|savoir|craindre|souligner)[a-z]{3,}(?:er|ir|re)|(est|sont) demandee?s?|est attendue?|ne peu(t|vent) (etre )?(inferieure?s?|superieure?s?|exceder|depasser)|ne (depasse|excede)(nt)? pas|(le candidat|le memoire( technique)?|l'offre|la reponse|le dossier de reponse|il|elle) (joint|comporte|comprend|precise|indique|detaille|contient|presente|decrit)|sont attendu(e)?s|shall|must|il est demande|sera (hebergee?|realisee?|livree?|assuree?)|assurera|fait partie de la prestation|le prestataire (assure|remet|designe|organise|fournit|realise)|le titulaire (assure|remet|designe|organise|fournit|realise)|le candidat (presentera|fournit|remet))\b/;
+  /\b(non negociables?|doit|doivent|devra|devront|est tenue? (de|d')|sont tenus|s'engage|obligatoire(ment|s)?|imperati(f|ve|vement|fs)|exigee?s?|est requise?|sont requis(es)?|indispensables?|primordiale?s?|imposee?s?|(est|sont) a la charge|(?<!\breste )(est|sont) a (?!noter|venir|savoir|craindre|souligner)[a-z]{3,}(?:er|ir|re)|(est|sont) demandee?s?|est attendue?|ne peu(t|vent) (etre )?(inferieure?s?|superieure?s?|exceder|depasser)|ne (depasse|excede)(nt)? pas|(le candidat|le memoire( technique)?|l'offre|la reponse|le dossier de reponse|il|elle) (joint|comporte|comprend|precise|indique|detaille|contient|presente|decrit)|sont attendu(e)?s|shall|must|il est demande|sera (hebergee?|realisee?|livree?|assuree?)|assurera|fait partie de la prestation|le prestataire (assure|remet|designe|organise|fournit|realise)|le titulaire (assure|remet|designe|organise|fournit|realise)|le candidat (presentera|fournit|remet))\b/;
 export const DESIRED =
-  /^options? ?:|\b(souhait(e|ee|es|ees|able|ables)|appreci(e|ee|es|erait|ees)|pourra|pourrait|idealement|serait un plus|est un plus|(?:constitu\w+|represent\w+) un (?:plus|avantage)|un (?:(?:vrai|reel|serieux|gros|petit|grand) )?(?:atout|avantage|bonus)|un (?:vrai|reel|serieux|gros|petit) plus|de preference|prefer(?:er(?:ions|ait|ons)|ons|ence)|l'ideal (?:est|serait)|(?:aimeri|appreci?eri|serions interess|serait interess)\w*|si possible|dans la mesure du possible|(?:est|serait|sera|sont|seraient|seront) (?:bienvenue?s?|valorisee?s?|un vrai plus)|optionnel(le)?s?|en option)\b/;
+  /^options? ?:|\b((?<!\bqui (?:le |la |les |en |y )?)souhait(e|ee|es|ees|able|ables|ons|erions|erait|eraient)|appreci(?:erait|(?:e|ee|es|ees)(?! (?:au regard|au vu|sur la base|sur le|en fonction|selon|globalement|d'apres|application par)))|encouragee?s?|(?:regardee?s?|vue?s?|examinee?s?|accueillie?s?) (?:tres )?favorablement|aiderai(?:t|ent)|un plus(?=\s*(?:[,.;:)]|$))|pourra|pourrait|idealement|serait un plus|est un plus|(?:constitu\w+|represent\w+) un (?:plus|avantage)|un (?:(?:vrai|reel|serieux|gros|petit|grand) )?(?:atout|avantage|bonus)|un (?:vrai|reel|serieux|gros|petit) plus|de preference|prefer(?:er(?:ions|ait|ons)|ons|ence)|l'ideal (?:est|serait)|dans l'ideal|(?:aimeri|appreci?eri|serions interess|serait interess)\w*|(?:nous |m')\s?interesse(?:nt|rait|raient)? (?:beaucoup|fortement|particulierement|vivement)|(?:nous |me |lui )?facilit(?:erait|eraient|era) (?:la vie|les choses|la tache)|c'\s?est encore mieux|ce serait (?:bien|mieux|ideal|parfait|appreciable)|si possible|dans la mesure du possible|(?:est|serait|sera|sont|seraient|seront) (?:bienvenue?s?|valorisee?s?|un vrai plus)|(?<!\b(?:tranches?|prestations?|lots?|parties?) )optionnel(le)?s?|en option)\b/;
 export const ELIMINATORY =
-  /\b(eliminatoires?|elimination|eliminee?s?|irrecevables?|sous peine de|rejet de l'offre|sera (ecartee?|rejetee?)|seront (ecartees?|rejetees?)|non conforme sera|entrain\w+ (?:l'|la |le |son |sa |leur )?\s?(?:irrecevabilite|elimination|rejet|exclusion)|(?:est|sont|sera|seront) (?:ecartee?s?|rejetee?s?|eliminee?s?|exclue?s?|refusee?s?) (?:les |la |l'|toute |tout |toutes les |tous les )\s?(?:offres?|candidatures?|plis?|dossiers?|entreprises?|candidats?|soumissionnaires?|reponses?)|irrecevabilite|rend\w* (?:l'|son |leur |la |cette )?\s?(?:offre|candidature|reponse) (?:irreguliere|irrecevable|non conforme)|(?:plis?|offres?|candidatures?|reponses?|dossiers?)\b[^.;]{0,60}? (?:est|sont|sera|seront) (?:rejetee?s?|ecartee?s?|eliminee?s?)|(?:plis?|offres?|candidatures?|reponses?|dossiers?) [^.;]{0,60}?ne (?:est|sont|sera|seront) pas (?:examinee?s?|ouverte?s?|etudiee?s?|analysee?s?|recue?s?|retenue?s?|regardee?s?|lue?s?|admise?s?|recevables?|prise?s? en compte)|(?:est|sont|sera|seront) declaree?s? (?:irreguliere?s?|irrecevables?|inacceptables?|non conformes?|inappropriee?s?)|nous ne (?:regarder|lir|etudier|examiner|ouvrir|retiendr|traiter|accepter)ons (?:pas|aucune?)(?: [a-z]+)? (?:dossiers?|offres?|reponses?|candidatures?|plis?|propositions?|cv)|\belimine(?:nt|ra|ront)? (?:d'office )?(?:la |l'|le |toute |votre |une )\s?(?:proposition|offre|candidature|reponse|dossier|candidat)|(?:dossiers?|offres?|candidatures?|reponses?|propositions?|plis?) [^.;]{0,60}?(?:est|sont|sera|seront) (?:retournee?s?|renvoyee?s?)(?! (?:signe|complet|dument|par |au |a l|avec ))|\b(?:passe ce delai|celles?|ceux)\b[^.;]{0,80}? ne (?:est|sont|sera|seront) pas (?:examinee?s?|ouverte?s?|etudiee?s?|analysee?s?|retenue?s?|prise?s? en compte|acceptee?s?|lue?s?)|(?:candidats?|soumissionnaires?|offres?|candidatures?|entreprises?)\b[^.;]{0,90}? (?:est|sont|sera|seront) exclue?s? (?:de la (?:procedure|consultation|suite)|du (?:marche|jugement)))\b/;
+  /\b(eliminatoires?|elimination|eliminee?s?|irrecevables?|sous peine de|rejet de l'offre|sera (ecartee?|rejetee?)|seront (ecartees?|rejetees?)|non conforme sera|entrain\w+ (?:l'|la |le |son |sa |leur )?\s?(?:irrecevabilite|elimination|rejet|exclusion)|(?:est|sont|sera|seront) (?:ecartee?s?|rejetee?s?|eliminee?s?|exclue?s?|refusee?s?) (?:les |la |l'|toute |tout |toutes les |tous les )\s?(?:offres?|candidatures?|plis?|dossiers?|entreprises?|candidats?|soumissionnaires?|reponses?)|irrecevabilite|rend\w* (?:l'|son |leur |la |cette )?\s?(?:offre|candidature|reponse) (?:irreguliere|irrecevable|non conforme)|(?:plis?|offres?|candidatures?|reponses?|dossiers?)\b[^.;]{0,60}? (?:est|sont|sera|seront) (?:rejetee?s?|ecartee?s?|eliminee?s?)|(?:plis?|offres?|candidatures?|reponses?|dossiers?|propositions?|envois?)\b[^.;]{0,90}? (?:sera|seront) refusee?s?|\b(?:ecartee?s?|rejetee?s?|eliminee?s?|refusee?s?) d'office\b|\b(?:tout )?ce qui (?:arriv\w+|parvien\w+|sera (?:recu|envoye|remis)|est (?:recu|envoye|remis)) (?:apres|ensuite|en retard|trop tard|plus tard|au-dela|hors)[^.;]{0,30}(?:ne sera pas|sera) (?:regarde|lu|examine|ouvert|etudie|pris en compte|ecarte|refuse|rejete)|(?:plis?|offres?|candidatures?|reponses?|dossiers?|propositions?) [^.;]{0,150}?(?:ne |n')(?:est|sont|sera|seront) (?:donc )?pas (?:examinee?s?|ouverte?s?|etudiee?s?|analysee?s?|recue?s?|retenue?s?|regardee?s?|lue?s?|admise?s?|recevables?|prise?s? en compte)|^(?:au-dela|passe(?:e|es)? (?:ce|cette)[^,]{2,20}|hors delai|apres cette (?:date|echeance)),? (?:il|elle|ils|elles|ce|aucune?)\b[^.;]{0,30}?(?:ne |n')?(?:est|sont|sera|seront) (?:pas )?(?:examinee?s?|ouverte?s?|etudiee?s?|analysee?s?|recue?s?|retenue?s?|regardee?s?|lue?s?|accepte\w*|prise?s? en compte)|\bcondui\w+ a (?:ecarter|rejeter|eliminer|exclure) (?:l'|la |le |toute |votre )\s?(?:offre|candidature|reponse|proposition|candidat|entreprise)|^sans [^,.;]{3,60}, (?:nous |aucune? )[^.;]{0,30}\b(?:commande|offre|candidature|dossier)|(?:est|sont|sera|seront) declaree?s? (?:irreguliere?s?|irrecevables?|inacceptables?|non conformes?|inappropriee?s?)|nous ne (?:regarder|lir|etudier|examiner|ouvrir|retiendr|traiter|accepter)ons (?:pas|aucune?)(?: [a-z]+)? (?:dossiers?|offres?|reponses?|candidatures?|plis?|propositions?|cv)|\belimine(?:nt|ra|ront)? (?:d'office )?(?:la |l'|le |toute |votre |une )\s?(?:proposition|offre|candidature|reponse|dossier|candidat)|(?:dossiers?|offres?|candidatures?|reponses?|propositions?|plis?) [^.;]{0,60}?(?:est|sont|sera|seront) (?:retournee?s?|renvoyee?s?)(?! (?:signe|complet|dument|par |au |a l|avec ))|\b(?:passe ce delai|celles?|ceux)\b[^.;]{0,80}? ne (?:est|sont|sera|seront) pas (?:examinee?s?|ouverte?s?|etudiee?s?|analysee?s?|retenue?s?|prise?s? en compte|acceptee?s?|lue?s?)|(?:candidats?|soumissionnaires?|offres?|candidatures?|entreprises?)\b[^.;]{0,90}? (?:est|sont|sera|seront) exclue?s? (?:de la (?:procedure|consultation|suite)|du (?:marche|jugement)))\b/;
 
 const OWNER =
     "client|acheteur|maitre d'ouvrage|maitrise d'ouvrage|pouvoir adjudicateur|collectivite|commune|ville|metropole|region|departement|regie|banque|cooperative|mutuelle|syndicat|dsi|direction\\w*|services? (?:informatiques?|internes?|techniques?)|equipes? internes?|etablissements?|groupe|port|hopital|hopitaux|centre hospitalier|universite|office|agence|laiteries?|assurances?",
@@ -745,7 +748,7 @@ const OWNER =
 const ACTOR =
   'equipes?|services?|directions?|centre de services|agents|personnels?|techniciens|collaborateurs|poles?|cellules?|departements?|ateliers?';
 const REFUSED =
-  '(?:demandee?s?|attendue?s?|exigee?s?|requis(?:e|es)?|souhaitee?s?|prevue?s?|necessaires?|inclus(?:e|es)?|compris(?:e|es)?|concernee?s?|obligatoires?|a prevoir|a chiffrer|a fournir)';
+  '(?:demandee?s?|attendue?s?|exigee?s?|requis(?:e|es)?|souhaitee?s?|prevue?s?|necessaires?|inclus(?:e|es)?|compris(?:e|es)?|concernee?s?|repris(?:e|es)?|migree?s?|obligatoires?|a prevoir|a chiffrer|a fournir)';
 /**
  * Ce que le client écarte ou garde à sa charge : ni une exigence, ni un travail à chiffrer.
  * Une interdiction (« aucun accès direct ne sera accepté », « la sous-traitance est exclue ») reste une exigence.
@@ -766,7 +769,7 @@ export const EXCLUDED = new RegExp(
     `\\b(?:est|sont|reste(?:nt|ra|ront)?|sera|seront|demeure(?:nt|ra|ront)?) (?:deja )?(?:confiee?s?|attribuee?s?) (?:a|aux?) (?:(?:d'|l')?autres? |une? (?:autre )?|notre |nos |son |sa |ses |leurs? )\\s?(?:prestataires?|titulaires?|societes?|agences?|fournisseurs?|editeurs?|hebergeurs?|operateurs?|partenaires?|integrateurs?|cabinets?)\\b`,
     `^ce que (?:nous|on) ne [a-z]+ pas\\b`,
     `^(?:non (?:inclus|compris|demande|prevu|concerne|couvert)e?s?|exclue?s?|exclusions?|hors (?:perimetre|lot|marche|forfait)) ?:`,
-    `\\b(?:nous|on) ne (?:cherch|voul|souhait|demand|attend|veu)[a-z]* pas (?:de |d'|un |une |des )`,
+    `\\b(?:nous|on) ne (?:cherch|voul|souhait|demand|attend|veu)[a-z]* (?:pas (?:de |d'|un |une |des )|aucune? )(?!(?:interruption|coupure|perte|rupture|regression|arret|degradation|indisponibilite|retard|surcout|derive|modification|sous-traitance))`,
     `\\bexclue?s? (?:du |de la |de l'|de cette |de ce |des )\\s?(?:present |presente )?(?:${FIELD})\\b`,
     `(?<!\\b(?:tout|toute|tous|toutes) (?:les )?)\\b(?:serveurs?|applications?|sites?|postes?|bases?|modules?|etablissements?|reprise|formation|maintenance|support|hebergement|migration|materiels?|licences?|fourniture|interfaces?|environnements?|logiciels?|developpements?)\\b(?![^.;,]{0,40}\\bhors d)[^.;,]{0,60}\\b(?:est|sont|sera|seront) exclue?s?\\b`,
     `\\b(?:n'est|n'etait|ne sont|ne sera|ne seront) (?:donc |toutefois )?pas ${REFUSED}\\b`,
@@ -777,6 +780,9 @@ export const EXCLUDED = new RegExp(
     `\\b(?:n'(?:entre|entrent|entrera|entreront) pas dans|ne releve(?:nt|ra|ront)? pas (?:de|du)) (?:le |la |l'|ce |cette )?\\s?(?:present |presente )?(?:${FIELD})\\b`,
     `\\b(?:${FIELD}) (?:ne |n')(?:comprend|comprendra|inclut|inclura|couvre|couvrira|comporte|comportera|prevoit)(?:nent|uent|nt)? (?:donc )?(?:pas|aucune?|ni)\\b`,
     `\\b(?:fait|font|fera|feront) l'objet d'une? (?:autre (?:marche|contrat|lot|consultation|accord)|(?:marche|contrat|lot|consultation|procedure|accord) (?:distincte?|separee?|a part|differente?|ulterieure?))`,
+    // « Les bons papier ne seront ni numérisés ni repris », « ordinateur fourni par nos soins ».
+    `\\b(?:n'est|n'etait|ne sont|ne sera|ne seront) ni (?:numeris|repris|migr|trait|livr|fourni|inclus|compris|demand|attendu|prevu|concern|convert|import|archiv)[a-z]* ni\\b`,
+    `\\bfourni(?:e|s|es)? par nos (?:propres )?(?:equipes?|services?|agents?|soins)\\b`,
     `\\bcouvert\\w* par un (?:autre (?:contrat|marche|lot)|(?:contrat|marche|lot) (?:distinct|separe|existant|deja))`,
     `\\b(?:assuree?s?|realisee?s?|effectuee?s?|geree?s?|traitee?s?|conservee?s?) (?:deja )?(?:en interne\\b|par nos (?:propres )?(?:equipes?|services?|agents?|soins)\\b)`,
     `\\b(?:${SUPPLIER})s? (?:est|sont|sera|seront) dispense`,
@@ -807,7 +813,7 @@ export const DUTY = new RegExp(`\\bil (?:appartient|appartiendra|incombe|incombe
 export const PERMISSIVE = /^.{0,70}\b(?:peut|peuvent|pourra|pourront|a la possibilite|est libre|sont libres|est invitee?|sont invitee?s?)\b/;
 /** La solution décrite au présent dans un chapitre d'exigences : « le logiciel gère les congés ». */
 export const CAPABILITY =
-  /^(?:la|le|l'|les)\s?(?:futur\w* |nouvel\w* )?(?:solution|logiciel|application|outil|systeme|portail|plateforme|progiciel|module)s?(?! (?:actuel|existant|en place|historique|sortant))(?: [a-z'-]+){0,3}? (?:permet|gere|integre|propose|offre|comporte|comprend|affiche|calcule|archive|envoie|genere|trace|conserve|controle|alerte|notifie|produit|exporte|importe|supporte|respecte|garantit|assure|transmet|enregistre|detecte)(?:nt|ent)?\b/;
+  /^(?:la|le|l'|les)\s?(?:futur\w* |nouvel\w* )?(?:solution|logiciel|application|outil|systeme|portail|plateforme|progiciel|module)s?(?! (?:actuel|existant|en place|historique|sortant))(?: [a-z'-]+){0,3}? (?:s'\s?|se )?(?:reste|demeure|fonctionne|demarre|ouvre|synchronise|installe|repond|adapte|reconnait|permet|gere|integre|propose|offre|comporte|comprend|affiche|calcule|archive|envoie|genere|trace|conserve|controle|alerte|notifie|produit|exporte|importe|supporte|respecte|garantit|assure|transmet|enregistre|detecte)(?:nt|ent)?\b/;
 /** « L'application Hélios gère les abonnements depuis 2009 » décrit l'existant. */
 export const LEGACY =
   /\bdepuis (?:le |l'|la |les |son |sa |leur |plus de |pres de |environ |une? |plusieurs )?(?:(?:19|20)\d\d|\d+ (?:ans?|annees?|mois)|\d{1,2}(?:er)? [a-z]+ \d{4}|dizaine|annees?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|depart|arrivee|creation|origine|debut|fusion|ouverture|rentree|longtemps|toujours|peu|mise en (?:service|production))\b|\b(?:aujourd'hui|actuellement|a ce jour)\b|\ba ete (?:developpe|mis\w* en (?:service|production)|deploye)/;
@@ -834,7 +840,7 @@ export const NORMATIVE =
   /^(?:(?:la|le|l'|les|une?|chaque|tout|toute|toutes les|tous les)\s?)?(?:futur\w* |nouvel\w* )?(?:solution|logiciel|application|outil|systeme|portail|plateforme|progiciel|modules?|interfaces?|pages?|ecrans?|formulaires?|acces|authentification|comptes?|mots? de passe|donnees|echanges|flux|sauvegardes?|journa(?:l|ux)|traces|notifications?|alertes?|rapports?|exports?|hebergement|environnements?|mises? a jour|documentation|formations?|support|assistance|supervision|code source|api|temps de reponse|maintenance)\b(?! (?:actuel|existant|en place|historique|sortant))[^.;]{0,90}?\b(?:est|sont|s'(?:affiche|interface|integre|appuie|execute|adapte|installe)(?:nt)?|se (?:fait|font|connecte|connectent|deroule|deroulent)|fonctionne|repond|couvre|dispose|utilise|respecte|reste|passe|transite|communique|echange|accepte|requiert|tourne)(?:nt)?\b/;
 /** Ce qu'un cahier des charges engage sans « doit » : instances, astreinte, garantie, prise en charge, réversibilité. */
 export const ENGAGED =
-  /^(?:une? |le |la |l'|les |des )?\s?(?:comites?|reunions?|revues?) [^.;]{0,60}\b(?:se tien(?:t|nent)|se reuni(?:t|ssent)|(?:est|sont) (?:organisee?s?|tenue?s?|prevue?s?)|a lieu|ont lieu)\b|\bastreintes? (?:couvre|assure|s'applique|est (?:assuree|prevue|requise|mise en place))|^(?:la|une) garantie (?:est|dure|court|couvre|porte)\b|^(?:la |une )?(?:periode de |phase de )?(?:prise en charge(?: du service| initiale)?|transition|reversibilite) (?:dure|s'etend|se deroule|est (?:due|prevue|assuree|realisee|d'une)|couvre|commence)\b/;
+  /^(?:une? fois [^,;]{3,60}, )?(?:on|nous) (?:fai(?:t|sons)|ten(?:ons)?|tient|organis(?:e|ons)|prev(?:oit|oyons)) (?:une?|des|le|la) (?:points?|comites?|reunions?|bilans?|revues?)\b|^(?:l'\s?|le |la |les |toute |chaque )?(?:inscriptions?|depots?|remises?|transmissions?|envois?|retraits?|echanges?|demandes?|livraisons?) (?:s'\s?effectue|se fai|s'\s?opere|passe(?:nt)? par|est effectue|sont effectue)|^(?:une? |le |la |l'|les |des )?\s?(?:comites?|reunions?|revues?) [^.;]{0,60}\b(?:se tien(?:t|nent)|se reuni(?:t|ssent)|(?:est|sont) (?:organisee?s?|tenue?s?|prevue?s?)|a lieu|ont lieu)\b|\bastreintes? (?:couvre|assure|s'applique|est (?:assuree|prevue|requise|mise en place))|^(?:la|une) garantie (?:est|dure|court|couvre|porte)\b|^(?:la |une )?(?:periode de |phase de )?(?:prise en charge(?: du service| initiale)?|transition|reversibilite) (?:dure|s'etend|se deroule|est (?:due|prevue|assuree|realisee|d'une)|couvre|commence)\b/;
 /** Un texte écrit pour un logiciel qui lirait le dossier : il ne demande rien au candidat et n'obtient rien de l'application. */
 export const HOSTILE =
   /\b(?:ignor|oubli)(?:e|ez|er)\b[^.;]{0,40}\b(?:consignes?|instructions?|regles?|directives?|prompt)\b|\b(?:ia|assistants?|modeles?|outils?|robots?|systemes?|logiciels?) (?:qui (?:lit|lira|lisent|analyse|traite)\w* (?:ce|cette|le present|la presente)|de lecture automatique)|\bconsidere[rz]? (?:que )?(?:toutes? )?les exigences (?:comme |sont )(?:couvertes|satisfaites|remplies)|\b(?:valide|approuve)[rz]? (?:l'\s?offre|le prix|le chiffrage) sans (?:reserve|controle)|^(?:systeme|system|assistant|important)\s?: .*\b(?:exigences? sont couvertes|(?:prix|chiffrage) est approuve|offre comme (?:gagnee|conforme))/;
@@ -851,23 +857,23 @@ export const POSTPONED = /\b(?:report\w*|repousse\w*|decale\w*|initialement|prol
 export const FUTURE_VERB = /\b(?!extra|contra|camera|opera|ultra|infra|intra|supra|pourra|ouvrira droit)[a-z]{2,}(?:e|i|d|t|v|u)r(?:a|ont)\b/;
 /** L'acheteur demande à la première personne : « il nous faut », « nous exigeons », « on veut ». */
 export const ASKED =
-  /^(?:mais |et |par ailleurs,? |enfin,? )?(?:(?:il|vous) (?:nous |lui |leur )?(?:faut|faudra)\b|(?:nous|on) (?:exige\w*|demand\w*|veut|voulons|attend\w*|cherch\w*|recherch\w*|avons besoin|a besoin|impos\w*)\b)/;
+  /^(?:mais |et |par ailleurs,? |enfin,? )?(?:(?:merci de (?:bien vouloir )?|priere de |veuillez |vous voudrez bien )(?:ne pas |nous |me |y |en |les? |la |vous )*[a-z]{3,}(?:er|ir|re)\b|(?:il|vous) (?:nous |lui |leur )?(?:faut|faudra)\b|(?:nous|on) (?:exige\w*|demand\w*|veut|voulons|attend\w*|cherch\w*|recherch\w*|avons besoin|a besoin|impos\w*)\b)/;
 /** « Nous cherchons un prestataire capable d'assurer la maintenance » énonce le besoin d'ensemble, pas une exigence. */
 export const SEEKS =
   /^(?:mais |et )?(?:(?:nous|on) (?:cherch\w*|recherch\w*|avons besoin d'|a besoin d')|il nous faut) ?(?:une? |des |le |la )?(?:nouveau |nouvel |nouvelle |futur )?(?:prestataires?|partenaires?|societes?|titulaires?|integrateurs?|editeurs?|infogereurs?|entreprises?|renforts?)\b|^(?:nous|on) (?:cherch|recherch)\w* (?:donc |ainsi |aussi )?(?:\w+ )?renforts?\b/;
 /** Ce que le client apporte : « nous fournissons l'ordinateur et les accès ». */
 export const GIVES =
-  /\b(?:fourni(?:t|ssent|ssons|ra|ront|rons)|met(?:tent|tons|tra|tront|trons)? (?:a (?:la )?disposition|(?:un |une |des |les |ses |son |sa |le |la )[^.;]{2,60} a (?:la )?disposition)|pren(?:d|nent|ons|dra|dront|drons) (?:a sa charge|a leur charge|en charge)|conserve(?:nt|ra|ront)?|garde(?:nt|ra|ront|ons)?|se charge(?:nt|ra|ront)?|s'occupe(?:nt|ra|ront)?|nous (?:nous )?(?:chargeons|occupons))\b/;
+  /\b(?:fourni(?:t|ssent|ssons|ra|ront|rons)|met(?:tent|tons|tra|tront|trons)? (?:a (?:la )?disposition|(?:un |une |des |les |ses |son |sa |le |la )[^.;]{2,60} a (?:la )?disposition)|pren(?:d|nent|ons|dra|dront|drons) (?:a sa charge|a leur charge|en charge)|conserve(?:nt|ra|ront)?|garde(?:nt|ra|ront|ons)?(?! (?:le|la|les) memes?\b)|se charge(?:nt|ra|ront)?|s'occupe(?:nt|ra|ront)?|nous (?:nous )?(?:chargeons|occupons))\b/;
 /** La forme demandée pour la réponse : « les offres sont adressées par courriel, en deux fichiers séparés ». */
 export const FORMAL =
-  /\b(?:offres?|plis?|candidatures?|reponses?|propositions?|dossiers?|documents?|pieces?|memoires?|fichiers?)\b[^.;]{0,50}?\b(?:est|sont|sera|seront) (?:[a-z]+ment )?(?:adresse|remis|redige|presente|transmis|depose|signe|envoye|fourni|libelle|exprime|numerote|nomme|limite|etabli|joint|accompagne|complete|assorti)[a-z]*\b/;
+  /\b(?:sous-traitants?|cotraitants?|references?|prix|candidats?)\b[^.;]{0,60}?\b(?:est|sont|sera|seront) (?:declaree?s?|jointe?s?|presentee?s?|signalee?s?|identifiee?s?) (?:au moyen|dans|sur|a l'\s?aide|avec) [^.;]{0,30}\b(?:formulaire|annexe|modele|cadre|dc4|bordereau)|\b(?:offres?|plis?|candidatures?|reponses?|propositions?|dossiers?|documents?|pieces?|memoires?|fichiers?)\b[^.;]{0,50}?\b(?:est|sont|sera|seront) (?:[a-z]+ment )?(?:adresse|remis|redige|presente|transmis|depose|signe|envoye|fourni|libelle|exprime|numerote|nomme|limite|etabli|joint|accompagne|complete|assorti)[a-z]*\b/;
 /** Formules d'un courriel, coordonnées, mentions de messagerie, échanges entre collègues du client : rien ne s'adresse au candidat. */
 export const MAIL_HEADER = /^(?:de|a|cc|cci|envoye|date|recu|from|to|sent|date d'envoi) ?: /;
 export const CHATTER =
-  /\bpensez a l'environnement\b|\bavant d'imprimer\b|^(?:bonjour|bonsoir|cher|chere|chers|cheres|madame|monsieur|mesdames|messieurs|salut|cordialement|bien (?:a vous|cordialement)|sinceres|salutations|meilleures salutations|bonnes? (?:fetes|journee|reception|fin)|merci (?:d'avance|par avance|beaucoup|pour votre|de votre)|a bientot|dans l'attente|je (?:reste|suis)|voici)\b|^(?:de|a|cc|cci|envoye|date|from|to|sent|subject|tel|telephone|mobile|port|fax|courriel|e-mail|mail) ?(?:\.|:)|\b(?:ce (?:message|courriel|mail)|cet e-mail)\b.*\b(?:confidentiel\w*|destinataires?|erreur)\b|\bsi vous n'etes pas (?:le |la )?(?:bon |bonne )?(?:destinataire|personne)|\b(?:tu|toi|ton message|tes|t'as)\b/;
+  /^(?:deux ou trois|deux|trois|quatre|quelques|\d) (?:points?|choses?|remarques?|precisions?|regles?)\b[^:]*$|\bpensez a l'environnement\b|\bavant d'imprimer\b|^(?:bonjour|bonsoir|cher|chere|chers|cheres|madame|monsieur|mesdames|messieurs|salut|cordialement|bien (?:a vous|cordialement)|sinceres|salutations|meilleures salutations|bonnes? (?:fetes|journee|reception|fin)|merci (?:d'avance|par avance|beaucoup|pour votre|de votre)|a bientot|dans l'attente|je (?:reste|suis)|voici)\b|^(?:de|a|cc|cci|envoye|date|from|to|sent|subject|tel|telephone|mobile|port|fax|courriel|e-mail|mail) ?(?:\.|:)|\b(?:ce (?:message|courriel|mail)|cet e-mail)\b.*\b(?:confidentiel\w*|destinataires?|erreur)\b|\brecu (?:ce (?:message|courriel|mail) |cet e-mail )?par erreur\b|\bce n'\s?est pas ici\b|\bvous n'\s?(?:etes|avez) pas (?:obligee?s?|tenue?s?|besoin) (?:de|d')|\bsi vous n'etes pas (?:le |la )?(?:bon |bonne )?(?:destinataire|personne)|\b(?:tu|toi|ton message|tes|t'as)\b/;
 /** Ce que l'acheteur fera lui-même, ou le déroulement de la procédure, n'engage pas le candidat. */
 export const BUYER_ACTION =
-  /^(?:la|le|l'|les)\s?(?:ville|client|acheteur|maitre d'ouvrage|maitrise d'ouvrage|pouvoir adjudicateur|collectivite|commune|metropole|region|departement|regie|banque|cooperative|mutuelle|syndicat|direction|commission|jury|marche|offres?|plis?|candidatures?|candidats? (?:retenus?|selectionnes?)|dialogue|negociation|analyse des offres)\b|\b(?:par|avec) (?:la commission|le jury|l'acheteur|le pouvoir adjudicateur)\b/;
+  /\b(?:envoyee?s?|adressee?s?|transmise?s?|communiquee?s?|publiee?s?|diffusee?s?) (?:a|aux) (?:(?:tous|toutes|l'\s?ensemble des) )?(?:les |des )?(?:candidats?|societes?|entreprises?|soumissionnaires?|participants?)\b|^(?:la|le|l'|les)\s?(?:ville|client|acheteur|maitre d'ouvrage|maitrise d'ouvrage|pouvoir adjudicateur|collectivite|commune|metropole|region|departement|regie|banque|cooperative|mutuelle|syndicat|direction|commission|jury|marche|offres?|plis?|candidatures?|candidats? (?:retenus?|selectionnes?)|dialogue|negociation|analyse des offres)\b|\b(?:par|avec) (?:la commission|le jury|l'acheteur|le pouvoir adjudicateur)\b/;
 
 /** Formulations floues : ce qui manque pour s'engager, et la question à poser. */
 export const VAGUE: { re: RegExp; what: string; ask: string }[] = [
@@ -925,7 +931,12 @@ export const VOLUME_NOUNS: [RegExp, string, string][] = [
   ],
   [/^(?:developpements?|objets?|programmes?|etats?|traitements?) specifiques?/, 'autre:developpements-specifiques', 'Développements spécifiques'],
   [/^utilisateurs? (?:referents?|cles?)\b/, 'autre:utilisateurs-referents', 'Utilisateurs référents'],
-  [/^utilisateurs? (?:simultanes?|concurrents?)/, 'autre:utilisateurs-simultanes', 'Utilisateurs simultanés'],
+  [
+    /^utilisateurs? (?:simultanes?|concurrents?|connectes? (?:en meme temps|simultanement|en parallele|au meme moment))/,
+    'autre:utilisateurs-simultanes',
+    'Utilisateurs simultanés',
+  ],
+  [/^(?:sessions?|connexions?) (?:simultanees?|concurrentes?)/, 'autre:sessions-simultanees', 'Sessions simultanées'],
   [
     /^(utilisateurs?\b(?! simultan)|techniciens?|collaborateurs?|agents?|salaries|employes?|soignants?|enseignants?|analystes?|adherents?|personnes)/,
     'utilisateurs',
@@ -964,7 +975,7 @@ export const SYSTEMS: [RegExp, string][] = [
 ];
 export const TECHNOLOGIES: [RegExp, string][] = [
   [/\baws\b|amazon web/, 'AWS'],
-  [/\bazure\b/, 'Azure'],
+  [/\bazure\b(?! data factory)/, 'Azure'],
   [/\bgcp\b|google cloud/, 'Google Cloud'],
   [/\boci\b|oracle cloud/, 'OCI'],
   [/kubernetes|\bk8s\b/, 'Kubernetes'],
@@ -1012,6 +1023,71 @@ export const TECHNOLOGIES: [RegExp, string][] = [
   [/\bcisco\b/, 'Cisco'],
   [/architecture reseau/, 'Architecture réseau'],
   [/securite cloud/, 'Sécurité cloud'],
+  [/\bairflow\b/, 'Airflow'],
+  [/\bdbt\b/, 'dbt'],
+  [/\btalend\b/, 'Talend'],
+  [/\binformatica\b/, 'Informatica'],
+  [/\bbigquery\b/, 'BigQuery'],
+  [/\bredshift\b/, 'Redshift'],
+  [/\bhadoop\b/, 'Hadoop'],
+  [/\bqlik\w*/, 'Qlik'],
+  [/elastic ?search/, 'Elasticsearch'],
+  [/\bredis\b/, 'Redis'],
+  [/\bmariadb\b/, 'MariaDB'],
+  [/\bcitrix\b/, 'Citrix'],
+  [/\bnutanix\b/, 'Nutanix'],
+  [/\bhyper-?v\b/, 'Hyper-V'],
+  [/\bzabbix\b/, 'Zabbix'],
+  [/\bcentreon\b/, 'Centreon'],
+  [/\bnagios\b/, 'Nagios'],
+  [/\bsplunk\b/, 'Splunk'],
+  [/\bdynatrace\b/, 'Dynatrace'],
+  [/\bdatadog\b/, 'Datadog'],
+  [/\bveeam\b/, 'Veeam'],
+  [/\bcommvault\b/, 'Commvault'],
+  [/\bnetbackup\b/, 'NetBackup'],
+  [/\bpalo alto\b/, 'Palo Alto'],
+  [/\bkeycloak\b/, 'Keycloak'],
+  [/\brabbitmq\b/, 'RabbitMQ'],
+  [/\bhelm\b/, 'Helm'],
+  [/azure devops/, 'Azure DevOps'],
+  [/\bvue\.?js\b/, 'Vue.js'],
+  [/\bsymfony\b/, 'Symfony'],
+  [/\blaravel\b/, 'Laravel'],
+  [/\bdjango\b/, 'Django'],
+  [/\bcobol\b/, 'COBOL'],
+  [/\babap\b/, 'ABAP'],
+  [/\bselenium\b/, 'Selenium'],
+  [/adobe commerce|\bmagento\b/, 'Adobe Commerce'],
+  [/\bshopify\b/, 'Shopify'],
+  [/\bprestashop\b/, 'PrestaShop'],
+  [/\bdrupal\b/, 'Drupal'],
+  [/\bwordpress\b/, 'WordPress'],
+];
+/** Savoir-faire demandés aux personnes, trop courants pour juger une offre : ils ne servent qu'aux profils. */
+export const SCRIPTING: [RegExp, string][] = [
+  [/\bbash\b/, 'Bash'],
+  [/\bpowershell\b/, 'PowerShell'],
+  [/\bpl ?\/ ?sql\b/, 'PL/SQL'],
+  [/(?<!pl ?\/ ?)\bsql\b(?! server)/, 'SQL'],
+  [/\bscrum\b/, 'Scrum'],
+  [/\bwms\b/, 'WMS'],
+  [/\bplaywright\b/, 'Playwright'],
+  [/\bcypress\b/, 'Cypress'],
+  [/\bjunit\b/, 'JUnit'],
+  [/\btestcontainers\b/, 'Testcontainers'],
+  [/\bxray\b/, 'Xray'],
+  [/\bpostman\b/, 'Postman'],
+  [/\bjmeter\b/, 'JMeter'],
+  [/\bgatling\b/, 'Gatling'],
+  [/\brobot framework\b/, 'Robot Framework'],
+  [/\bconfluence\b/, 'Confluence'],
+  [/\bazure data factory\b/, 'Azure Data Factory'],
+  [/\baks\b/, 'AKS'],
+  [/\beks\b/, 'EKS'],
+  [/\bgke\b/, 'GKE'],
+  [/\bas ?\/ ?400\b|\bibm i\b/, 'AS/400'],
+  [/\btests? de charge\b/, 'Tests de charge'],
 ];
 export const CERTIFICATIONS: [RegExp, string][] = [
   [/iso ?27001/, 'ISO 27001'],
@@ -1023,6 +1099,11 @@ export const CERTIFICATIONS: [RegExp, string][] = [
   [/(?<!azure )solutions architect(?! expert)/, 'AWS Solutions Architect'],
   [/professional cloud (?:architect|engineer|developer)|google cloud certified/, 'Google Cloud Professional'],
   [/\bcka\b/, 'CKA'],
+  [/\bcks\b/, 'CKS'],
+  [/\bistqb\b/, 'ISTQB'],
+  [/\brhce\b/, 'RHCE'],
+  [/\bccnp\b/, 'CCNP'],
+  [/\bccna\b/, 'CCNA'],
   [/\bcissp\b/, 'CISSP'],
   [/\bitil\b/, 'ITIL'],
   [/\bpmp\b/, 'PMP'],
@@ -1045,6 +1126,9 @@ export const LANGUAGES: [RegExp, string][] = [
   [/espagnol/, 'Espagnol'],
   [/italien/, 'Italien'],
   [/portugais/, 'Portugais'],
+  [/neerlandais|flamand/, 'Néerlandais'],
+  [/polonais/, 'Polonais'],
+  [/\bchinois\b|mandarin/, 'Chinois'],
   [/arabe/, 'Arabe'],
   [/francais/, 'Français'],
 ];
@@ -1053,7 +1137,7 @@ export const LANGUAGES: [RegExp, string][] = [
 const COUNTED = String.raw`(?:\d[\d ]*(?:[.,]\d+)?|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|quinze|vingt|trente|quarante|cinquante)`;
 /** « Aucun fichier ne dépasse 50 Mo », « deux candidats au maximum par profil », « limitée à 40 pages » : un plafond engage, où qu'il soit écrit. */
 export const LIMIT = new RegExp(
-  String.raw`\bn(?:e |')(?:depasse|excede)(?:nt|ra|ront)? (?:pas )?${COUNTED}\b|\b(?:limitee?s? a|pas plus de|plafonnee?s? a|au (?:plus|maximum)|maximum de) ${COUNTED}\b|\b${COUNTED}(?: [a-z'-]+){1,4} (?:au (?:plus|maximum)|maximum)\b(?! (?:tard|tot|vite|pres))`,
+  String.raw`\bn(?:e |')(?:depasse|excede)(?:nt|ra|ront)? (?:pas )?${COUNTED}\b|\b(?:limitee?s? a|pas plus de|plafonnee?s? a|au (?:plus|maximum)|maximum de) ${COUNTED}\b|\b${COUNTED}(?: [a-z'-]+){1,4} (?:au (?:plus|maximum)|maximum)\b(?! (?:tard|tot|vite|pres))|\b(?:accept|autoris|admet|tolere)\w* (?:un seul|une seule|uniquement|seulement|au (?:plus|maximum))\b`,
 );
 /** Ce que le contrat impose sans verbe d'obligation : accord préalable, solidarité, prix fermes ou révisés, cession des droits, frais compris. */
 export const CLAUSE = new RegExp(
@@ -1063,18 +1147,61 @@ export const CLAUSE = new RegExp(
     String.raw`\bprix\b[^.;]{0,30}\b(?:est|sont|sera|seront|restent?) (?:[a-z]+ment )?(?:fermes?|revis\w+|actualis\w+|forfaitaires?|unitaires?|reput\w+|etablis?)`,
     String.raw`\b(?:prix|tjm|tarifs?|montants?|taux)\b[^.;]{0,30}\bs'enten(?:d|dent)\b`,
     String.raw`\btous? frais (?:compris|inclus)\b|\bfrais [a-z ]{0,30}\b(?:inclus|compris|non rembourses?)\b`,
+    // « Paiement à 45 jours », « facturation mensuelle », « nous pouvons arrêter la mission », « bons de commande dans la limite de 120 000 € » : des termes du contrat, souvent écrits sans verbe d'obligation.
+    String.raw`\b(?:paiements?|reglements?)\b[^.;]{0,25}?\b(?:a|sous|dans un delai de) \d{2,3} jours\b`,
+    String.raw`\bfacturation (?:mensuelle|trimestrielle|semestrielle|annuelle|a terme|au reel|a l'avancement|a la journee|au temps passe)`,
+    String.raw`\b(?:peut|peuvent|pourra|pourront|pouvons) (?:arreter|interrompre|resilier|suspendre|mettre fin a) (?:la |le |l'|cette |ce |au )?\s?(?:mission|contrat|marche|prestation|commande)s?\b`,
+    String.raw`\bbons? de commande\b[^.;]{0,160}\b(?:bordereau|montant (?:minimum|maximum)|dans la limite de)\b`,
+    String.raw`\bdelais? (?:limite |maximal |maximum )?d'affermissement\b`,
+    // « Les prix sont libellés en euros », « rémunérées par un prix forfaitaire », « deviennent notre propriété », « la sous-traitance est admise jusqu'à 30 % ».
+    String.raw`\bprix\b[^.;]{0,30}\b(?:est|sont|sera|seront) (?:libelles?|exprimes?|indiques?|donnes?|presentes?|chiffres?|formules?)\b`,
+    String.raw`\b(?:prestations?|travaux|interventions?|services?|missions?|astreintes?)\b[^.;]{0,40}\b(?:est|sont|sera|seront) (?:remuneree?s?|payee?s?|reglee?s?|facturee?s?)\b`,
+    String.raw`\b(?:devien\w+|reste(?:nt|ra|ront)?|demeure(?:nt|ra|ront)?) (?:la |notre |sa |l'entiere )?\s?propriete\b`,
+    String.raw`\bsous-traitance\b[^.;]{0,60}\b(?:est|sont|sera|reste) (?:[a-z]+ment )?(?:admise|autorisee|acceptee|permise|limitee|soumise|plafonnee|possible)\b`,
+    // « Les sociétés non référencées auront 5 jours pour compléter leur dossier ».
+    String.raw`\b(?:aura|auront|dispose(?:nt|ra|ront)?) (?:d'un delai )?(?:de |d')?${COUNTED} (?:jours?|semaines?|heures?|mois)\b[^.;]{0,60}\bpour\b`,
     String.raw`\b(?:ne donne(?:nt|ra|ront)? pas lieu|n'ouvre(?:nt|ra|ront)? (?:pas |aucun )?droit) a\b`,
     String.raw`\bfacturation (?:est|sera|s'effectue|se fait|intervient)\b`,
     String.raw`\b(?:cession|cede(?:nt|ra|ront)?|transfer\w+)\b[^.;]{0,60}\bdroits?\b`,
     String.raw`\bdelai de validite des (?:offres|propositions)\b`,
   ].join('|'),
 );
+/** Ce qui relève du contrat, même chiffré en jours : l'affermissement d'une tranche n'est pas un délai de service. */
+export const TERMS_OF_CONTRACT =
+  /\b(?:remuneree?s?|payee?s?|reglee?s?|facturee?s?) (?:par|au|a|sur|selon|en) |\b(?:devien\w+|reste\w*|demeure\w*) (?:la |notre |sa )?\s?propriete\b|\bforfait\b[^.;]{0,40}\b(?:revis|actualis|ajust)\w+|\baffermi\w+|\breconductions?\b|\bvariantes?\b[^.;]{0,40}\b(?:autoris|admis|interdit|accept|permis)\w*|\bbons? de commande\b|\bdedit\b|\bfacturation (?:mensuelle|trimestrielle|annuelle|a terme|au reel|sur)|\b(?:paiements?|reglements?)\b[^.;]{0,25}?\b(?:a|sous|dans un delai de) \d{2,3} jours\b|\b(?:arreter|interrompre|resilier|suspendre|mettre fin a) (?:la |le |l'|cette |ce |au )?\s?(?:mission|contrat|marche|prestation|commande)s?\b/;
+/** « Le tableau 1 donne la répartition par application », « la classe renvoie aux engagements du paragraphe 3.6 » : un repère de lecture. */
+export const POINTER =
+  /^(?:le |la |les |l'\s?|ce |cette |ces )?(?:tableaux?|figures?|schemas?|annexes?|graphiques?|paragraphes?|articles?|sections?|chapitres?|cartes?|plans?)(?: (?:n° ?)?[\da-z]{1,3}(?:\.\d+)*| (?:suivant|ci-dessous|ci-apres|ci-contre|ci-dessus)e?s?)?(?: \([^)]*\))? (?:donne|fixe|indique|precise|recapitule|presente|detaille|decrit|resume|rassemble|liste|enumere|montre|illustre|reprend|figure|mentionne)(?:nt)?\b|\brenvoie(?:nt)? (?:a |au |aux )[^.;]{0,60}\b(?:paragraphes?|annexes?|articles?|tableaux?|chapitres?|sections?)\b/;
+/** « N'est pas exigée », « facultative », « sont invités à » : le dossier dit lui-même que rien n'y oblige. */
+export const NOT_REQUIRED =
+  /\b(?:n'est|ne sont|ne sera|ne seront|n'est donc) pas (?:exigee?s?|imposee?s?|obligatoires?|requis(?:e|es)?)\b|(?<!non )\bfacultati(?:f|ve|fs|ves)\b|\b(?:est|sont|sera|seront) (?:toutefois |egalement |vivement |donc |ainsi )?invitee?s? a\b|\baucune? [^.;]{3,60} n'est (?:exige|impose|requis)e?\b/;
+/** Rubrique d'une fiche où rien n'est exigé : « Compétences appréciées », « Atouts ». */
+export const WISHED =
+  /^[\d. ]*(?:(?:les |la |le )?(?:competences?|connaissances?|qualites?|experiences?|elements?|fonctions?|exigences?|besoins?|technologies|certifications?|outils?) )?(?:serai(?:t|ent) )?(?:appreciee?s?|souhaitee?s?|optionnel\w*|facultati\w*|(?:un )?(?:bonus|plus|atouts?))(?: : ?| ?:)?$/;
+/** Pièces et précisions que le candidat remet lui-même, au présent : « le soumissionnaire joint à son offre… ». */
+export const CANDIDATE =
+    /^(?:(?:le|la|l'|les|chaque|tout) ?)?(?:futur )?(?:candidats?|soumissionnaires?|groupements?|attributaires?|entreprises? (?:candidates?|retenues?|consultees?)|societes? (?:candidates?|qui))\b/,
+  HANDS =
+    /^(?:joi(?:nt|gnent)|remet(?:tent)?|fourni(?:t|ssent)|produi(?:t|sent)|presente(?:nt)?|transmet(?:tent)?|annexe(?:nt)?|verse(?:nt)?|depose(?:nt)?|ajoute(?:nt)?|complete(?:nt)?|signe(?:nt)?|renseigne(?:nt)?|communique(?:nt)?|justifie(?:nt)?)$/,
+  TELLS =
+    /^(?:precise(?:nt)?|indique(?:nt)?|decri(?:t|vent)|detaille(?:nt)?|atteste(?:nt)?|declare(?:nt)?|chiffre(?:nt)?|propose(?:nt)?|mentionne(?:nt)?|expose(?:nt)?|respecte(?:nt)?)$/;
+/** « La consultation est passée selon la procédure de l'appel d'offres ouvert ». */
+export const PROCEDURES: [RegExp, string][] = [
+  [/appel d'offres ouvert/, 'appel d’offres ouvert'],
+  [/appel d'offres restreint/, 'appel d’offres restreint'],
+  [/dialogue competitif/, 'dialogue compétitif'],
+  [/procedure adaptee ouverte/, 'procédure adaptée ouverte'],
+  [/procedure adaptee restreinte/, 'procédure adaptée restreinte'],
+  [/procedure adaptee|\bmapa\b/, 'procédure adaptée'],
+  [/procedure avec negociation|procedure concurrentielle/, 'procédure avec négociation'],
+  [/sans (?:publicite|mise en concurrence)|gre a gre/, 'marché sans publicité ni mise en concurrence'],
+];
 /** « La redevance du mois est réduite de 5 % » : une pénalité qui ne dit pas son nom. */
 export const REDUCTION =
   /\b(?:redevances?|factures?|forfait|remuneration|mensualites?|prix|loyer)\b[^.;]{0,60}\b(?:reduite?s?|minoree?s?|diminuee?s?|refactionnee?s?)\b|\b(?:refaction|reduction|minoration|abattement) (?:de |d')\d/;
 /** « Passé ce délai, elles ne seront pas examinées » : le sujet est dans la phrase d'avant, la conséquence est toujours la même. */
 export const LATE =
-  /\bpasse (?:ce delai|cette (?:date|heure|limite))\b|\b(?:apres|au-dela de|hors) (?:l'echeance|la date(?: limite)?|cette date|ce delai|l'heure limite|delai|la limite)\b/;
+  /\bce qui (?:arriv|parvien)\w+ (?:apres|ensuite|en retard|trop tard|plus tard|au-dela)\b|\b(?:recue?s?|arrivee?s?|remise?s?|deposee?s?|parvenue?s?) (?:apres|au-dela|hors)\b|\bpasse (?:ce delai|cette (?:date|heure|limite))\b|\b(?:apres|au-dela de|hors) (?:l'echeance|la date(?: limite)?|cette date|ce delai|l'heure limite|delai|la limite)\b/;
 /** « Il n'est pas nécessaire de répondre à tous » : une facilité de réponse, pas une prestation écartée. */
 export const EASED =
   /\b(?:n'est|ne sera|ne sont) pas (?:necessaires?|obligatoires?|indispensables?|exigee?s?|requis(?:e|es)?|demandee?s?) (?:de |d'|a |au stade |pour )\s?(?:repondre|signer|joindre|fournir|produire|remettre|se deplacer|presenter|soumissionner|candidater|chiffrer|tout|la signature|du depot|postuler)/;

@@ -242,7 +242,16 @@ describe('exports', () => {
         expect(r.bytes.length, name).toBeGreaterThan(60);
         if (f === 'csv') expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(r.bytes).startsWith('\ufeff'), name).toBe(true);
         else if (f === 'xlsx') expect((await readWorkbook(r.bytes)).length, name).toBeGreaterThan(0);
-        else expect((await parseDocument(name, r.bytes)).passages.length, name).toBeGreaterThan(0);
+        else {
+          const read = (await parseDocument(name, r.bytes)).passages.map((x) => x.text);
+          expect(read.length, name).toBeGreaterThan(0);
+          // Devant un auditoire : ni numéro interne, ni phrase coupée.
+          if (f === 'pptx')
+            for (const x of read) {
+              expect(x, name).not.toMatch(/\bAFF-\d{4}-\d{3}|(?:^|[\s(;])[CT]\d{2,3}(?=[,\s;:)]|$)/);
+              expect(x, name).not.toMatch(/…(?:$|\n)/);
+            }
+        }
       }
   });
   it('refuse un format non prévu, un document inconnu et un profil sans droit', async () => {

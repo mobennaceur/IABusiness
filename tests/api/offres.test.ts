@@ -125,8 +125,14 @@ it('recommande des offres à une consultation, preuve et page à l’appui, et s
   expect(names).not.toContain('Prévision et intelligence artificielle appliquée');
   const mobile = r.matches.find((m: any) => m.name === 'Applications mobiles de terrain'),
     proof = mobile.coverage.find((c: any) => /terminaux mobiles/.test(c.title));
-  expect(proof).toMatchObject({ level: 'couverte', evidence: { source: 'pdf', place: 'PDF, Fonctionnement sans réseau' } });
+  expect(proof).toMatchObject({ level: 'couverte', evidence: { source: 'pdf', place: 'PDF, Sécurité des terminaux' } });
   expect(proof.evidence.page).toBeGreaterThan(0);
+  expect(proof.evidence.excerpt).toMatch(/chiffré.*s’efface à distance/);
+  // Une demande en deux parts dont une seule est traitée : « en partie », et la part qui manque est nommée.
+  const board = r.matches
+    .flatMap((m: any) => m.coverage)
+    .find((c: any) => /comité opérationnel hebdomadaire/.test(c.title) && c.level === 'partielle');
+  expect(board.note).toBe('Reste à prouver : comité opérationnel hebdomadaire');
   // L'extrait affiché vient mot pour mot du PDF.
   const text = (await b.db.q<any>(`select text from offer_passages where version_id = $1`, [mobile.versionId]))
     .map((x) => x.text)

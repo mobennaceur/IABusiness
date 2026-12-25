@@ -202,7 +202,7 @@ export function findDates(text: string, near: readonly Day[] = []): FoundDate[] 
   const s = strip(text),
     out: FoundDate[] = [],
     opened: number[] = [];
-  const time = String.raw`(?:\s*(?:,|a|avant|-|–)?\s*(\d{1,2}|midi|minuit)(?:(?<=midi|minuit)|\s*(?:h|:)\s*(\d{2})?))?`;
+  const time = String.raw`(?:\s*(?:,|-|–)?\s*(?:a|avant|jusqu'a|jusqu’a)?\s*(\d{1,2}|midi|minuit)(?:(?<=midi|minuit)|\s*(?:h|:)\s*(\d{2})?))?`;
   const push = (y: number, m: number, d: number, h: string | undefined, mn: string | undefined, index: number, len: number) => {
     if (m < 1 || m > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return;
     const day = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -270,7 +270,42 @@ export function findDates(text: string, near: readonly Day[] = []): FoundDate[] 
         y = out.some((x) => at >= x.index && at < x.index + Math.max(2, x.text.length)) ? null : nearestYear(MONTHS[m[3]!]!, +m[2]!, m[1], near);
       if (y) push(y, MONTHS[m[3]!]!, +m[2]!, m[4], m[5], at, m[0].length - (at - m.index!));
     }
+  // « Les 28 et 29 janvier », sans année : le premier jour emprunte le mois du second et l'année des dates voisines.
+  if (near.length)
+    for (const m of s.matchAll(
+      new RegExp(
+        String.raw`(?<![\d/,.]|page |p\. |lot |lots |article )(\d{1,2})(?:er)?\s*(?:et|ou|-|–)\s*(\d{1,2})(?:er)?\s+(${names})(?![a-z]|\s+\d{4})`,
+        'g',
+      ),
+    )) {
+      const y = +m[1]! < +m[2]! ? nearestYear(MONTHS[m[3]!]!, +m[2]!, undefined, near) : null;
+      if (y && !out.some((x) => x.index === m.index)) {
+        push(y, MONTHS[m[3]!]!, +m[1]!, undefined, undefined, m.index!, m[1]!.length);
+        if (!/\bou\b/.test(m[0])) opened.push(m.index! + m[0].length);
+      }
+    }
+  // « Du 25 au 29 janvier », sans année : la période entière emprunte celle des dates voisines.
+  if (near.length)
+    for (const m of s.matchAll(
+      new RegExp(
+        String.raw`\b(?:du|entre le)\s+${week}(\d{1,2})(?:er)?(?:\s+(${names}))?\s+(?:au|et le)\s+${week}(\d{1,2})(?:er)?\s+(${names})(?![a-z]|\s+\d{4})`,
+        'g',
+      ),
+    )) {
+      const to = MONTHS[m[4]!]!,
+        from = m[2] ? MONTHS[m[2]]! : to,
+        y = nearestYear(to, +m[3]!, undefined, near),
+        at = m.index! + m[0].search(/\d/);
+      if (y && !out.some((x) => x.index === at)) {
+        push(y - (from > to ? 1 : 0), from, +m[1]!, undefined, undefined, at, m[1]!.length);
+        opened.push(m.index! + m[0].length);
+      }
+    }
   out.sort((a, b) => a.index - b.index);
+  // « Semaine du 5 avril 2027 » : cinq jours ouvrés, et non le seul lundi.
+  for (const d of out)
+    if (!d.until && /\bsemaines? (?:du|de) (?:lundi )?$/.test(s.slice(0, d.index)) && !/^\s*(?:au|et)\s/.test(s.slice(d.index + d.text.length)))
+      d.until = addDays(d.day, new Date(`${d.day}T12:00:00Z`).getUTCDay() === 1 ? 4 : 6);
   for (const [i, d] of out.entries()) {
     const next = out[i + 1];
     if (next && !/\d{4}|\d\/\d/.test(d.text) && opened.some((end) => end > next.index && end <= next.index + next.text.length + 1))

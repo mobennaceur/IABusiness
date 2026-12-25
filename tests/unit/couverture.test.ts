@@ -1,7 +1,7 @@
 /** Couverture des exigences : ce qui prouve, ce qui prouve le contraire, ce qui ne prouve rien. */
 import { describe, expect, it } from 'vitest';
 import { certificationsIn, technologiesIn, topicsOf } from '../../src/engine/analysis/rules.ts';
-import { commitmentsIn, compareCommitments, warranty } from '../../src/engine/capabilities.ts';
+import { commitmentsIn, compareCommitments, measured, warranty } from '../../src/engine/capabilities.ts';
 import { matchOffers, type OfferSide, type Pledge, type Proof, type Requirement } from '../../src/engine/coverage.ts';
 import { normalize, stems } from '../../src/engine/text.ts';
 
@@ -54,6 +54,7 @@ const pledges =
     return c
       ? {
           verdict: c.verdict,
+          what: measured(c),
           asked: c.asked,
           best: c.best?.text ?? null,
           evidence: c.best ? { place: 'PDF', page: 1, excerpt: c.best.excerpt, source: 'pdf' } : null,
@@ -71,7 +72,7 @@ describe('engagements chiffrés', () => {
     const text = 'La garantie du logiciel est de trois mois, corrections comprises.';
     expect(judge(asked, offer(proof(text)), pledges(text))).toEqual({
       level: null,
-      note: 'garantie de 12 mois demandé, garantie de 3 mois au mieux dans cette offre',
+      note: 'Garantie : le client demande 12 mois, cette offre va au mieux à 3 mois',
     });
   });
   it('la tient pour couverte quand l’offre s’engage au moins autant', () => {
@@ -116,11 +117,24 @@ describe('certifications et technologies', () => {
     expect(judge(need('L’hébergeur est certifié ISO 27001', { category: 'reglementaire' }), offer(list)).level).toBeNull();
     expect(judge(need('Un auditeur certifié ISO 27001 est présent', { category: 'competence' }), offer(list)).level).not.toBeNull();
   });
+  it('ne tient pas une société pour certifiée parce que deux auditeurs le sont', () => {
+    const r = need('L’hébergeur est certifié ISO 27001', { category: 'competence' });
+    expect(judge(r, offer(proof('Deux auditeurs ISO 27001 et un délégué à la protection des données certifié interviennent.'))).level).toBeNull();
+    expect(judge(r, offer(proof('Nos consultants interviennent sur site. L’hébergement est certifié ISO 27001.'))).level).toBe('couverte');
+  });
   it('retient « en partie » quand la technologie demandée n’est citée nulle part dans l’offre', () => {
     const r = need('Migrer les bases Oracle vers PostgreSQL');
     expect(judge(r, offer(proof('La migration des bases de données est répétée à blanc avant la bascule.'))).note).toContain('absent de cette offre');
     expect(judge(r, offer(proof('La migration des bases Oracle vers PostgreSQL est répétée à blanc avant la bascule.'))).level).toBe('couverte');
   });
+});
+it('dit ce qui reste à prouver quand le passage ne traite qu’une part de la demande', () => {
+  expect(
+    judge(
+      need('Organiser un comité de pilotage mensuel et un comité opérationnel hebdomadaire'),
+      offer(proof('Un comité de pilotage se tient chaque mois, compte rendu sous deux jours.')),
+    ),
+  ).toEqual({ level: 'partielle', note: 'Reste à prouver : comité opérationnel hebdomadaire' });
 });
 it('demande un sujet ou un mot en commun, même quand les textes se ressemblent', () => {
   expect(

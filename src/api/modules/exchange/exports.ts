@@ -24,7 +24,7 @@ import { euros, fullName, num, plural } from '@shared/format.ts';
 import type { TemplateAnalysis } from '@engine/deck/template.ts';
 import { loadFonts } from '@engine/pdf.ts';
 import { reportCsv, reportDocx, reportPdf, reportPptx, reportXlsx, SERIES, type Block, type Cell, type Report } from '@engine/report.ts';
-import { VERDICTS } from '@engine/capabilities.ts';
+import { measured, VERDICTS } from '@engine/capabilities.ts';
 import { CAPABILITIES, RESPONSES, SKILL_STATES } from '@shared/offers.ts';
 import { AppError, notFound } from '../../kernel/errors.ts';
 import { journal } from '../../kernel/journal.ts';
@@ -49,7 +49,7 @@ const LEVELS: Record<string, string> = { bloquant: 'Bloquant', important: 'Impor
   promised = (list: any[]): Cell[][] =>
     list.map((x) => [
       `${x.code}, ${x.title}`,
-      x.asked,
+      `${measured(x)} : ${x.asked}`,
       x.best ? `${x.best.text}, ${x.best.offer}` : 'Aucun',
       VERDICTS[x.verdict as keyof typeof VERDICTS].label,
     ]);
@@ -83,7 +83,11 @@ async function analyse(c: C, id: string): Promise<Made> {
         items: [
           { label: 'Remise', value: a.dueAt ? formatDay(dayOf(a.dueAt)) : 'Non fixée' },
           { label: 'Prestation', value: SERVICE_TYPES[a.serviceType as keyof typeof SERVICE_TYPES], hint: a.consultationType },
-          { label: 'Exigences', value: String(needs.length), hint: `${needs.filter((x) => x.obligation === 'obligatoire').length} obligatoires` },
+          {
+            label: 'Exigences',
+            value: String(needs.length),
+            hint: plural(needs.filter((x) => x.obligation === 'obligatoire').length, 'obligatoire'),
+          },
           { label: 'Capacité démontrée', value: i.coverage.capability === null ? 'Sans objet' : `${i.coverage.capability} %` },
           {
             label: 'Chances estimées',
@@ -340,7 +344,7 @@ async function plan(c: C, id: string): Promise<Made> {
       {
         t: 'facts',
         items: [
-          { label: 'Tâches', value: String(live.length), hint: `${done} validées` },
+          { label: 'Tâches', value: String(live.length), hint: plural(done, 'validée') },
           { label: 'En retard', value: String(live.filter((t) => t.late).length) },
           { label: 'Chemin critique', value: String(live.filter((t) => t.critical).length), hint: 'tâches' },
           { label: 'Remise', value: a.dueAt ? formatDay(dayOf(a.dueAt)) : 'Non fixée' },
@@ -368,6 +372,14 @@ async function dossier(c: C, id: string): Promise<Made> {
     i = await c.call('GET', `/affaires/${id}/indicateurs`).catch(quiet),
     live = (tasks as any[]).filter((t) => t.status !== 'annulee'),
     late = live.filter((t) => t.late || t.status === 'bloquee'),
+    /* Une tâche en retard se lit dans son tableau : l'alerte qui la nomme y ajoute seulement ce qu'elle retient. */ alerts = (
+      (a.health.alerts as any[]) ?? []
+    ).filter((x) => !late.some((t) => t.id === x.objectId)),
+    holding = new Set(((a.health.alerts as any[]) ?? []).filter((x) => x.kind === 'blocage').map((x) => x.objectId)),
+    situation = (t: any): string => {
+      const why = t.blockedReason ?? (t.late ? 'En retard' : 'Bloquée');
+      return holding.has(t.id) ? `${why.replace(/[.\s]+$/, '')}. D’autres tâches l’attendent.` : why;
+    },
     next = live.filter((t) => !['validee', 'a_valider'].includes(t.status)).slice(0, 10),
     steps = (a.flow as any[]) ?? [],
     at = steps.findIndex((s) => s.key === a.step);
@@ -413,17 +425,12 @@ async function dossier(c: C, id: string): Promise<Made> {
         ],
       },
       h1('Vigilance'),
-      ...(a.health.alerts?.length ? [h2('Alertes'), { t: 'list', items: a.health.alerts.map((x: any) => `${x.title}. ${x.detail}`) } as Block] : []),
+      ...(alerts.length ? [h2('Alertes'), { t: 'list', items: alerts.map((x: any) => `${x.title}. ${x.detail}`) } as Block] : []),
       ...(late.length
         ? [
             table(
               ['Tâche', 'Responsable', 'Échéance', 'Situation'],
-              late.map((t) => [
-                `${t.code}, ${t.title}`,
-                t.assignee ? fullName(t.assignee) : 'À affecter',
-                d(t.dueOn),
-                t.blockedReason ?? (t.late ? 'En retard' : 'Bloquée'),
-              ]),
+              late.map((t) => [`${t.code}, ${t.title}`, t.assignee ? fullName(t.assignee) : 'À affecter', d(t.dueOn), situation(t)]),
               { title: 'Tâches en retard ou bloquées', widths: [36, 20, 14, 30] },
             ),
           ]
@@ -446,14 +453,15 @@ async function dossier(c: C, id: string): Promise<Made> {
     ],
   };
 }
-async function direction(c: C): Promise<Made> {
-  const r = await c.call('GET', '/pilotage/direction', undefined, c.query.filtres),
+async function direction(c: C, own = false): Promise<Made> {
+  const r = await c.call('GET', own ? '/pilotage/commercial' : '/pilotage/direction', undefined, c.query.filtres),
     k = r.kpis,
-    f = r.forecast;
+    f = r.forecast,
+    who = `${c.user.firstName} ${c.user.lastName}`;
   return {
-    name: `Direction ${r.to}`,
-    title: 'Tableau de bord de direction',
-    subtitle: `${r.label}, du ${formatDay(r.from)} au ${formatDay(r.to)}`,
+    name: own ? `Portefeuille de ${who} ${r.to}` : `Direction ${r.to}`,
+    title: own ? 'Tableau de bord commercial' : 'Tableau de bord de direction',
+    subtitle: `${own ? who : r.label}, du ${formatDay(r.from)} au ${formatDay(r.to)}`,
     blocks: [
       h1('Activité'),
       {
@@ -462,11 +470,11 @@ async function direction(c: C): Promise<Made> {
           { label: 'Affaires en cours', value: String(k.open), hint: `${k.risk} à risque` },
           { label: 'Opportunités identifiées', value: String(r.identified.count) },
           { label: 'Offres remises', value: String(k.sent) },
-          { label: 'Taux de réussite', value: pct(k.rate), hint: `${k.won} gagnées, ${k.lost} perdues` },
+          { label: 'Taux de réussite', value: pct(k.rate), hint: `${plural(k.won, 'gagnée')}, ${plural(k.lost, 'perdue')}` },
           ...(r.seePrice
             ? [
                 { label: 'Montant gagné', value: money(k.amountWon) },
-                { label: 'Montant en cours', value: money(f.worth), hint: `${f.priced} affaires chiffrées` },
+                { label: 'Montant en cours', value: money(f.worth), hint: plural(f.priced, 'affaire chiffrée', 'affaires chiffrées') },
               ]
             : []),
         ],
@@ -542,7 +550,7 @@ async function equipe(c: C): Promise<Made> {
         t: 'facts',
         items: [
           { label: 'Affaires', value: String(k.affairs) },
-          { label: 'Contributions ouvertes', value: String(k.open), hint: `${num(k.days)} jours restants` },
+          { label: 'Contributions ouvertes', value: String(k.open), hint: plural(k.days, 'jour restant', 'jours restants') },
           { label: 'En retard', value: String(k.late) },
           { label: 'Bloquées', value: String(k.blocked) },
           { label: 'À valider', value: String(k.toValidate) },
@@ -597,7 +605,7 @@ async function equipe(c: C): Promise<Made> {
           .filter((t: any) => t.late || t.status === 'bloquee')
           .map((t: any) => [
             `${t.code}, ${t.title}`,
-            t.reference,
+            `${t.reference}, ${t.client}`,
             t.assignee ? fullName(t.assignee) : 'À affecter',
             d(t.dueOn),
             t.blockedReason ?? 'En retard',
@@ -618,7 +626,7 @@ async function travail(c: C): Promise<Made> {
       {
         t: 'facts',
         items: [
-          { label: 'Ouvertes', value: String(k.open), hint: `${num(k.days)} jours restants` },
+          { label: 'Ouvertes', value: String(k.open), hint: plural(k.days, 'jour restant', 'jours restants') },
           { label: 'En retard', value: String(k.late) },
           { label: 'Sous sept jours', value: String(k.week) },
           { label: 'Bloquées', value: String(k.blocked) },
@@ -875,7 +883,8 @@ const BUILDERS: Record<ExportKey, (c: C, id: string) => Promise<Made>> = {
   conformite,
   plan,
   dossier,
-  direction,
+  direction: (c) => direction(c),
+  commercial: (c) => direction(c, true),
   equipe,
   travail,
   portefeuille,
@@ -971,7 +980,8 @@ export const exportRoutes: Route[] = [
     method: 'GET',
     path: '/exports/:document',
     tag,
-    summary: 'Produire un document : direction, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique',
+    summary:
+      'Produire un document : direction, commercial, equipe, travail, portefeuille, offres, competences, consultants, clients, connaissances, historique',
     access: 'connecte',
     query,
     handler: (c) => answer(c, c.params.document!, false),

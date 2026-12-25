@@ -1,7 +1,7 @@
 /** Défauts de parcours prouvés par la revue métier : dossier rectifié, plan régénéré, staffing, circuits, retour en arrière. */
 import JSZip from 'jszip';
 import { expect, it } from 'vitest';
-import { parisToIso } from '@shared/dates.ts';
+import { formatDay, parisToIso, today } from '@shared/dates.ts';
 import { sendAlerts } from '../../src/api/alerts.ts';
 import type { Client } from '../../src/api/client.ts';
 import { pickPolicy, planSteps } from '../../src/api/modules/approvals.ts';
@@ -19,8 +19,12 @@ const on = (name: string, run: (b: Bench) => Promise<void>) =>
   });
 const V = (o: { due: string; servers: number; rate: string; incidents: number; months: number }) =>
   `# Infogérance de la Coopérative du Val\n\n## 1. Périmètre\nLe périmètre comprend 26 applications, dont 5 applications critiques.\nL'infrastructure comprend ${o.servers} serveurs virtuels, 6 bases de données Oracle et 4 bases SQL Server.\nLe volume constaté sur les douze derniers mois est de ${o.incidents} incidents par mois.\n\n## 2. Services attendus\n- Le prestataire doit assurer la supervision des serveurs et des applications critiques.\n\n## 3. Niveaux de service\nLa disponibilité mensuelle des applications critiques doit être de ${o.rate} %.\n\n## 4. Modalités\nLes offres sont à remettre au plus tard le ${o.due} à 12h00.\nLe contrat est conclu pour ${o.months} mois.\n`;
-const first = V({ due: '12 mars 2027', servers: 142, rate: '99,5', incidents: 300, months: 36 }),
-  second = V({ due: '19 mars 2027', servers: 210, rate: '99,9', incidents: 480, months: 48 });
+/** Remise du dossier, puis du rectificatif : comptées depuis aujourd'hui, pour que l'essai vaille à toute date. */
+const DUE = biz(78),
+  LATER = biz(DUE < biz(85) ? 85 : 86),
+  noon = (d: string) => formatDay(d, 'long').replace(/\u00a0/g, ' ');
+const first = V({ due: formatDay(DUE, 'plein'), servers: 142, rate: '99,5', incidents: 300, months: 36 }),
+  second = V({ due: formatDay(LATER, 'plein'), servers: 210, rate: '99,9', incidents: 480, months: 48 });
 const again = async (b: Bench, c: Client, id: string) => {
   await c.post(`/affaires/${id}/analyses`, RULES);
   await b.idle();
@@ -52,7 +56,7 @@ on('lit le rectificatif du client : les valeurs changent, l’ancienne lecture r
     'Disponibilité mensuelle des applications critiques : 99,9 %',
     'Durée du marché : 4 ans',
     'Incidents par mois : 480',
-    'Remise des offres : vendredi 19 mars 2027 à 12 h',
+    `Remise des offres : ${noon(LATER)} à 12 h`,
     'Serveurs : 210',
   ]);
   for (const x of moved) {
@@ -69,10 +73,10 @@ on('lit le rectificatif du client : les valeurs changent, l’ancienne lecture r
   // La remise a changé dans le dossier : l'affaire garde sa date, l'écart se voit, et la personne qui la porte reprend celle du client.
   const fiche = () => c.get<any>(`/affaires/${id}`),
     gap = (await fiche()).dateGaps.find((g: any) => g.field === 'dueAt');
-  expect(gap).toMatchObject({ day: '2027-03-19', time: '12:00' });
+  expect(gap).toMatchObject({ day: LATER, time: '12:00' });
   expect(
     (await b.db.one<any>(`select body from notifications where affair_id = $1 and kind = 'analyse' order by created_at desc limit 1`, [id]))!.body,
-  ).toMatch(/autre date pour la remise des offres : 19 mars/);
+  ).toContain(`autre date pour la remise des offres : ${formatDay(LATER)}`);
   await c.patch(`/affaires/${id}`, { dueAt: parisToIso(gap.day, gap.time) });
   expect((await fiche()).dateGaps).toEqual([]);
 });
@@ -84,10 +88,10 @@ const zipFile = async (name: string, files: Record<string, string>) => {
 on('verse un dossier de consultation reçu en archive, puis son rectificatif', async (b) => {
   const c = await b.as('Ferrand'),
     client = (await c.get<any[]>('/clients'))[0],
-    rules = '# Règlement\nLes offres sont remises avant le 12 mars 2027 à 12 h 00.\n',
+    rules = `# Règlement\nLes offres sont remises avant le ${formatDay(DUE, 'plein')} à 12 h 00.\n`,
     one = await zipFile('DCE.zip', { 'DCE/CCTP.txt': first, 'DCE/RC.txt': rules, 'DCE/plan.dwg': 'x' });
   const read = await c.upload<any>('/lecture-consultation', form([one]));
-  expect(read.hints).toMatchObject({ dueDay: '2027-03-12' });
+  expect(read.hints).toMatchObject({ dueDay: DUE });
   expect(read.files.map((f: any) => [f.name, !!f.error])).toEqual([
     ['plan.dwg', true],
     ['CCTP.txt', false],
@@ -98,7 +102,7 @@ on('verse un dossier de consultation reçu en archive, puis son rectificatif', a
       clientId: client.id,
       consultationType: 'RFP',
       serviceType: 'mco',
-      dueAt: parisToIso('2027-03-12'),
+      dueAt: parisToIso(DUE),
     }),
     docs = async () => (await c.get<any[]>(`/affaires/${id}/documents`)).map((d) => [d.fileName, d.currentVersion, d.parseStatus]).sort();
   const put = await c.upload<any[]>(`/affaires/${id}/documents`, form([one]));
@@ -346,7 +350,7 @@ on('ne publie pas deux fois un enseignement déjà retenu ailleurs', async (b) =
   await to(c, id, 'remise');
   await c.post(`/affaires/${id}/remise`, { at: new Date().toISOString(), channel: 'Plateforme de dématérialisation' });
   await to(c, id, 'resultat');
-  await c.post(`/affaires/${id}/resultat`, { outcome: 'perdue', on: biz(0), note: 'Prix second, note technique troisième.' });
+  await c.post(`/affaires/${id}/resultat`, { outcome: 'perdue', on: today(), note: 'Prix second, note technique troisième.' });
   await c.put(`/affaires/${id}/rex`, { answers: REX, complete: true });
   const count = async () =>
       (await b.db.one<any>(`select count(*)::int as n, count(distinct body)::int as d from knowledge where affair_id = $1`, [id]))!,

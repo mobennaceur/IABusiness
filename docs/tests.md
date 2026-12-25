@@ -1,6 +1,6 @@
 # Tests
 
-Relevé du 24 décembre 2026, version 2.0.0 : 761 tests sur les moteurs, l'API et le serveur, dont 314 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
+Relevé du 25 décembre 2026, version 2.1.0 : 823 tests sur les moteurs, l'API et le serveur, dont 322 sur l'API rejoués sur PostgreSQL 16, et 36 parcours dans Chrome.
 
 ## Lancer les tests
 
@@ -36,11 +36,12 @@ L'intégration continue rejoue l'ensemble à chaque envoi, construit l'image Doc
 | Droits | `api/acces`, `api/restreintes`, `api/revue-securite`, `api/revue-contre` | Toutes les routes sans session, avec chaque compte, sur l'affaire d'un autre ; une affaire restreinte ne se devine dans aucune route de lecture |
 | Comptes et connexion | `api/session`, `api/connexion-unique` | Verrouillage, second facteur, clés d'API, OpenID Connect, création de compte à la première connexion |
 | Workflows | `api/workflows`, `unit/workflow` | Édition, publication, conditions, délais, automatismes ; boucle ou étape sans issue refusée |
-| Offres | `api/offres`, `unit/couverture` | PDF obligatoire, validation par une autre personne, versions, preuve citée avec sa page, engagement inférieur retenu contre l'offre |
+| Offres | `api/offres`, `unit/couverture`, `unit/preuves` | PDF obligatoire, validation par une autre personne, versions, preuve citée avec sa page, partie d'exigence restée sans preuve nommée, engagement inférieur retenu contre l'offre |
 | Agents et assistant | `api/agents`, `api/assistant`, `api/claude`, `unit/question` | Propositions soumises à une personne, traces, budget, extrait inventé refusé, instruction cachée neutralisée |
 | Recherche et prévision | `unit/semantic`, `unit/prevision` | Qualité mesurée sur des questions mises à l'écart ; calculs contrôlés sur des cas dont la réponse est connue |
 | Imports et exports | `api/echanges`, `api/sauvegarde` | Tous les formats, contrôle ligne à ligne, doublons, archive piégée, sauvegarde relue dans une base neuve |
-| Tableaux de bord | `api/tableaux`, `api/pilotage` | Chaque chiffre se recompte depuis la liste qu'il ouvre, dans le périmètre de la personne |
+| Tableaux de bord | `api/tableaux`, `api/pilotage` | Direction, commercial, activité : chaque chiffre se recompte depuis la liste qu'il ouvre, dans le périmètre de la personne |
+| Avis | `api/avis`, `api/echeances` | Une demande tranchée s'éteint chez les autres valideurs et prévient l'étape suivante ; ce qui attend une décision reste signalé |
 | Connecteurs | `api/connecteurs`, `api/integration` | Ce qui part et ce qui revient, panne, jeton expiré, réponse hors contrat |
 | Abonnement et facturation | `api/facturation`, `api/abonnement`, `api/plafonds` | Vingt licences à 300 € hors taxes, prorata, avoirs, relances, suspension, résiliation, encaissement rejoué deux fois |
 | Données personnelles | `api/confidentialite` | Export et effacement d'une personne, courriels, agenda |
@@ -50,7 +51,7 @@ L'intégration continue rejoue l'ensemble à chaque envoi, construit l'image Doc
 
 | Fichier | Contenu |
 |---|---|
-| `unit/lecture`, `unit/lecture-formes`, `unit/valeurs` | 130 phrases étiquetées à la main selon qu'elles engagent ou non ; dates, critères, volumes, durées, profils, identité du client |
+| `unit/lecture`, `unit/lecture-formes`, `unit/lecture-intitules`, `unit/valeurs` | 130 phrases étiquetées à la main selon qu'elles engagent ou non ; intitulés, listes imbriquées, légendes ; dates, critères, volumes, durées, profils, identité du client |
 | `unit/dossier`, `unit/documents`, `unit/revue-moteurs` | Tableaux, puces mêlées, même résultat depuis un PDF et un Word, fichiers trompeurs, formulations difficiles |
 
 ## Dans un navigateur
@@ -64,17 +65,18 @@ L'intégration continue rejoue l'ensemble à chaque envoi, construit l'image Doc
 
 ## Lecture de dossiers jamais vus
 
-Un moteur réglé sur ses propres exemples paraît toujours bon. Trois relecteurs indépendants, qui ne connaissaient ni ses règles ni ses essais, ont donc écrit chacun leurs dossiers, figé la liste de ce qu'il fallait y trouver, puis seulement lancé la lecture.
+Un moteur réglé sur ses propres exemples paraît toujours bon. Quatre relecteurs indépendants, qui ne connaissaient ni ses règles ni ses essais, ont donc écrit chacun leurs dossiers, figé la liste de ce qu'il fallait y trouver, puis seulement lancé la lecture.
 
 | Mesure | Dossiers | Éléments attendus | Relevés avec le bon sens | Relevés, sens voisin admis | Constats exacts | Constats exacts ou neutres |
 |---|---|---|---|---|---|---|
 | Première | 3 | 246 | 57 % | | 74 % | |
 | Deuxième, après corrections | 4 | 350 | 75 % | 82 % | 84 % | 89 % |
 | Troisième, après corrections | 3 | 338 | 72 % | 86 % | 61 % | 90 % |
+| Quatrième, après corrections | 3 | 372 | 74 % | 84 % | 77 % | 87 % |
 
-Chaque mesure porte sur des dossiers nouveaux et son propre juge : les lignes ne se comparent pas au point près. Elles disent la même chose. **Sur un dossier qu'il découvre, le moteur de règles relève environ trois éléments sur quatre.** Aucun extrait n'a été inventé en dix dossiers : chaque citation figure mot pour mot dans le document.
+Chaque mesure porte sur des dossiers nouveaux et son propre juge : les lignes ne se comparent pas au point près. Elles disent la même chose. **Sur un dossier qu'il découvre, le moteur de règles relève environ trois éléments sur quatre.** Aucun extrait n'a été inventé en treize dossiers : chaque citation figure mot pour mot dans le document.
 
-Après chaque mesure, les familles d'erreurs mises au jour ont été corrigées, et ses dossiers sont devenus des dossiers d'essai. Ils ne mesurent donc plus rien : la version livrée y dépasse 95 %, un chiffre à ne pas retenir.
+Après chaque mesure, les familles d'erreurs mises au jour ont été corrigées, et ses dossiers sont devenus des dossiers d'essai : ils ne mesurent plus rien. Les corrections tirées de la quatrième sont dans la version livrée ; leur effet sur un dossier nouveau n'a pas été mesuré.
 
 Ce que cela implique :
 
@@ -86,10 +88,11 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 
 ## Vérifié à la main
 
-- Chaque écran avec huit comptes et la console de l'exploitant (`ARPENTE=15`) : 94 écrans, 997 actions, aucun écran cassé ni erreur de script.
-- Chiffrages exportés puis recalculés dans LibreOffice, valeurs enregistrées retirées : 24 classeurs, 400 formules, mêmes montants qu'à l'écran.
+- Chaque écran avec huit comptes et la console de l'exploitant (`ARPENTE=15`) : 94 écrans, 999 actions, aucun écran cassé ni erreur de script.
+- Chiffrages exportés puis recalculés dans LibreOffice, valeurs enregistrées retirées : 16 classeurs, 263 formules, mêmes montants qu'à l'écran.
 - Factures passées au contrôle des règles EN 16931 : aucune erreur.
 - Présentations, documents Word et PDF produits, ouverts dans LibreOffice et relus page par page.
+- Suite rejouée avec l'horloge décalée (un dimanche, le 2 janvier, un jour de mai) : mêmes résultats. L'espace de démonstration est donc cohérent quel que soit le jour où il est ouvert.
 - Lecture de textes hostiles, 160 documents de motifs répétés : jamais plus d'un quart de seconde.
 - Mise à niveau d'une base 1.0, sur PostgreSQL et dans le navigateur : données conservées.
 - Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul.

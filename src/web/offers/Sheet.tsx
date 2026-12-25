@@ -227,7 +227,7 @@ function Offer({ o }: { o: any }) {
                 </div>
               )}
             </Card>
-            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="grid gap-5 lg:grid-cols-2">
               <Card title={OFFER_FIELDS.problems.label}>
                 <Points list={v.problems} />
               </Card>
@@ -246,7 +246,7 @@ function Offer({ o }: { o: any }) {
             <Card title={OFFER_FIELDS.method.label}>
               <Parts list={v.method} steps />
             </Card>
-            <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="grid gap-5 lg:grid-cols-2">
               <Card title={OFFER_FIELDS.deliverables.label}>
                 <Points list={v.deliverables} />
               </Card>

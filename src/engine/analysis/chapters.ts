@@ -13,8 +13,9 @@ export type Place = 'travail' | 'procedure' | 'contexte';
 
 /** Rang d'un titre, lu sur sa numérotation : plus il est petit, plus le titre couvre de texte. */
 export function rankOf(title: string): number {
+  // « PROFIL 2 - INGENIEUR DEVOPS (x2) » : la parenthèse n'ôte rien au titre en capitales.
   const t = normalize(title),
-    letters = title.replace(/[^\p{L}]/gu, '');
+    letters = title.replace(/\s*\([^()]*\)\s*$/, '').replace(/[^\p{L}]/gu, '');
   if (/^(?:partie|livre|tome|volet|titre|annexe|piece|fascicule)\b(?! d(?:e|u|es)\b)/.test(t)) return 1;
   const deep = t.match(/^(?:article |chapitre |section )?(?:\d{1,2}|[ivx]{1,5}|[a-z])((?:[.-]\d{1,2})+)\b/);
   if (deep) return 2 + deep[1]!.split(/[.-]/).length - 1;
@@ -44,17 +45,19 @@ export const hintOf = (norm: string): Category | null => {
 const TENDER = "(?:consultation|procedure|appel d'offres|mise en concurrence)",
   REPLY = '(?:plis?|offres?|reponses?|candidatures?|propositions?|memoires?)';
 const PROCEDURAL = new RegExp(
-  `(?:reglement|deroulement|modalites|organisation|objet|conditions|calendrier|cadre|forme)\\b[^.]{0,24}\\b${TENDER}|\\bjugement\\b|\\bcriteres?\\b|\\bnegociations?\\b|\\bcandidatures?\\b|\\brecevabilite\\b|^votre (?:reponse|offre|proposition|dossier)$|^reponses?$|comment repondre|modalites de (?:reponse|remise)|(?:contenu|presentation|composition|remise|depot|transmission|envoi|format|examen|classement|selection|evaluation|analyse)\\b.{0,12}\\b${REPLY}\\b|dossier (?:a remettre|de reponse)|comment (?:nous )?(?:choisi|juge|repond)|(?:attend\\w*|demand\\w*) dans (?:votre|la) (?:retour|reponse)|attribution du (?:marche|contrat)`,
+  `(?:reglement|deroulement|modalites|organisation|objet|conditions|calendrier|cadre|forme)\\b[^.]{0,24}\\b${TENDER}|\\bjugement\\b|\\bcriteres?\\b|\\bnegociations?\\b|\\bcandidatures?\\b|\\brecevabilite\\b|^votre (?:reponse|offre|proposition|dossier)$|^reponses?$|comment repondre|modalites de (?:reponse|remise)|(?:contenu|presentation|composition|remise|depot|transmission|envoi|format|examen|classement|selection|evaluation|analyse)\\b.{0,12}\\b${REPLY}\\b|dossier (?:a remettre|de reponse)|comment (?:nous )?(?:choisi|juge|repond)|(?:attend\\w*|demand\\w*) dans (?:votre|la) (?:retour|reponse)|attribution du (?:marche|contrat)|^(?:et )?(?:la suite|ensuite|et apres)(?: d(?:u|e la|es) .*)?$|^(?:les |nos )?prochaines etapes$|processus de (?:selection|choix)|comment (?:ca|cela) se passe`,
 );
 const TECHNICAL =
   /clauses techniques|cahier des charges|specifications?|\b(?:maintenance|supports?|exploitation|securite|hebergement|reversibilite|transition|gouvernance|recette|garantie|documentation|sauvegardes?|supervision|niveaux? de service|conduite du projet|pilotage|fin du (?:marche|contrat)|astreintes?|volumetrie|volumes?)\b/;
+/** Un chapitre sur la solution, ses échanges ou son hébergement décrit du travail attendu. */
+const BUILT = new Set<Category>(['fonctionnel', 'technique', 'architecture', 'securite', 'reglementaire']);
 export const placeOf = (norm: string): Place | null => {
   const h = hintOf(norm);
-  return PROCEDURAL.test(norm)
+  return PROCEDURAL.test(norm) || PROCEDURAL.test(bare(norm))
     ? 'procedure'
     : h === 'contexte' || h === 'objectif'
       ? 'contexte'
-      : WORK_CHAPTER.test(norm) || TECHNICAL.test(norm)
+      : WORK_CHAPTER.test(norm) || TECHNICAL.test(norm) || (h !== null && BUILT.has(h))
         ? 'travail'
         : null;
 };
@@ -74,7 +77,7 @@ export function natureOf(name: string, opening: readonly string[]): Place | null
 
 /** Suit les titres au fil des passages. Un nouveau document repart d'un plan vide. */
 export class Outline {
-  private open: { rank: number; norm: string }[] = [];
+  private open: { rank: number; norm: string; raw: string }[] = [];
   private doc: string | null = null;
   private nature: Place | null = null;
   constructor(private readonly passages: readonly SourcePassage[]) {}
@@ -95,13 +98,17 @@ export class Outline {
     const title = p.kind === 'titre' ? p.text : p.section;
     if (title && normalize(title) !== this.open.at(-1)?.norm) {
       const rank = rankOf(title);
-      this.open = [...this.open.filter((x) => x.rank < rank), { rank, norm: normalize(title) }];
+      this.open = [...this.open.filter((x) => x.rank < rank), { rank, norm: normalize(title), raw: title }];
     }
     return this;
   }
   /** Titres ouverts, du plus proche au plus général. */
   get trail(): string[] {
     return this.open.map((x) => x.norm).reverse();
+  }
+  /** Les mêmes, tels qu'écrits. */
+  get titles(): string[] {
+    return this.open.map((x) => x.raw).reverse();
   }
   get hint(): Category | null {
     for (const t of this.trail) {

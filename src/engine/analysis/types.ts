@@ -47,7 +47,7 @@ export type FindingValue =
       /** Unité écrite dans le dossier : « To », « par an ». */ unit?: string;
     }
   | { kind: 'montant'; /** Hors taxes. */ value: number; min?: number; yearly?: boolean }
-  | { kind: 'duree'; months: number; renewal: number }
+  | { kind: 'duree'; months: number; renewal: number; open?: boolean }
   | {
       kind: 'critere';
       items: { label: string; weight: number }[];

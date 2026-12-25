@@ -1,5 +1,5 @@
 /** Écrans ajoutés ou corrigés à la suite de la revue : chacun est joué comme une personne le ferait. */
-import { enter, expect, HOME, ready, test } from './appli.ts';
+import { enter, expect, HOME, inDays, inWords, ready, test } from './appli.ts';
 
 test('une demande reçue par courriel devient une pièce du dossier, lue et citée', async ({ app }) => {
   const { page } = app;
@@ -9,7 +9,7 @@ test('une demande reçue par courriel devient une pièce du dossier, lue et cit�
   await page
     .getByLabel(/^Demande du client/)
     .fill(
-      'Bonjour, nous cherchons un prestataire pour notre portail.\n\nLe portail doit permettre à l’usager de réserver un créneau de rendez-vous.\n\nVotre réponse est attendue au plus tard le 15 février 2027 à 12h00.',
+      `Bonjour, nous cherchons un prestataire pour notre portail.\n\nLe portail doit permettre à l’usager de réserver un créneau de rendez-vous.\n\nVotre réponse est attendue au plus tard le ${inWords(52)} à 12h00.`,
     );
   await page.getByLabel('Nom de l’affaire').fill('Portail de rendez-vous');
   await page.getByLabel('Client', { exact: true }).selectOption({ label: 'Habitat Meridia' });
@@ -87,7 +87,7 @@ test('un profil disponible après le démarrage demande une explication', async 
   await page.getByRole('button', { name: 'Grégoire Maslin' }).click();
   await page.getByRole('button', { name: 'Mettre à jour la disponibilité' }).click();
   const box = page.getByRole('dialog').last();
-  await box.getByLabel('Disponible à partir du').fill('2027-06-01');
+  await box.getByLabel('Disponible à partir du').fill(inDays(160));
   await box.getByLabel('Vérifiée auprès de').fill('Échange avec son responsable ce jour');
   await box.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByText('Disponibilité enregistrée')).toBeVisible();
@@ -96,7 +96,7 @@ test('un profil disponible après le démarrage demande une explication', async 
   await page.getByRole('button', { name: 'Soumettre la shortlist' }).click();
   const ask = page.getByRole('dialog');
   await expect(ask).toContainText('Un profil arrive après le démarrage');
-  await ask.getByRole('textbox').fill('Le client accepte un démarrage en juin.');
+  await ask.getByRole('textbox').fill('Le client accepte un démarrage plus tardif.');
   await ask.getByRole('button', { name: 'Soumettre avec cette explication' }).click();
   await expect(page.getByText('Shortlist soumise à validation')).toBeVisible();
 });
@@ -230,6 +230,11 @@ test('une offre validée se dépose, reçoit son résultat, puis son retour d’
   await expect(page.getByText('À enregistrer après dépôt')).toBeVisible();
   await expect(page.getByText('Remise effectuée')).toBeHidden();
   await app.go('/');
+  await page.getByRole('button', { name: /Offres à déposer chez le client/ }).click();
+  await expect(box).toContainText('Coopérative Agri-Brévanne');
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  await app.go('/?vue=travail');
   await page.getByRole('link', { name: /Offre à déposer, remise à enregistrer/ }).click();
   await press('Enregistrer la remise');
   await box.getByLabel('Canal').fill('Plateforme de dématérialisation');
@@ -274,7 +279,7 @@ test('une offre validée se dépose, reçoit son résultat, puis son retour d’
   await expect(page.getByText(/du plus proche au plus éloigné de votre recherche/)).toBeVisible();
   const first = page.locator('#contenu li').first();
   await expect(first).toContainText('appels de nuit');
-  await expect(first).toContainText('AFF-2026-009');
+  await expect(first).toContainText(/AFF-20\d\d-\d{3}/);
 });
 test('une personne connectée depuis un autre fuseau lit les échéances à l’heure de Paris', async ({ browser }) => {
   test.setTimeout(200_000);

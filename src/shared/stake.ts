@@ -15,6 +15,8 @@ export const stakeOf = (a: Priced): Stake | null =>
     : a.estimatedBudget
       ? { value: a.estimatedBudget, basis: 'budget du client' }
       : null;
+/** Ce qui s'écrit à la place d'un montant : une demande d'information n'en appelle pas, les autres attendent leur chiffrage. */
+export const unpriced = (consultationType?: string | null): string => (consultationType === 'RFI' ? 'Sans prix' : 'À chiffrer');
 /** Une affaire reste en jeu tant que le client n'a pas tranché. */
 export const inPlay = (a: { state: string; outcome?: string | null; stage: string }): boolean =>
   a.state === 'active' && !a.outcome && !['rex', 'cloture'].includes(a.stage);

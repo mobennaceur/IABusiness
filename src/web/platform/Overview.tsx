@@ -127,7 +127,7 @@ export function Overview() {
                     />
                   </div>
                 </Card>
-                <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+                <div className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
                   <Card title="Facturé par mois, hors taxes">
                     <DataView
                       labels={labels}

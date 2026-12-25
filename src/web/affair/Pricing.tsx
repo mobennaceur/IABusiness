@@ -347,7 +347,7 @@ function Version({
             .slice(0, 3)
             .map((l: any) => `${l.title} : ${(l.missing ?? 'TJM absent de la grille').replace(/\.$/, '')}`)
             .join('. ')}
-          .{bad.length > 3 && ` ${bad.length - 3} autres lignes.`}
+          .{bad.length > 3 && ` ${plural(bad.length - 3, 'autre ligne', 'autres lignes')}.`}
         </Notice>
       )}
       {draft && v.change && !v.change.minor && (
@@ -376,7 +376,7 @@ function Version({
             .slice(0, 4)
             .map((f: any) => f.title)
             .join('. ')}
-          .{v.outdated.length > 4 && ` ${v.outdated.length - 4} autres.`} Le prix affiché ne les reprend pas encore.
+          .{v.outdated.length > 4 && ` ${plural(v.outdated.length - 4, 'autre')}.`} Le prix affiché ne les reprend pas encore.
         </Notice>
       )}
       {draft && v.belowMargin && (

@@ -4,7 +4,7 @@ import { REQUIREMENT_CATEGORIES, SERVICE_TYPES } from '@shared/domain.ts';
 import { plural } from '@shared/format.ts';
 import { EMPTY_OFFER, missingForReview, OFFER_FIELDS, completeness, type OfferContent, type OfferField } from '@shared/offers.ts';
 import { certificationsIn, technologiesIn, topicsOf } from '@engine/analysis/rules.ts';
-import { commitmentsIn, compareCommitments, type Commitment } from '@engine/capabilities.ts';
+import { commitmentsIn, compareCommitments, measured, type Commitment } from '@engine/capabilities.ts';
 import { isEvidence, matchOffers as compare, type OfferSide, type Pledge, type Proof, type Requirement } from '@engine/coverage.ts';
 import { checkSignature, extension, mimeOf } from '@engine/documents/parse.ts';
 import { normalize, stems } from '@engine/text.ts';
@@ -16,7 +16,7 @@ import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal } from '../kernel/journal.ts';
 import type { JobHandler } from '../kernel/jobs.ts';
 import { enqueue } from '../kernel/jobs.ts';
-import { notify } from '../kernel/notify.ts';
+import { notify, settle } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Route } from '../kernel/route.ts';
 import { keepFile } from '../kernel/blobs.ts';
 import { PERSON } from './common.ts';
@@ -208,11 +208,12 @@ export async function requirementsOf(host: Host, db: Db, affairId: string): Prom
       `select id, code, title, statement, category, obligation, priority, topics, value from findings where affair_id = $1 and status <> 'rejete' and category = any($2::text[]) order by code`,
       [affairId, REQUIREMENT_CATEGORIES],
     ),
+    client = (await db.one<any>(`select c.name from affairs a join clients c on c.id = a.client_id where a.id = $1`, [affairId]))?.name ?? '',
     model = await embedderOf(host),
     v = await model.embed(rows.map((r) => `${r.title}. ${r.statement}`));
   return rows.map((r, i) => {
     const text = normalize(`${r.title}. ${r.statement}`);
-    return { ...r, topics: r.topics ?? [], vector: v[i]!, certifications: certificationsIn(text), technologies: technologiesIn(text) };
+    return { ...r, topics: r.topics ?? [], vector: v[i]!, certifications: certificationsIn(text), technologies: technologiesIn(text), client };
   });
 }
 /** Engagements chiffrés que chaque offre publiée écrit, dans son PDF ou dans sa fiche. */
@@ -249,6 +250,7 @@ function pledgeOf(ours: Commitment[], r: Requirement & { value: any }): Pledge |
     b = worst.best;
   return {
     verdict: worst.verdict,
+    what: measured(worst),
     asked: worst.asked,
     best: b?.text ?? null,
     evidence: b ? { place: b.place, page: b.page, excerpt: b.excerpt.slice(0, 260), source: b.place === 'Fiche' ? 'fiche' : 'pdf' } : null,
@@ -301,7 +303,7 @@ export async function matchOffers(host: Host, affairId: string): Promise<{ kept:
     found = reqs.length
       ? compare(sides, reqs, { ...a, pledge: (offerId, r) => pledgeOf(pledges.get(offerId) ?? [], byId.get(r.id)!) })
           .map((m, i) => ({ ...m, versionId: sides[i]!.versionId }))
-          .filter((m) => m.score >= 25 && m.covered.some((x) => x.level === 'couverte'))
+          .filter((m) => m.score >= 25 && (m.covered.some((x) => x.level === 'couverte') || m.covered.length > 1))
           .sort((x, y) => y.score - x.score)
           .slice(0, 8)
       : [];
@@ -687,6 +689,7 @@ export const offerRoutes: Route[] = [
         title: `Offre à valider : ${v.name}`,
         body: v.note ?? `Version ${v.number}`,
         link: `/offres/${o.id}`,
+        awaits: `offre:${o.id}`,
       });
       await log(c, 'soumettre', o.id, `Offre ${o.reference}, version ${v.number} soumise à validation`);
     },
@@ -709,6 +712,7 @@ export const offerRoutes: Route[] = [
         ).length
       )
         throw conflict('Aucune version n’attend de validation.');
+      await settle(c.db, `offre:${o.id}`);
       await log(c, 'retirer', o.id, `Offre ${o.reference} : demande de validation retirée`);
     },
   }),
@@ -738,6 +742,7 @@ export const offerRoutes: Route[] = [
         ...(yes ? { publishedAt: now } : {}),
       });
       if (yes) await c.db.update('offers', o.id, { status: 'active', updatedAt: now });
+      await settle(c.db, `offre:${o.id}`);
       await notify(
         c.db,
         [v.submittedBy, o.owner?.id],

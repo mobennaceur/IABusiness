@@ -234,7 +234,7 @@ function LaunchModal({ start, canLaunch, off, onClose }: { start: AgentKey[]; ca
         <>
           <Button onClick={onClose}>Annuler</Button>
           <Button kind="primaire" icon={Play} busy={act.isPending} disabled={!who.length} onClick={() => act.mutate()}>
-            {alone ? 'Lancer cet agent' : `Lancer ${who.length} agents`}
+            {alone ? 'Lancer cet agent' : `Lancer ${plural(who.length, 'agent')}`}
           </Button>
         </>
       }

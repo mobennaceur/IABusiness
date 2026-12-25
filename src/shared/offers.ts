@@ -151,3 +151,25 @@ export const VERDICTS: Record<Verdict, { label: string; help: string }> = {
   insuffisant: { label: 'Insuffisant', help: 'Le meilleur engagement publié reste en dessous de la demande' },
   non_documente: { label: 'Non documenté', help: 'Aucune offre publiée ne prend d’engagement sur ce point' },
 };
+/** Engagements de service comparés : ce que l’on mesure, et sur quoi. */
+export const METRIC_LABEL: Record<string, string> = {
+  disponibilite: 'Disponibilité',
+  prise_en_charge: 'Prise en charge',
+  retablissement: 'Rétablissement',
+  rto: 'Délai de reprise (RTO)',
+  rpo: 'Perte de données admise (RPO)',
+  plage: 'Plage de service',
+  garantie: 'Garantie',
+};
+export const SCOPE_LABEL: Record<string, string> = {
+  bloquant: 'incident bloquant',
+  majeur: 'incident majeur',
+  mineur: 'incident mineur',
+  demande: 'demande',
+  sinistre: 'après sinistre',
+  vulnerabilite: 'vulnérabilité',
+  global: '',
+};
+/** Ce que mesure l’engagement, en clair : « Perte de données admise (RPO) », « Rétablissement, incident majeur ». Une même exigence peut en porter plusieurs. */
+export const measured = (x: { metric: string; scope: string }): string =>
+  `${METRIC_LABEL[x.metric] ?? x.metric}${SCOPE_LABEL[x.scope] && !['rto', 'rpo'].includes(x.metric) ? `, ${SCOPE_LABEL[x.scope]}` : ''}`;

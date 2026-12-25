@@ -4,7 +4,7 @@ import { OPEN_STAGES, REQUIREMENT_CATEGORIES } from '@shared/domain.ts';
 import { addBusinessDays, businessDaysBetween, dayOf, today, type Day } from '@shared/dates.ts';
 import { plural, round } from '@shared/format.ts';
 import type { CoveredRequirement, RequirementGap } from '@shared/offers.ts';
-import { compareCommitments, coverSkills, skillsAsked, type Comparison, type Holder, type SkillCover } from '@engine/capabilities.ts';
+import { compareCommitments, coverSkills, measured, skillsAsked, type Comparison, type Holder, type SkillCover } from '@engine/capabilities.ts';
 import { weightOf } from '@engine/coverage.ts';
 import { basisOf, FACTORS, featuresOf, measure, predict, train, type Deal, type FactorKey, type Forecast, type Model } from '@engine/forecast.ts';
 import { skillFit } from '@engine/matching.ts';
@@ -400,7 +400,10 @@ export async function missingOf(
       plural(short.length, 'engagement demandé au-delà du nôtre', 'engagements demandés au-delà des nôtres'),
       short
         .slice(0, 3)
-        .map((p) => `${p.code} : ${p.asked} demandé, ${p.best!.text} au mieux dans « ${p.best!.offer} »`)
+        .map(
+          (p) =>
+            `${p.code}, ${measured(p).replace(/^\p{Lu}(?=\p{Ll})/u, (l) => l.toLowerCase())} : le client demande ${p.asked}, « ${p.best!.offer} » va au mieux à ${p.best!.text}`,
+        )
         .join(' ; '),
       'analyse',
     );

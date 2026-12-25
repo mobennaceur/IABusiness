@@ -1,13 +1,14 @@
-/** Direction générale : où en est le portefeuille, ce qu'il vaut, ce qui demande un arbitrage. */
+/** Direction générale : où en est le portefeuille, ce qu'il vaut, ce qui demande un arbitrage. Un commercial a la même vue, réduite aux affaires qu'il porte. */
 import { Award, Coins, Send } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { addDays, addMonths, countdown, dayOf, formatDay, monthLabel, today, type Day } from '@shared/dates.ts';
 import { euros, eurosCompact, num, pct, plural } from '@shared/format.ts';
+import { unpriced } from '@shared/stake.ts';
 import { Curves, DataView, Ring, Stacked, type Series } from '../charts/index.tsx';
 import { useApi, useSession } from '../lib/hooks.tsx';
 import { Button, Card, Health, Kpi, Loader, Meter, Notice, Row, Scroll, Segmented } from '../ui/index.tsx';
-import { AffairsDetail, type BoardFilters, type Pick } from './parts.tsx';
+import { AffairsDetail, type BoardFilters, type Pick, TasksDetail } from './parts.tsx';
 
 type Unit = 'jour' | 'semaine' | 'mois';
 interface Stock {
@@ -46,14 +47,15 @@ function loadSeries(load: any): Series[] {
   ].map((x, i) => ({ ...x, color: colors[i]! }));
 }
 
-export function Direction({ f }: { f: BoardFilters }) {
-  const q = useApi<any>(`/pilotage/direction${f.query}`, { placeholderData: (x: any) => x }),
+export function Direction({ f, own }: { f: BoardFilters; /** Les seules affaires que la personne porte. */ own?: boolean }) {
+  const q = useApi<any>(`/pilotage/${own ? 'commercial' : 'direction'}${f.query}`, { placeholderData: (x: any) => x }),
     [pick, set] = useState<Pick | null>(null);
   return (
     <Loader query={q} lines={10}>
       {(d) => (
         <Content
           d={d}
+          own={own}
           open={(title, ids, note) => {
             const by = new Map(d.affairs.map((a: any) => [a.id, a]));
             set({ title, note, rows: ids.map((i) => by.get(i)).filter(Boolean) as any[] });
@@ -65,8 +67,21 @@ export function Direction({ f }: { f: BoardFilters }) {
     </Loader>
   );
 }
-function Content({ d, open, pick, close }: { d: any; open(title: string, ids: string[], note?: string): void; pick: Pick | null; close(): void }) {
+function Content({
+  d,
+  own,
+  open,
+  pick,
+  close,
+}: {
+  d: any;
+  own?: boolean;
+  open(title: string, ids: string[], note?: string): void;
+  pick: Pick | null;
+  close(): void;
+}) {
   const { can } = useSession(),
+    [tasks, setTasks] = useState<Pick | null>(null),
     k = d.kpis,
     t = d.trend,
     seePrice = d.seePrice,
@@ -124,10 +139,14 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
     ];
   return (
     <div className="space-y-5">
-      {!d.affairs.length && <Notice title="Aucune affaire dans ce périmètre">Élargissez la période ou retirez un filtre.</Notice>}
+      {!d.affairs.length && (
+        <Notice title={own ? 'Vous ne portez aucune affaire dans ce périmètre' : 'Aucune affaire dans ce périmètre'}>
+          {own ? 'Une affaire que vous créez, ou qui vous est confiée, apparaît ici.' : 'Élargissez la période ou retirez un filtre.'}
+        </Notice>
+      )}
       <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-[1.35fr_0.95fr_1fr]">
-        <Card title="Consultations par statut">
-          <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+        <Card title="Consultations par statut" className="flex flex-col">
+          <div className="flex flex-1 flex-wrap items-center gap-x-8 gap-y-4">
             <button
               type="button"
               title="Voir les décisions reçues"
@@ -165,7 +184,7 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
                 short={(_, i) => formatDay(weeks[i]!, 'jm')}
                 series={load}
                 format={(n) => `${num(n)} j`}
-                height={158}
+                height={186}
               />
             </DataView>
           ) : (
@@ -197,6 +216,35 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
           <Row label="Remises sous 14 jours" onPick={() => open('Remises sous 14 jours', d.sets.dueSoon)}>
             {num(k.dueSoon)}
           </Row>
+          {d.sets.deposit.length > 0 && (
+            <Row
+              label="Offres à déposer chez le client"
+              onPick={() => open('Offres à déposer chez le client', d.sets.deposit, 'Réponses validées, dont la remise reste à enregistrer.')}
+            >
+              <span className="font-medium text-attention-texte">{num(d.sets.deposit.length)}</span>
+            </Row>
+          )}
+          <Row
+            label="Contributions attendues"
+            onPick={() =>
+              setTasks({
+                title: 'Contributions attendues',
+                rows: d.taskList,
+                note: k.tasksOpen > d.taskList.length ? `Les ${d.taskList.length} premières échéances` : undefined,
+              })
+            }
+          >
+            {num(k.tasksOpen)}
+            {k.tasksLate > 0 && (
+              <>
+                {' '}
+                dont <span className="font-medium text-critique">{num(k.tasksLate)} en retard</span>
+              </>
+            )}
+          </Row>
+          <Row label="En attente d’une validation" onPick={() => open('Affaires en attente d’une validation', d.sets.approval)}>
+            {num(d.sets.approval.length)}
+          </Row>
           <Row label="Avancement moyen des réponses">{num(progress)} %</Row>
           <Meter value={progress} className="mt-1.5" />
         </Card>
@@ -225,12 +273,12 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
                       <Link to={`/affaires/${a.id}`} className="font-medium text-accent hover:underline">
                         {a.client}
                       </Link>
-                      {a.level !== 'maitrisee' && <Health level={a.level} label={false} className="ml-1.5 align-[-3px]" />}
                       <span title={a.name} className="line-clamp-2 text-xs text-gris">
                         {a.name}
                       </span>
                     </td>
-                    <td className="num w-16 py-2.5! pl-0!">
+                    <td className="num w-21 py-2.5! pl-0!">
+                      {a.level !== 'maitrisee' && <Health level={a.level} label={false} className="mr-1 align-[-3px]" />}
                       {formatDay(a.dueAt, 'court')}
                       <span className="block text-xs text-gris">{countdown(a.dueAt)}</span>
                     </td>
@@ -383,7 +431,7 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
                       <>
                         <td className="num">
                           {r.worth === null ? (
-                            <span className="text-gris">À chiffrer</span>
+                            <span className="text-gris">{unpriced(r.consultationType)}</span>
                           ) : (
                             <>
                               {euros(r.worth)}
@@ -460,6 +508,7 @@ function Content({ d, open, pick, close }: { d: any; open(title: string, ids: st
         </div>
       </Card>
       <AffairsDetail pick={pick} onClose={close} seePrice={seePrice} chances={d.predicted ? chances : undefined} />
+      <TasksDetail pick={tasks} onClose={() => setTasks(null)} />
     </div>
   );
 }
@@ -468,6 +517,15 @@ export const DIRECTION_DEFINITIONS: [string, string][] = [
     'Taux de réussite',
     'Offres gagnées divisées par les décisions reçues sur la période, gagnées et perdues. Les consultations abandonnées n’y entrent pas.',
   ],
+  [
+    'Contributions attendues',
+    'Tâches ouvertes sur les réponses en cours, toutes équipes confondues. Une tâche soumise y reste jusqu’à sa validation.',
+  ],
+  ['En attente d’une validation', 'Réponses en cours dont le prix, la proposition, la shortlist ou une étape attend une décision interne.'],
+  [
+    'Offres à déposer chez le client',
+    'Réponses arrivées à l’étape de remise dont le dépôt n’est pas enregistré. La ligne n’apparaît que s’il y en a.',
+  ],
   ['Opportunités à qualifier', 'Affaires à l’étape de qualification, plus les consultations reçues par un connecteur et pas encore ouvertes.'],
   [
     'Remise menacée',
@@ -475,7 +533,7 @@ export const DIRECTION_DEFINITIONS: [string, string][] = [
   ],
   [
     'Charge à venir',
-    'Jours de contribution encore à produire, répartis sur les six prochaines semaines selon les dates prévues et cumulés par division.',
+    'Jours de contribution encore à produire, répartis sur les six prochaines semaines selon les dates prévues. Cumul par division, ou par activité quand une seule division est concernée.',
   ],
   [
     'Montants des offres',

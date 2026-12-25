@@ -130,7 +130,7 @@ export function Admin() {
             {pages.map((p) => (
               <Route key={p.key} path={p.key} element={p.view()} />
             ))}
-            <Route path="*" element={<Navigate to={pages[0]!.key} replace />} />
+            <Route path="*" element={<Navigate to={`/administration/${pages[0]!.key}`} replace />} />
           </Routes>
         </div>
       </Body>

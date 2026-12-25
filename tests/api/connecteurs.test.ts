@@ -7,7 +7,7 @@ import { pace } from '../../src/api/integrations/http.ts';
 import { openVault } from '../../src/api/kernel/vault.ts';
 import { sign, verifySignature } from '../../src/api/modules/connectors/events.ts';
 import { scheduleSyncs } from '../../src/api/modules/connectors/runner.ts';
-import { bench, refusal, type Bench } from '../banc.ts';
+import { AFFAIRS, bench, refusal, type Bench } from '../banc.ts';
 import { salesforce } from '../../src/api/integrations/crm.ts';
 import { walk } from '../../src/api/integrations/http.ts';
 import { fakeNet, type Call } from '../doubles.ts';
@@ -218,7 +218,8 @@ describe('Microsoft 365', () => {
     expect(first.status).toBe('terminee');
     expect(first.createdCount).toBeGreaterThan(3);
     const link = (await b.db.one<any>(
-      `select l.* from external_links l join affairs a on a.id = l.object_id where l.object_type = 'dossier' and a.reference like '%-013'`,
+      `select l.* from external_links l join affairs a on a.id = l.object_id where l.object_type = 'dossier' and a.name = $1`,
+      [AFFAIRS['013']],
     ))!;
     files.set(link.externalId, [item({ id: 'p1', name: 'Reglement.txt', size: 90, cTag: 'v1', file: { mimeType: 'text/plain' } })]);
     expect(await sync(id, 'fichiers')).toMatchObject({ createdCount: 1 });
@@ -253,7 +254,7 @@ describe('Microsoft 365', () => {
     const r = await sync(id, 'agenda');
     expect(r.createdCount).toBeGreaterThan(2);
     const a = await b.affair('013'),
-      before = [...events.values()].find((e) => e.subject.startsWith('Remise') && e.subject.includes('-013'))!;
+      before = [...events.values()].find((e) => e.subject.startsWith('Remise') && e.subject.includes(a.reference))!;
     expect(before.box).toMatch(/@/);
     expect(before.transactionId).toContain(a.id);
     await b.db.update('affairs', a.id, { dueAt: new Date(new Date(a.dueAt).getTime() + 3 * 86_400_000).toISOString() });

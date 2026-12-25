@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AFFAIR_STATES, OUTCOMES } from '@shared/domain.ts';
 import { flowOf, PHASE_ORDER, stepOf, weakened, type WorkflowStep } from '@shared/workflow.ts';
 import { PERMISSIONS, type Permission } from '@shared/permissions.ts';
-import { dayOf, formatDay, timeOf, today } from '@shared/dates.ts';
+import { dayOf, formatDay, timeOf, today, type Day } from '@shared/dates.ts';
 import { plural } from '@shared/format.ts';
 import { canInAffair, firmTask, rightsOn, visibleSql, type AffairRow } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
@@ -58,9 +58,10 @@ export const affairInput = z.object({
 const earlier = (a: string, b: string) => PHASE_ORDER.indexOf(a as never) < PHASE_ORDER.indexOf(b as never),
   upTo = (a: string, b: string) => !earlier(b, a);
 
-export async function nextReference(db: Db): Promise<string> {
+/** Numéro suivant dans l'année de réception : un dossier reçu fin décembre et saisi en janvier garde l'année de son arrivée. */
+export async function nextReference(db: Db, receivedOn: Day): Promise<string> {
   await db.q(`select pg_advisory_xact_lock(712027)`);
-  const year = +today().slice(0, 4),
+  const year = receivedOn.slice(0, 4),
     last = await db.one<{ n: number }>(`select coalesce(max(substring(reference from '\\d+$')::int), 0) as n from affairs where reference like $1`, [
       `AFF-${year}-%`,
     ]);
@@ -81,7 +82,7 @@ export async function openAffair(
   checkDates(b);
   await checkRefs(db, b);
   const id = newId('aff'),
-    reference = await nextReference(db),
+    reference = await nextReference(db, b.receivedOn ?? today()),
     divisionId = b.divisionId ?? (await db.one<any>(`select division_id from users where id = $1`, [b.ownerId]))?.divisionId ?? null;
   const { versionId, graph } = await pickWorkflow(db, { ...b, divisionId }, workflowId),
     first = stepOf(graph, graph.start)!;

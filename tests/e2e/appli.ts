@@ -10,6 +10,10 @@ export interface App {
   errors: string[];
 }
 export const HOME = 'http://127.0.0.1:4190/';
+/** Jour situé dans `n` jours, pour un champ de date, puis en toutes lettres comme dans un courriel : les parcours restent valables quel que soit le jour où ils tournent. */
+export const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+export const inWords = (n: number): string =>
+  new Date(Date.now() + n * 86_400_000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** L'entrée de la démonstration est prête quand le choix du profil s'affiche. */
 export const ready = (page: Page, timeout = 100_000) => expect(page.getByRole('heading', { name: 'Entrer avec un profil' })).toBeVisible({ timeout });
 const arrived = async (page: Page) => {

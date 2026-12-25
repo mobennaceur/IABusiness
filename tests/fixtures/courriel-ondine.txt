@@ -1,0 +1,53 @@
+De : Hervé Lagadec <h.lagadec@ondine.example>
+Objet : Renforts pour la plateforme Ondine
+
+Bonjour,
+
+Nous préparons la seconde tranche d'Ondine et trois profils nous manquent. La plateforme sert 60 communes et tourne sur des serveurs Red Hat.
+
+
+LES BESOINS
+
+Poste A : scrum master (1 personne)
+Poste B : administrateur Linux (2 postes)
+Poste C : développeur Python (3 postes)
+
+
+MODALITÉS GÉNÉRALES (elles valent pour les trois postes)
+
+- Lieu : Quimper, zone de Kerdroniou
+- Trois jours sur site par semaine, le reste à distance
+- Durée : 9 mois
+- Paiement à 30 jours
+
+
+POSTE A - SCRUM MASTER
+
+La personne est rattachée à Odile Kerbrat, responsable du programme, et anime trois équipes. Il faut 5 ans d'expérience. TJM 540 € HT maximum. Arrivée le 1er mars 2027. Nos partenaires espagnols participent aux revues, l'anglais est indispensable.
+
+
+POSTE B - ADMINISTRATEUR LINUX (x2)
+
+Missions :
+- maintenir les serveurs Red Hat
+- automatiser les mises à jour
+Impératif : Ansible, Linux
+Apprécié : certification RHCE
+Lieu : Brest
+TJM : entre 430 et 480 € HT
+
+
+POSTE C - DEVELOPPEUR PYTHON (x3)
+
+On cherche un senior et deux juniors pour finir le portail des communes. Le senior a 7 ans d'expérience au moins. Pour les juniors, 1 an suffit. Django est exigé, PostgreSQL aussi. Sur ce poste la mission est de 14 mois.
+Tarif : 520 € HT max pour le senior, 380 € HT max pour les juniors.
+
+
+CE QUE DIT ODILE DES POSTES B ET C
+
+Odile tient à préciser ceci. Quelqu'un qui a déjà administré un parc de collectivités nous intéresse beaucoup. Un développeur à l'aise avec l'accessibilité serait un plus.
+
+
+VOTRE RÉPONSE
+
+Réponse par courriel avant le 5 février 2027 à 18h.

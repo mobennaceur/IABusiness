@@ -1,6 +1,8 @@
 /** Dates d'un dossier : à quoi chacune sert. Une même phrase peut en porter deux, et une ligne de calendrier dit le rôle de la sienne avant les deux-points. */
 import { findDates } from '@shared/dates.ts';
+import { capitalize } from '@shared/format.ts';
 import { normalize } from '../text.ts';
+import { voiceOf } from './voice.ts';
 import type { Place } from './chapters.ts';
 import type { FindingValue } from './types.ts';
 
@@ -27,25 +29,28 @@ export const OPTIONAL =
 
 /** Le rôle se lit au mot clé qui précède la date de plus près. */
 const ROLES: [Role, RegExp][] = [
-  ['intention', /intention de (?:repondre|soumissionner|candidater|participer)|confirm\w* (?:de |leur |votre |la |sa )*(?:participation|intention)/g],
+  [
+    'intention',
+    /intention de (?:repondre|soumissionner|candidater|participer)|confirm\w* (?:de |leur |votre |la |sa )*(?:participation|intention)|\b(?:me |nous )?confirmer(?= (?:d'ici|avant|au plus tard|pour le|sous|des le)\b)/g,
+  ],
   [
     'reponses',
-    /reponses? (?:aux questions|de l'acheteur|du client|du pouvoir adjudicateur)|recoivent une reponse|(?:transmettra|apportera|publiera|repondra)(?: a? ?(?:ses|les|aux) (?:reponses?|questions?))?(?: aux questions)?|reponses? (?:sont|seront|est|sera) (?:publie|apporte|communique|diffuse|transmise|donne|mise|adresse|envoye)e?s?/g,
+    /reponses? (?:aux questions|de l'acheteur|du client|du pouvoir adjudicateur)|recoivent une reponse|(?:transmettra|apportera|publiera|repondra)(?: a? ?(?:ses|les|aux) (?:reponses?|questions?))?(?: aux questions)?|reponses? (?:sont|seront|est|sera) (?:publie|apporte|communique|diffuse|transmise|donne|mise|adresse|envoye)e?s?|(?:adresse|envoie|envoi|publie|transmet|diffuse|communique|apporte|donne)\w* (?:ses|leurs?|nos|les|toutes les) reponses?|\b(?:les|nos|ses) reponses? (?:partent|partiront|arrivent|arriveront|vous parviennent|vous parviendront|seront visibles|vous seront)/g,
   ],
   ['questions', /questions?|demandes? de (?:renseignements?|precisions?)/g],
   ['candidature', /candidatures?|manifestations? d'interet/g],
   ['visite', /visites?\b/g],
   [
     'remise',
-    /remise des (?:offres|plis|propositions|reponses)|remis\w* au plus tard|(?:offres?|plis?|propositions?|dossiers?) (?:sont |est |seront |sera |doivent etre |doit etre )?(?:remis\w*|attendu\w*|recu\w*|depos\w*|transmis\w*)|remettre|parvenir|parviendr\w*|remis(?:es?)?\b|recues?|transmettre|envoyer|retourner|renvoyer|adresser(?= (?:le|la|les|l'|votre|vos|leurs?|une?)\b)|(?:merci|priere|bien vouloir)\b[^.;:]{0,25}\badresser|transmis(?:es?)?\b|attendue?s? (?:pour|le|avant)|retours? (?:attendus?|souhaites?)|(?:depot|reception|envoi|cloture) des (?:offres|plis|propositions|reponses|dossiers)|limites? de (?:reception|depot|remise|reponse)|cloture (?:de la consultation|du depot|des depots)|\bdlro\b|echeance de (?:reponse|remise|depot)|depos\w*|reponses?|date limite/g,
+    /remise des (?:offres|plis|propositions|reponses)|remis\w* au plus tard|(?:offres?|plis?|propositions?|dossiers?) (?:sont |est |seront |sera |doivent etre |doit etre )?(?:remis\w*|attendu\w*|recu\w*|depos\w*|transmis\w*)|remettre|parven\w*|parvien\w*|remis(?:es?)?\b|recues?|transmettre|envoyer|retourner|renvoyer|adresser(?= (?:le|la|les|l'|votre|vos|leurs?|une?)\b)|(?:merci|priere|bien vouloir)\b[^.;:]{0,25}\badresser|transmis(?:es?)?\b|attendue?s? (?:pour|le|avant)|retours? (?:attendus?|souhaites?)|(?:depot|reception|envoi|cloture) des (?:offres|plis|propositions|reponses|dossiers)|limites? de (?:reception|depot|remise|reponse)|cloture (?:de la consultation|du depot|des depots)|\bdlro\b|echeance de (?:reponse|remise|depot)|depos\w*|reponses?|date limite/g,
   ],
   [
     'soutenance',
-    /auditionn\w*|soutenance|audition|presentations? orales?|entretiens?(?= (?:se |sont |ont |auront |avec les candidats))|(?:candidats?|societes?|prestataires?|consultants?|profils?|finalistes?|vous)\b[^.;:]{0,45}\b(?:recus|recues|rencontree?s|convoquee?s|entendue?s)\b|demonstrations? (?:de (?:la|leur|votre|sa) |orale)/g,
+    /auditionn\w*|soutenance|audition|presentations? orales?|\bpresentations?(?= (?:se tien|ont lieu|auront lieu|sont |seront ))|invitee?s? a presenter (?:leur|sa|votre) (?:solution|offre|proposition|reponse)|entretiens?(?= (?:se |sont |ont |auront |avec (?:les candidats|vous|chaque)|en visio\w*|par (?:telephone|visio\w*)|sur place|dans nos locaux|individuels?|techniques?|les? \d|du \d|au \d|entre |semaine ))|(?:candidats?|societes?|prestataires?|consultants?|profils?|finalistes?|vous)\b[^.;:]{0,45}\b(?:recus|recues|rencontree?s|convoquee?s|entendue?s)\b|demonstrations? (?:de (?:la|leur|votre|sa) |orale)/g,
   ],
   [
     'notification',
-    /notification|notifie\w*|(?:un |notre )?retour (?:de notre part|vous (?:est|sera))|vous (?:aurez|recevrez) (?:un |une |notre )?(?:retour|reponse)|(?:notre|sa|la|leur) decision|decision (?:sera|est) (?:rendue|communiquee|prise)|choix (?:du|de la|de notre) (?:prestataire|titulaire|candidat|societe)|attribution (?:du|de la|des)|attribue\w*/g,
+    /notification|notifie\w*|(?:un |notre )?retour (?:de notre part|vous (?:est|sera))|vous (?:aurez|recevrez) (?:un |une |notre )?(?:retour|reponse)|(?:notre|sa|la|leur) decision|decision (?:sera|est) (?:rendue|communiquee|prise)|\bdecision(?= (?:le |au |avant |pour |prevue|attendue|vers |finale|d'ici|courant|sous ))|choix (?:du|de la|de notre) (?:prestataire|titulaire|candidat|societe)|attribution (?:du|de la|des)|attribue\w*/g,
   ],
   [
     'demarrage',
@@ -139,6 +144,9 @@ export interface ReadDate {
 export const ENDS =
   /\b(?:contrat|marche|infogerance|maintenance|convention|accord-cadre)\b[^.;]{0,80}\b(?:arriv\w+ a (?:echeance|(?:son )?terme)|prend(?:ra)? fin|s'acheve(?:ra)?|se termine(?:ra)?|expire(?:ra)?|echoit)\b/;
 const RUNNING = /\b(?:en cours|actuel\w*|sortant\w*|aujourd'hui|en place|existant\w*|en vigueur|dont le contrat)\b/;
+/** « A validé le lancement », « a été notifié » : un fait passé, sans effet sur le calendrier à venir. */
+const TOLD =
+  /(?<!\p{L})(?:a|ont|avons|avait|avaient)\s(?:été\s|déjà\s|ainsi\s)*(?!(?:lieu|pour|besoin|droit|trait|fin|but|cours)\s)\p{L}{2,}(?:é|ée|és|ées|i|is|ie|ies|u|us|ue|ues|t|ts|te|tes)(?!\p{L})[^.;]{0,60}\s(?:le|du|au|en)\s(?:lundi\s|mardi\s|mercredi\s|jeudi\s|vendredi\s|samedi\s|dimanche\s)?$/iu;
 /** « Chaque année, avant le 31 janvier » : une cadence, pas une date. */
 const EVERY = /\b(?:chaque|tous les|toutes les|annuel\w*|anniversaire)\b/;
 /** Ce qui précède une date quand elle ferme une échéance de travail : « au plus tard le », « fixée au », « avant le ». */
@@ -151,6 +159,7 @@ export function datesIn(
   subject = '',
   /** Titre du chapitre : il parle quand la ligne ne dit que « date limite ». */ chapter = '',
   /** Dates complètes du dossier, pour lire « d'ici vendredi 8 janvier ». */ near: readonly string[] = [],
+  /** Date lue juste avant dans le même passage : « les réponses partiront le 19 » lui emprunte son mois. */ last?: string,
 ): ReadDate[] {
   // « Données au 31 décembre 2025 : Médiathèques | Valeur : 7 » : la date de l'en-tête ne date pas la ligne.
   const heads: [number, number][] = [];
@@ -166,6 +175,18 @@ export function datesIn(
     whole = full.length || !near.length || EVERY.test(normalize(s)) ? full : findDates(s, near),
     found = whole.filter((d) => !heads.some(([a, b]) => d.index >= a && d.index < b)),
     out: ReadDate[] = [];
+  if (!found.length && last) {
+    const n = normalize(s),
+      m = n.match(
+        /\ble (?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) )?(\d{1,2})(?:er)?(?=\s*(?:[.;,)]|$|au (?:soir|matin|plus tard)\b))/,
+      ),
+      role = m ? roleOf(`${n.slice(0, m.index! + m[0].length - m[1]!.length)}`, '') : null;
+    if (m && role && PROCEDURE.has(role) && +m[1]! > 0 && +m[1]! < 29) {
+      const same = `${last.slice(0, 8)}${m[1]!.padStart(2, '0')}`,
+        [y, mo] = [+last.slice(0, 4), +last.slice(5, 7)];
+      out.push({ role, day: same >= last ? same : `${mo === 12 ? y + 1 : y}-${String((mo % 12) + 1).padStart(2, '0')}-${m[1]!.padStart(2, '0')}` });
+    }
+  }
   if (!found.length) return out;
   const guessed = !full.length;
   // « Soutenances : 17 et 18 février 2027 », « Étape : Remise des offres | Date : 12 février 2027 ».
@@ -189,14 +210,33 @@ export function datesIn(
       ? cells.find((c) => !findDates(c).length && /\p{L}{4}/u.test(c))
       : (ahead ?? s.slice(0, found[0]!.index).match(/^\s*([^:]{4,90}?)\s?:/)?.[1]);
   // « Notification » et « choix du titulaire » se suivent sans se confondre.
-  const decided = (t: string) => (/notifi/.test(t) ? 'Notification du marché' : 'Choix du titulaire');
+  // « Début du pilote », « début de l'exploitation courante » : ce qui démarre se lit dans l'intitulé.
+  const begun = (t: string): string | undefined => {
+    const n = normalize(t);
+    return n.length < 70 &&
+      /\b(?:pilote|exploitation|generalisation|deploiement|recette|formations?|reprise|maintenance|garantie|tranche|lot|phase|sites?|vague|prise en charge|transition|reversibilite|conception|developpements?|travaux|projet|tma|portail|application|service (?:regulier|courant))\b/.test(
+        n,
+      )
+      ? capitalize(t.trim())
+      : undefined;
+  };
+  const decided = (t: string) =>
+    /signature d/.test(t) ? 'Signature du contrat' : /notifi/.test(t) ? 'Notification du marché' : 'Choix du titulaire';
   const label = head && normalize(head),
     bare =
       !!label &&
-      /^(?:le |la |les )?(?:dates?|heures?|echeances?|limites?|delais?|dates? et heures?)(?: (?:limites?|butoirs?|previsionnelles?|prevues?|au plus tard))?$/.test(
+      /^(?:(?:deux|trois|quatre|cinq|plusieurs|\d) (?:dates?|creneaux|sessions?|seances?)\b|(?:le |la |les )?(?:dates?|heures?|echeances?|limites?|delais?|dates? et heures?)(?: (?:limites?|butoirs?|previsionnelles?|prevues?|au plus tard))?$)/.test(
         label,
       ),
-    said = label ? LABELS.find(([, re]) => re.test(bare && chapter ? chapter : label))?.[0] : undefined,
+    many = bare && /^(?:deux|trois|quatre|cinq|plusieurs|\d) /.test(label!),
+    read = label ? LABELS.find(([, re]) => re.test(bare && chapter ? chapter : label))?.[0] : undefined,
+    // « Fin de la généralisation » : l'étape s'achève, elle ne se met pas en service.
+    said: Role | undefined =
+      label &&
+      /^(?:date (?:de |d'))?(?:la )?(?:fin|cloture|achevement|terme) (?:de|du|des|d')/.test(label) &&
+      (read === 'mise_en_service' || read === 'demarrage' || !read)
+        ? 'jalon'
+        : read,
     optional = OPTIONAL.test(normalize(subject + s));
   for (const [i, d] of found.entries()) {
     if (found[i - 1]?.until === d.day) continue;
@@ -223,12 +263,60 @@ export function datesIn(
       });
       continue;
     }
+    // « Une réunion d'information est organisée le 11 février » : le client la tient, on peut y venir.
+    const meeting =
+      !said &&
+      s
+        .slice(0, d.index)
+        .match(
+          /\b(?:réunions?|séances?|sessions?|webinaires?|ateliers?)\s(?:d['’]information|d['’]échanges?|publique|de présentation|de questions)|\bwebinaires?\b/i,
+        )?.[0];
+    if (meeting && place !== 'travail') {
+      out.push({
+        role: 'jalon',
+        day: d.day,
+        until: d.until,
+        time: d.time,
+        label: `${meeting.charAt(0).toUpperCase()}${meeting.slice(1)}${optional ? ' (facultative)' : ''}`,
+        theirs: true,
+      });
+      continue;
+    }
+    // « Le conseil a validé le lancement du projet le 3 novembre 2026 » raconte ; seule une échéance de la réponse se lit au passé composé.
+    if (!said && TOLD.test(s.slice(0, d.index))) continue;
     const role =
-      (first ? said : undefined) ??
+      (first || (many && said) ? said : undefined) ??
       (label && first && row ? 'jalon' : roleOf(`${before} `, after)) ??
-      (place === 'travail' && DEADLINE.test(before) ? 'jalon' : label && first && s.trim().length < 140 && place !== 'contexte' ? 'jalon' : null);
+      ((place === 'travail' && DEADLINE.test(before)) ||
+      (place !== 'procedure' && place !== 'contexte' && /^,? ?(?:au plus tard|dernier delai|au maximum)\b/.test(after))
+        ? 'jalon'
+        : label && first && s.trim().length < 140 && place !== 'contexte'
+          ? 'jalon'
+          : null);
+    // « Tri des CV du 25 au 27 janvier » : une étape de la sélection, dite sans verbe.
+    if (!role && !row && place === 'procedure' && i === 0) {
+      const step = s
+        .slice(0, d.index)
+        .replace(/\s*(?:,\s*)?(?:du|le|les|au|à partir du|entre le|dès le|:)\s*(?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s*)?$/i, '')
+        .trim();
+      if (
+        step.length > 3 &&
+        step.length < 50 &&
+        /^\p{Lu}/u.test(step) &&
+        !/[,;:]/.test(step) &&
+        !voiceOf(normalize(step), [], step) &&
+        !/\b(?:article|decret|loi|arrete|version|code)\b/.test(normalize(step))
+      ) {
+        out.push({ role: 'jalon', day: d.day, until: d.until, time: d.time, label: step, theirs: true });
+        continue;
+      }
+    }
     // Une année déduite ne sert qu'aux échéances de la consultation, toutes proches les unes des autres.
-    if (!role || (guessed && !PROCEDURE.has(role))) continue;
+    if (
+      !role ||
+      (guessed && !PROCEDURE.has(role) && !(role === 'demarrage' && /^(?:date de )?(?:demarrage|debut|prise de poste|arrivee)\b/.test(normalize(s))))
+    )
+      continue;
     out.push({
       role,
       day: d.day,
@@ -239,7 +327,11 @@ export function datesIn(
         ? { label: head.trim() }
         : role === 'notification'
           ? { label: decided(label && said === role ? label : before.slice(-70)) }
-          : {}),
+          : (role === 'demarrage' || role === 'mise_en_service') && head && said === role && begun(head)
+            ? { label: begun(head) }
+            : role === 'soutenance' && /\bentretiens?\b/.test(normalize(s))
+              ? { label: 'Entretiens' }
+              : {}),
       ...(optional && role === 'visite' ? { optional } : {}),
     });
   }

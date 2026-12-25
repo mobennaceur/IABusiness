@@ -26,6 +26,16 @@ async function dropBase(root: Awaited<ReturnType<typeof openPostgres>>, name: st
       await new Promise((r) => setTimeout(r, 250));
     }
 }
+/** Affaires de la démonstration, sous un repère fixe : leur numéro, lui, suit l'année de réception et change avec le jour où les essais tournent. */
+export const AFFAIRS: Record<string, string> = {
+  '009': 'Maintien en condition opérationnelle du système d’information',
+  '010': 'Refonte de l’extranet locataires',
+  '011': 'Supervision des bornes de recharge',
+  '012': 'Modernisation de la maintenance terrain',
+  '013': 'Renfort de l’équipe plateforme cloud',
+  '014': 'Migration du système d’information industriel',
+  '015': 'Plateforme de données de santé',
+};
 export interface Bench {
   core: Core;
   root: Db;
@@ -102,7 +112,7 @@ export async function bench(
     as,
     anonymous,
     async affair(end) {
-      const a = await db.one<any>(`select * from affairs where reference like '%2026-' || $1`, [end]);
+      const a = await db.one<any>(`select * from affairs where name = $1`, [AFFAIRS[end]]);
       if (!a) throw new Error(`Affaire ${end} absente`);
       return a;
     },

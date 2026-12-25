@@ -16,7 +16,7 @@ import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
 import { canMail, postMail } from '../kernel/mail.ts';
-import { notify } from '../kernel/notify.ts';
+import { notify, settle } from '../kernel/notify.ts';
 import { patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { orRules } from './ai/gateway.ts';
@@ -842,11 +842,22 @@ export const taskRoutes: Route[] = [
         c.requestId,
       );
       const link = `/affaires/${c.affair.id}/taches?tache=${t.id}`;
+      if (t.status === 'a_valider') await settle(c.db, `tache:${t.id}`);
+      if (to === 'annulee')
+        for (const d of await c.db.q<any>(`select id from deliverables where task_id = $1 and status = 'soumis'`, [t.id]))
+          await settle(c.db, `livrable:${d.id}`);
       if (to === 'a_valider')
         await notify(
           c.db,
           t.activityId ? [(await c.db.one<any>(`select lead_id from activities where id = $1`, [t.activityId]))?.leadId] : [c.affair.ownerId],
-          { kind: 'validation', title: `${t.code} à valider sur ${c.affair.reference}`, body: t.title, link, affairId: c.affair.id },
+          {
+            kind: 'validation',
+            title: `${t.code} à valider sur ${c.affair.reference}`,
+            body: t.title,
+            link,
+            affairId: c.affair.id,
+            awaits: `tache:${t.id}`,
+          },
           c.user.id,
         );
       if (to === 'bloquee')
@@ -1162,6 +1173,7 @@ export const taskRoutes: Route[] = [
         },
         c.requestId,
       );
+      await settle(c.db, `livrable:${d.id}`);
       await notify(
         c.db,
         [v!.createdBy, t.assigneeId],
@@ -1413,6 +1425,7 @@ export async function saveDeliverable(
     },
     c.requestId,
   );
+  if (d.status === 'soumis') await settle(c.db, `livrable:${d.id}`);
   if (b.submit)
     await notify(
       c.db,
@@ -1423,6 +1436,7 @@ export async function saveDeliverable(
         body: `${t.code}, ${c.affair.reference}`,
         link: `/affaires/${c.affair.id}/taches?tache=${t.id}`,
         affairId: c.affair.id,
+        awaits: `livrable:${d.id}`,
       },
       c.user.id,
     );

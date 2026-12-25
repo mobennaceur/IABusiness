@@ -442,7 +442,7 @@ export async function runAnalysis(host: Host, runId: string, report: (p: number,
       objectType: 'analyse',
       objectId: runId,
       affairId: run.affairId,
-      summary: `Analyse terminée : ${rows.length} constats (${engine === 'claude' ? model : 'moteur de règles'})${moved.length ? `, ${plural(moved.length, 'constat modifié', 'constats modifiés')} par le client` : ''}${gone.length ? `, ${plural(gone.length, 'constat')} dont l’extrait a disparu` : ''}`,
+      summary: `Analyse terminée : ${plural(rows.length, 'constat')} (${engine === 'claude' ? model : 'moteur de règles'})${moved.length ? `, ${plural(moved.length, 'constat modifié', 'constats modifiés')} par le client` : ''}${gone.length ? `, ${plural(gone.length, 'constat')} dont l’extrait a disparu` : ''}`,
       details: {
         ...stats,
         lignes: undefined,

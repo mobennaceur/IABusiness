@@ -182,7 +182,7 @@ function Content({ d }: { d: any }) {
         />
       )}
       {f && (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <Card
             title={status === 'essai' ? 'Première facture estimée' : f.last ? 'Dernière facture' : 'Prochaine facture'}
             actions={<Tag tone={SUB_TONE[status]}>{SUBSCRIPTION_STATUSES[status]}</Tag>}
@@ -218,14 +218,14 @@ function Content({ d }: { d: any }) {
         </div>
       )}
       <Invoices d={d} due={due} />
-      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <Billing d={d} missing={missing} />
         <div className="space-y-5">
           <Card title="Consommation">
             <dl className="space-y-4">
               {(
                 [
-                  ['Stockage des documents', d.usage.storageBytes, d.quotas.stockageGo ? d.quotas.stockageGo * 1_073_741_824 : null, fileSize],
+                  ['Fichiers rangés', d.usage.storageBytes, d.quotas.stockageGo ? d.quotas.stockageGo * 1_073_741_824 : null, fileSize],
                   ['Documents lus ce mois-ci', d.usage.documents, d.quotas.documentsMois, (n: number) => num(n, 0)],
                 ] as [string, number, number | null, (n: number) => string][]
               ).map(([l, n, max, show]) => (

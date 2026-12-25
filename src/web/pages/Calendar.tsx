@@ -218,7 +218,7 @@ export function Calendar() {
                                     onClick={() => setPick(d)}
                                     className="px-1.5 text-2xs font-medium text-accent hover:underline"
                                   >
-                                    {list.length - max + 1} autres
+                                    {plural(list.length - max + 1, 'autre')}
                                   </button>
                                 </li>
                               )}

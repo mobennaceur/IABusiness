@@ -10,7 +10,7 @@ import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
-import { notify } from '../kernel/notify.ts';
+import { demand, notify, settle } from '../kernel/notify.ts';
 import { redact, seesOf } from '../kernel/redact.ts';
 import { route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { PERSON } from './common.ts';
@@ -214,10 +214,11 @@ export async function startApproval(
     steps = await planSteps(db, policy, o.context, c.user.id),
     id = newId('val'),
     first = Math.min(...steps.map((s) => s.position));
-  await db.q(`update approvals set status = 'annule', finished_at = now() where object_type = $1 and object_id = $2 and status = 'en_cours'`, [
-    o.type,
-    o.objectId,
-  ]);
+  for (const old of await db.q<any>(
+    `update approvals set status = 'annule', finished_at = now() where object_type = $1 and object_id = $2 and status = 'en_cours' returning id`,
+    [o.type, o.objectId],
+  ))
+    await settle(db, demand(old.id));
   await db.insert('approvals', {
     id,
     objectType: o.type,
@@ -250,7 +251,7 @@ export async function startApproval(
       kind: 'validation',
       title: `${APPROVAL_OBJECTS[o.type]} à valider sur ${c.affair.reference}`,
       body: o.summary,
-      link: `/validations?demande=${id}`,
+      link: demand(id),
       affairId: c.affair.id,
     },
     c.user.id,
@@ -338,17 +339,19 @@ export async function redesignate(db: Db, by: { id: string; firstName: string; l
             openedAt: s.openedAt,
           })),
         );
-      const fresh = [...new Set(next.flatMap((p) => p.approverIds))].filter((x) => !was.includes(x));
+      const named = [...new Set(next.flatMap((p) => p.approverIds))],
+        fresh = named.filter((x) => !was.includes(x));
+      for (const x of was) if (!named.includes(x)) await settle(db, demand(a.id), x);
       if (s.status === 'a_decider')
         await notify(db, fresh, {
           kind: 'validation',
           title: `${APPROVAL_OBJECTS[a.objectType as ApprovalObject]} à valider sur ${a.reference}`,
           body: a.context.resume,
-          link: `/validations?demande=${a.id}`,
+          link: demand(a.id),
           affairId: a.affairId,
         });
       if (by) {
-        const named = async (ids: string[]) =>
+        const names = async (ids: string[]) =>
           (await db.q<any>(`select first_name || ' ' || last_name as n from users where id = any($1::text[]) order by last_name`, [ids])).map(
             (x) => x.n as string,
           );
@@ -361,7 +364,7 @@ export async function redesignate(db: Db, by: { id: string; firstName: string; l
             objectId: a.objectId,
             affairId: a.affairId,
             summary: `Valideurs mis à jour : ${next.map((p) => p.label).join(', ')}`,
-            details: { avant: await named(was), apres: await named([...new Set(next.flatMap((p) => p.approverIds))]) },
+            details: { avant: await names(was), apres: await names(named) },
           },
           requestId,
         );
@@ -464,8 +467,10 @@ export const approvalRoutes: Route[] = [
         },
         c.requestId,
       );
+      await settle(c.db, demand(a.id), c.user.id);
       const finish = async (outcome: Outcome) => {
         await c.db.update('approvals', a.id, { status: outcome, finishedAt: now });
+        await settle(c.db, demand(a.id));
         await c.db.q(`update approval_steps set status = 'sans_objet' where approval_id = $1 and status in ('en_attente', 'a_decider')`, [a.id]);
         await effects[s.objectType as ApprovalObject]?.(c, a, outcome, comment ?? null);
         await notify(
@@ -492,6 +497,7 @@ export const approvalRoutes: Route[] = [
         [a.id],
       );
       if (next.length) {
+        await settle(c.db, demand(a.id));
         await notify(
           c.db,
           next.flatMap((x) => x.approverIds),
@@ -499,7 +505,7 @@ export const approvalRoutes: Route[] = [
             kind: 'validation',
             title: `${APPROVAL_OBJECTS[s.objectType as ApprovalObject]} à valider sur ${a.reference}`,
             body: a.context.resume,
-            link: `/validations?demande=${a.id}`,
+            link: demand(a.id),
             affairId: a.affairId,
           },
           c.user.id,
@@ -533,6 +539,7 @@ export const approvalRoutes: Route[] = [
         (x) => x.approverIds as string[],
       );
       await c.db.update('approvals', a.id, { status: 'annule', finishedAt: new Date().toISOString() });
+      await settle(c.db, demand(a.id));
       await c.db.q(`update approval_steps set status = 'sans_objet' where approval_id = $1 and status in ('en_attente', 'a_decider')`, [a.id]);
       await effects[a.objectType as ApprovalObject]?.(c, a, 'a_corriger', c.body.reason);
       // Personne n'a demandé de correction : la version retirée redevient un brouillon.

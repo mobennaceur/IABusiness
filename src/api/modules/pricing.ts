@@ -44,7 +44,7 @@ import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
-import { notify } from '../kernel/notify.ts';
+import { demand, notify, settle } from '../kernel/notify.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
 import { affairName } from './affairs.ts';
 import { orRules } from './ai/gateway.ts';
@@ -1572,10 +1572,11 @@ async function approveVersion(c: { db: Db; host: Host; user: Ctx['user']; reques
         [v.affairId, v.id],
       );
   if (stale.length) {
-    await db.q(
-      `update approvals set status = 'annule', finished_at = now() where object_type = 'proposition' and object_id = any($1::text[]) and status = 'en_cours'`,
+    for (const old of await db.q<any>(
+      `update approvals set status = 'annule', finished_at = now() where object_type = 'proposition' and object_id = any($1::text[]) and status = 'en_cours' returning id`,
       [stale.map((d) => d.id)],
-    );
+    ))
+      await settle(db, demand(old.id));
     await reopenGate(db, v.affairId, ['proposition']);
     await followDocument(db, v.affairId, 'proposition', 'en_cours');
     await notify(db, [a.ownerId], {

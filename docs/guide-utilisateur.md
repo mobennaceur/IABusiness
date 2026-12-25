@@ -13,7 +13,7 @@ Ce guide suit une affaire de bout en bout, rôle par rôle. Pour s'exercer sans 
 
 ## Repères communs
 
-**Tableau de bord.** Il change avec le rôle : portefeuille et prévisions pour une direction, charge et compétences pour un responsable d'activité, tâches et échéances pour un contributeur. Chaque chiffre s'ouvre sur ce qu'il compte. Les filtres restent dans l'adresse : un lien partagé montre la même vue.
+**Tableau de bord.** Il change avec le rôle : portefeuille et prévisions pour une direction, ses propres affaires pour un commercial, charge et compétences pour un responsable d'activité, tâches et échéances pour un contributeur. Qui tient plusieurs rôles passe d'une vue à l'autre en haut de la page. Chaque chiffre s'ouvre sur ce qu'il compte. Les filtres restent dans l'adresse : un lien partagé montre la même vue.
 
 | Situation d'une affaire | Signification |
 |---|---|
@@ -34,13 +34,15 @@ Ce guide suit une affaire de bout en bout, rôle par rôle. Pour s'exercer sans 
 
 **Assistant.** Le bouton rond, en bas à droite. Il répond dans le contexte de l'écran et de vos droits, cite ses sources, et prépare une tâche, une question ou un risque que vous validez.
 
-**Notifications.** La cloche rassemble tâches confiées, relectures, validations et alertes. *Mon profil > Courriels* choisit ce qui part aussi par courriel, une fois par heure ou par jour.
+**Notifications.** La cloche rassemble tâches confiées, relectures, validations et alertes. Une demande décidée par un collègue n'y compte plus. *Mon profil > Courriels* choisit ce qui part aussi par courriel, une fois par heure ou par jour.
 
 **Présence.** *Mon profil* : disponible, occupé, absent avec une date de retour. Une absence se voit dans l'équipe et entre dans les affectations proposées.
 
 **Heures.** Dates limites et horodatages sont donnés à l'heure de Paris.
 
 ## Commercial
+
+**Votre tableau de bord, *Mon portefeuille*,** réunit les affaires que vous portez : où en est chacune, ce qui se remet bientôt, les contributions attendues et en retard, les validations en cours, les offres validées qu'il reste à déposer chez le client, ce que vous avez gagné et perdu, les montants et les chances de succès. *Mon travail*, à côté, garde vos propres tâches. L'export PDF, PowerPoint, Word ou Excel reprend la vue affichée.
 
 ### 1. Créer l'affaire
 
@@ -91,11 +93,11 @@ Tant qu'une tâche générée n'est pas relue, son responsable supposé n'est pa
 
 *Offres* classe les offres publiées selon les exigences qu'elles couvrent. Une preuve s'ouvre à la page du PDF qui répond. Ce que l'offre ne couvre pas est listé aussi. *Retenir* prévient son responsable et ouvre l'offre aux agents pour la rédaction.
 
-Un engagement chiffré se juge sur le chiffre : une offre qui promet un rétablissement en 4 heures ne couvre pas une demande à 2 heures, et l'écran le dit. Une certification, une technologie ou une durée de garantie nommée par le client doit figurer dans l'offre. Quand un responsable publie une offre pendant votre réponse, elle est comparée aussitôt aux affaires en cours et vous êtes prévenu si elle change la couverture.
+Un engagement chiffré se juge sur le chiffre : une offre qui promet un rétablissement en 4 heures ne couvre pas une demande à 2 heures, et l'écran le dit. Une certification, une technologie ou une durée de garantie nommée par le client doit figurer dans l'offre. Quand la preuve ne traite qu'une partie de l'exigence, la ligne *Reste à prouver* nomme ce qui manque. Quand un responsable publie une offre pendant votre réponse, elle est comparée aussitôt aux affaires en cours et vous êtes prévenu si elle change la couverture.
 
 ### 7. Staffing, pour une régie
 
-1. *Extraire du dossier* : une mission par profil demandé.
+1. *Extraire du dossier* : une mission par profil demandé. Un message qui annonce ses profils puis les détaille donne une seule mission pour chacun, et les conditions communes (lieu, durée, présence) complètent celles qui ne disent rien. Relire chaque fiche : une exigence par niveau, « 8 ans pour le senior, 4 pour les confirmés », reste écrite dans les conditions.
 2. *Évaluer le vivier* : tous les profils sont notés. Ouvrir un profil pour lire la contribution de chaque critère et les écarts.
 3. Cocher deux à quatre profils pour les comparer.
 4. *Retenir*, faire confirmer les disponibilités supposées, puis *Soumettre la shortlist*.

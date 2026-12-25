@@ -890,7 +890,7 @@ function Simulation({
                   <p className="text-xs text-gris">
                     {names.who(s.owner)}
                     {s.delay
-                      ? `, ${s.delay.from === 'remise' ? `${s.delay.days} jours ouvrés avant la remise` : plural(s.delay.days, 'jour ouvré', 'jours ouvrés')}`
+                      ? `, ${s.delay.from === 'remise' ? `${plural(s.delay.days, 'jour ouvré', 'jours ouvrés')} avant la remise` : plural(s.delay.days, 'jour ouvré', 'jours ouvrés')}`
                       : ''}
                   </p>
                   {(s.gates.length > 0 || s.approvals.length > 0) && (
