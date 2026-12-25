@@ -98,6 +98,7 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 - Lecture de textes hostiles, 160 documents de motifs répétés : jamais plus d'un quart de seconde.
 - Mise à niveau d'une base 1.0, sur PostgreSQL et dans le navigateur : données conservées.
 - Arrêt brutal de PostgreSQL pendant que le serveur tourne : `/sante` répond 503, puis le service reprend seul.
+- Safari 27.2 sur Mac : démarrage, dépôt d'une pièce, 23 écrans regardés un à un. Safari 26.5 sur un iPhone simulé : démarrage et vingt écrans ouverts sans erreur. La version 2.1.1 ne démarrait dans aucun des deux ; avec la 2.1.2, « Réessayer » suffit, sans rien effacer.
 
 ## Non vérifié
 
@@ -108,3 +109,4 @@ Limites de ces mesures : dossiers fictifs et courts, un seul juge à la fois, ni
 - **Transmission des factures électroniques.** Le fichier Factur-X respecte les règles EN 16931 ; son envoi par une plateforme agréée reste à raccorder, et sa conformité PDF/A-3 n'a pas été certifiée.
 - Présentations dans Microsoft PowerPoint : seuls la conformité du format et le rendu LibreOffice ont été contrôlés.
 - Lecteur d'écran.
+- Téléphone et tablette réels : l'application vise l'ordinateur, seul un iPhone simulé a été essayé.
