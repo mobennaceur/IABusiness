@@ -26,7 +26,8 @@ export const step = (page: Page, name: string) => expect(page.getByRole('list', 
 export const test = base.extend<object, { app: App }>({
   app: [async ({ browser }, use) => {
     const context: BrowserContext = await browser.newContext({ locale: 'fr-FR', timezoneId: 'Europe/Paris', viewport: { width: 1440, height: 900 }, acceptDownloads: true, baseURL: HOME }), page = await context.newPage(), errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    // Le moteur de Safari signale comme une erreur une mesure de taille remise à l'image suivante. Rien ne s'interrompt ; tout autre message compte.
+    const note = (m: string) => { if (!m.startsWith('ResizeObserver loop')) errors.push(m); }; page.on('pageerror', (e) => note(e.message)); page.on('console', (m) => { if (m.type() === 'error') note(m.text()); });
     await page.goto('/'); await ready(page);
     let current = '';
     const go = async (route: string) => { await page.evaluate((r) => { location.hash = r; }, route); await expect(page.locator('#contenu')).toBeVisible(); };
