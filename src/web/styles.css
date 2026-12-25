@@ -116,6 +116,8 @@
   ::selection { background: #cddcff; }
   * { scrollbar-width: thin; scrollbar-color: #b7c2d2 transparent; }
   .sur-sombre * { scrollbar-color: #4a495b transparent; }
+  /* Safari sur Mac, barres de défilement toujours affichées : sans cela, la piste est blanche dans le menu sombre. */
+  .sur-sombre nav { color-scheme: dark; }
   a { color: inherit; }
 }
 
