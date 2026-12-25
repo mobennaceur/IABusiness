@@ -1,8 +1,16 @@
 /** Messages de saisie : en français, avec le nom du champ tel qu'il est écrit à l'écran. */
 import * as z from 'zod';
 import { fieldPath } from '@shared/fields.ts';
+import { readForm, type Form } from '@shared/form.ts';
 import { num, plural } from '@shared/format.ts';
 import { invalid } from './errors.ts';
+
+/** Formulaire avec fichiers reçu par une route. */
+export async function formOf(request: Request): Promise<Form> {
+  const f = readForm(request.headers.get('content-type'), new Uint8Array(await request.arrayBuffer()));
+  if (!f) throw invalid('Envoi illisible : un formulaire multipart est attendu.');
+  return f;
+}
 
 const KINDS: Record<string, string> = {
   int: 'nombre entier attendu',

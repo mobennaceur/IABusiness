@@ -6,13 +6,11 @@ import { loadFonts, Pdf } from '../../src/engine/pdf.ts';
 import { expect, inWords, HOME, openTab, ready, step, test } from './appli.ts';
 
 const asset = async (p: string) => new Uint8Array(await readFile(join(process.cwd(), 'public', p)));
-async function pdfFile(name: string, lines: string[]): Promise<string> {
+async function pdfFile(name: string, lines: string[]): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
   const d = new Pdf(await loadFonts(asset), { title: name, author: 'Essai' });
   d.addPage();
   lines.forEach((l, i) => d.text(50, 80 + i * 20, l));
-  const p = join(await mkdtemp(join(tmpdir(), 'offre-')), name);
-  await writeFile(p, await d.save());
-  return p;
+  return { name, mimeType: 'application/pdf', buffer: Buffer.from(await d.save()) };
 }
 const toast = (page: import('@playwright/test').Page, t: string | RegExp) => expect(page.getByText(t).first()).toBeVisible();
 
@@ -91,7 +89,7 @@ test('une offre ne se publie qu’avec son PDF de référence et l’accord d’
     .locator('aside input[type=file]')
     .first()
     .setInputFiles(
-      await pdfFile('Offre supervision conteneurs.pdf', [
+      await pdfFile('Offre d’exploitation, œuvre à 10 €.pdf', [
         'Supervision des plateformes conteneurisées',
         'Prise en compte des incidents bloquants en trente minutes, jour et nuit.',
         'Clusters Kubernetes et OpenShift, trois cents sondes par cluster en moyenne.',

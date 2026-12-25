@@ -13,6 +13,7 @@ export const loadFonts = async (asset: (name: string) => Promise<Uint8Array>): P
 };
 
 import { facturxXmp, SRGB } from './facturx.ts';
+import { filtered } from './zip.ts';
 
 /** Lecture d'une police TrueType : correspondance caractère → dessin, chasses, dimensions. */
 class Face {
@@ -109,12 +110,6 @@ const utf16 = (s: string) =>
     })
     .join('')}>`;
 const rgb = (hex: string) => [1, 3, 5].map((i) => F(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
-const pump = async (bytes: Uint8Array, t: CompressionStream | DecompressionStream) =>
-  new Uint8Array(
-    await new Response(
-      new Blob([bytes as BlobPart]).stream().pipeThrough(t as unknown as ReadableWritablePair<Uint8Array, Uint8Array>),
-    ).arrayBuffer(),
-  );
 
 export interface Picture {
   width: number;
@@ -160,7 +155,7 @@ export async function readPicture(bytes: Uint8Array): Promise<Picture | null> {
     packed.set(x, o);
     return o + x.length;
   }, 0);
-  const raw = await pump(packed, new DecompressionStream('deflate')),
+  const raw = await filtered(packed, new DecompressionStream('deflate')),
     line = width * channels,
     px = new Uint8Array(line * height);
   for (let y = 0; y < height; y++) {
@@ -371,7 +366,7 @@ export class Pdf {
       push(`${id} 0 obj\n${dict}\nendobj\n`);
     };
     const stream = async (id: number, dict: string, data: Uint8Array, raw = false) => {
-      const z = raw ? data : await pump(data, new CompressionStream('deflate'));
+      const z = raw ? data : await filtered(data, new CompressionStream('deflate'));
       offsets[id] = length;
       push(`${id} 0 obj\n<< ${dict} ${raw ? '' : '/Filter /FlateDecode '}/Length ${z.length} >>\nstream\n`);
       push(z);

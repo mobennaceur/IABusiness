@@ -14,7 +14,7 @@ import { installPlatformDemo } from '../db/seed/platform.ts';
 import { today } from '@shared/dates.ts';
 import { aged, type Showing } from '@shared/showcase.ts';
 
-export const VERSION = '2.1.1';
+export const VERSION = '2.1.2';
 export interface BootOptions
   extends
     Pick<CoreOptions, 'mode' | 'ai' | 'asset'>,

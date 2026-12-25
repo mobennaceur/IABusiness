@@ -13,6 +13,7 @@ import { visibleSql } from '../kernel/access.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { journal } from '../kernel/journal.ts';
 import type { JobHandler } from '../kernel/jobs.ts';
 import { enqueue } from '../kernel/jobs.ts';
@@ -127,8 +128,13 @@ export async function createOffer(
   return { id, versionId, reference };
 }
 /** Dépose et lit le PDF de référence. Le texte lu sert aux agents et aux rapprochements, page par page. */
-export async function attachPdf(host: Host, db: Db, versionId: string, f: File): Promise<{ pages: number; chars: number; warning: string | null }> {
-  const bytes = new Uint8Array(await f.arrayBuffer());
+export async function attachPdf(
+  host: Host,
+  db: Db,
+  versionId: string,
+  f: { name: string; bytes: Uint8Array },
+): Promise<{ pages: number; chars: number; warning: string | null }> {
+  const { bytes } = f;
   if (extension(f.name) !== 'pdf') throw invalid('Le document de référence est un PDF.');
   if (bytes.length > MAX_UPLOAD) throw invalid('Le PDF dépasse 40 Mo.');
   try {
@@ -564,8 +570,8 @@ export const offerRoutes: Route[] = [
     async handler(c) {
       const o = await mine(c),
         v = await openVersion(c, o),
-        f = (await c.request.formData()).get('fichier');
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
+        f = (await formOf(c.request)).piece('fichier');
+      if (!f) throw invalid('Aucun fichier reçu.');
       const r = await attachPdf(c.host, c.db, v.id, f);
       if (v.status === 'refusee') await c.db.update('offer_versions', v.id, { status: 'brouillon' });
       await log(c, 'deposer', o.id, `Offre ${o.reference} : PDF de référence « ${f.name} », ${plural(r.pages, 'page')}`);
@@ -600,9 +606,9 @@ export const offerRoutes: Route[] = [
     async handler(c) {
       const o = await mine(c),
         v = await openVersion(c, o),
-        f = (await c.request.formData()).get('fichier');
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
-      const bytes = new Uint8Array(await f.arrayBuffer());
+        f = (await formOf(c.request)).piece('fichier');
+      if (!f) throw invalid('Aucun fichier reçu.');
+      const { bytes } = f;
       if (bytes.length > MAX_UPLOAD) throw invalid('Le fichier dépasse 40 Mo.');
       try {
         checkSignature(f.name, bytes);

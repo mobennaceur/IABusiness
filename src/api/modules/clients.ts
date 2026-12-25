@@ -3,6 +3,7 @@ import { checkSignature, extension, mimeOf } from '@engine/documents/parse.ts';
 import { visibleSql } from '../kernel/access.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import { conflict, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { journal } from '../kernel/journal.ts';
 import { keepFile } from '../kernel/blobs.ts';
 import { alphabetical } from '../kernel/order.ts';
@@ -172,14 +173,14 @@ export const clientRoutes: Route[] = [
     upload: { fichier: 'Image du logo.', source: 'Provenance du logo, obligatoire.' },
     async handler(c) {
       const client = await clientById(c.db, c.params.clientId!),
-        form = await c.request.formData(),
-        f = form.get('fichier'),
-        source = String(form.get('source') ?? '').trim();
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
+        form = await formOf(c.request),
+        f = form.piece('fichier'),
+        source = form.text('source').trim();
+      if (!f) throw invalid('Aucun fichier reçu.');
       if (source.length < 5) throw invalid('Indiquez la provenance du logo : site officiel, charte transmise par le client…');
       if (!['png', 'jpg', 'jpeg', 'svg', 'webp'].includes(extension(f.name))) throw invalid('Formats acceptés pour un logo : PNG, JPG, SVG, WEBP.');
-      if (f.size > 2_000_000) throw invalid('Le logo dépasse 2 Mo.');
-      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (f.bytes.length > 2_000_000) throw invalid('Le logo dépasse 2 Mo.');
+      const { bytes } = f;
       checkSignature(f.name, bytes);
       if (extension(f.name) === 'svg' && !plainSvg(bytes))
         throw invalid('Ce SVG contient du code actif ou des éléments externes. Exportez une version simple ou un PNG.');

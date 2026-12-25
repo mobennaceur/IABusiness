@@ -9,7 +9,7 @@ export interface App {
   tab(name: string): Promise<void>;
   errors: string[];
 }
-export const HOME = 'http://127.0.0.1:4190/';
+export const HOME = 'http://127.0.0.1:4173/';
 /** Jour situé dans `n` jours, pour un champ de date, puis en toutes lettres comme dans un courriel : les parcours restent valables quel que soit le jour où ils tournent. */
 export const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 export const inWords = (n: number): string =>
@@ -58,9 +58,13 @@ export const test = base.extend<object, { app: App }>({
         }),
         page = await context.newPage(),
         errors: string[] = [];
-      page.on('pageerror', (e) => errors.push(e.message));
+      // Le moteur de Safari signale comme une erreur une mesure de taille remise à l'image suivante. Rien ne s'interrompt ; tout autre message compte.
+      const note = (m: string) => {
+        if (!m.startsWith('ResizeObserver loop')) errors.push(m);
+      };
+      page.on('pageerror', (e) => note(e.message));
       page.on('console', (m) => {
-        if (m.type() === 'error') errors.push(m.text());
+        if (m.type() === 'error') note(m.text());
       });
       await page.goto('/');
       await ready(page);

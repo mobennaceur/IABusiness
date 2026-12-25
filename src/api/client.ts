@@ -1,5 +1,6 @@
 /** Appel de l'API sans réseau, avec les mêmes contrôles qu'un appel HTTP. Sert au jeu de démonstration et aux tests. */
 import type { Hono } from 'hono';
+import { formBytes } from '@shared/form.ts';
 
 export class ApiError extends Error {
   constructor(
@@ -23,18 +24,16 @@ export interface Client {
   raw(method: string, path: string, body?: unknown): Promise<Response>;
 }
 export function client(api: Hono, token: string | null = null): Client {
-  const raw = (method: string, path: string, body?: unknown) => {
-    const form = body instanceof FormData;
-    return Promise.resolve(
-      api.request(`http://adjugo.local/api${path}`, {
-        method,
-        headers: {
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-          ...(body !== undefined && !form ? { 'content-type': 'application/json' } : {}),
-        },
-        body: body === undefined ? undefined : form ? body : JSON.stringify(body),
-      }),
-    );
+  const raw = async (method: string, path: string, body?: unknown) => {
+    const form = body instanceof FormData ? await formBytes(body) : null;
+    return api.request(`http://adjugo.local/api${path}`, {
+      method,
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { 'content-type': form?.type ?? 'application/json' } : {}),
+      },
+      body: body === undefined ? undefined : (form?.bytes ?? JSON.stringify(body)),
+    });
   };
   const fail = async (r: Response): Promise<never> => {
     const e = (await r.json().catch(() => ({}))) as any;

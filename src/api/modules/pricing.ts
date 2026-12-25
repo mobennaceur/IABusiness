@@ -41,6 +41,7 @@ import { writeWorkbook, type Cell, type Style } from '@engine/xlsx.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { meter } from '../kernel/tenancy.ts';
@@ -857,9 +858,9 @@ export const pricingRoutes: Route[] = [
     async handler(c) {
       if (c.affair.stage === 'qualification') throw conflict('L’affaire est encore en qualification : l’analyse doit précéder le chiffrage.');
       if (c.reach !== 'pilotage') throw forbidden('La construction du chiffrage revient à celui qui porte l’affaire.');
-      const f = (await c.request.formData()).get('fichier');
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
-      const r = await importOwn(c, f.name, new Uint8Array(await f.arrayBuffer()));
+      const f = (await formOf(c.request)).piece('fichier');
+      if (!f) throw invalid('Aucun fichier reçu.');
+      const r = await importOwn(c, f.name, f.bytes);
       await journal(
         c.db,
         c.user,
@@ -1388,10 +1389,10 @@ export const pricingRoutes: Route[] = [
     upload: { fichier: 'Classeur exporté par Adjugo, puis modifié.' },
     async handler(c) {
       const v = await readVersion(c, c.params.versionId!),
-        f = (await c.request.formData()).get('fichier');
+        f = (await formOf(c.request)).piece('fichier');
       if (c.reach !== 'pilotage') throw forbidden();
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
-      const r = await importWorkbook(c, v, f.name, new Uint8Array(await f.arrayBuffer()));
+      if (!f) throw invalid('Aucun fichier reçu.');
+      const r = await importWorkbook(c, v, f.name, f.bytes);
       await journal(
         c.db,
         c.user,

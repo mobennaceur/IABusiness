@@ -67,6 +67,19 @@ async function* through(
   await fed;
 }
 
+/** Octets en mémoire passés d'un coup dans un filtre, sans objet intermédiaire que le navigateur pourrait libérer trop tôt. */
+export async function filtered(bytes: Uint8Array, filter: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const out: Uint8Array[] = [];
+  for await (const c of through(
+    (async function* () {
+      yield bytes;
+    })(),
+    filter,
+  ))
+    out.push(c);
+  return join(out);
+}
+
 /* ---------- Écriture ---------- */
 interface Entry {
   name: Uint8Array;

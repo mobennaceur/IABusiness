@@ -16,6 +16,7 @@ import { newId } from '../kernel/crypto.ts';
 import { meter } from '../kernel/tenancy.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { enqueue, FatalJobError, type JobHandler } from '../kernel/jobs.ts';
 import { journal, SYSTEM } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
@@ -699,17 +700,17 @@ export const deckRoutes: Route[] = [
       client: 'Client auquel il est réservé.',
     },
     async handler(c) {
-      const form = await c.request.formData(),
-        f = form.get('fichier'),
-        name = String(form.get('nom') ?? '').trim(),
-        serviceType = String(form.get('type') ?? '') || null,
-        clientId = String(form.get('client') ?? '') || null;
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
+      const form = await formOf(c.request),
+        f = form.piece('fichier'),
+        name = form.text('nom').trim(),
+        serviceType = form.text('type') || null,
+        clientId = form.text('client') || null;
+      if (!f) throw invalid('Aucun fichier reçu.');
       if (!/\.pptx$/i.test(f.name)) throw invalid('Le modèle doit être un fichier .pptx. Un .potx s’enregistre en .pptx depuis PowerPoint.');
-      if (f.size > 40 * 1024 * 1024) throw invalid('Le modèle dépasse 40 Mo.');
+      if (f.bytes.length > 40 * 1024 * 1024) throw invalid('Le modèle dépasse 40 Mo.');
       if (serviceType && !(serviceType in SERVICE_TYPES)) throw invalid('Type d’offre inconnu.');
       if (clientId && !(await c.db.one(`select 1 from clients where id = $1`, [clientId]))) throw invalid('Client inconnu.');
-      const bytes = new Uint8Array(await f.arrayBuffer()),
+      const { bytes } = f,
         analysis = await analyzeTemplate(bytes).catch((e) => {
           throw invalid(String(e.message ?? e));
         }),

@@ -11,6 +11,7 @@ import type { Host } from '../kernel/core.ts';
 import { newId } from '../kernel/crypto.ts';
 import { PLATEFORME, type Db } from '../kernel/db.ts';
 import { AppError, conflict, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, platformJournal, reinscribe } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
@@ -697,20 +698,20 @@ export const backupRoutes: Route[] = [
     always: true,
     upload: { morceau: `Octets du morceau : ${PART / MB} Mo, moins pour le dernier.` },
     async handler(c) {
-      const f = (await c.request.formData()).get('morceau'),
+      const f = (await formOf(c.request)).piece('morceau'),
         x = await one(c, 'restauration', true),
         rank = Number(c.params.rang),
         size = Number(x.size),
         left = Number(x.expected) - size;
-      if (!(f instanceof File)) throw invalid('Aucun morceau reçu.');
+      if (!f) throw invalid('Aucun morceau reçu.');
       if (x.status !== 'reception') throw conflict('Cet envoi est terminé.');
       // Un morceau renvoyé après une coupure est déjà là : l'envoi reprend au suivant.
       if (rank < x.parts.length) return { received: size, expected: Number(x.expected) };
       if (rank !== x.parts.length) throw conflict(`Le morceau ${x.parts.length} est attendu.`);
-      if (f.size !== Math.min(PART, left)) throw invalid('Ce morceau n’a pas la taille attendue.');
-      const key = await c.host.blobs.put(c.db, new Uint8Array(await f.arrayBuffer()));
-      await c.db.update('transfers', x.id, { parts: [...x.parts, key], size: size + f.size });
-      return { received: size + f.size, expected: Number(x.expected) };
+      if (f.bytes.length !== Math.min(PART, left)) throw invalid('Ce morceau n’a pas la taille attendue.');
+      const key = await c.host.blobs.put(c.db, f.bytes);
+      await c.db.update('transfers', x.id, { parts: [...x.parts, key], size: size + f.bytes.length });
+      return { received: size + f.bytes.length, expected: Number(x.expected) };
     },
   }),
   route({

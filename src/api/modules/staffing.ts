@@ -13,6 +13,7 @@ import { rightsOn } from '../kernel/access.ts';
 import { newId } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { conflict, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { journal } from '../kernel/journal.ts';
 import { notify } from '../kernel/notify.ts';
 import { alphabetical } from '../kernel/order.ts';
@@ -487,9 +488,9 @@ export const staffingRoutes: Route[] = [
     access: { profil: 'staffing.disponibilite' },
     upload: { fichier: 'Vivier au format .xlsx ou .csv.' },
     async handler(c) {
-      const f = (await c.request.formData()).get('fichier');
-      if (!(f instanceof File)) throw invalid('Aucun fichier reçu.');
-      const bytes = new Uint8Array(await f.arrayBuffer()),
+      const f = (await formOf(c.request)).piece('fichier');
+      if (!f) throw invalid('Aucun fichier reçu.');
+      const { bytes } = f,
         rows = /\.csv$/i.test(f.name)
           ? new TextDecoder()
               .decode(bytes)

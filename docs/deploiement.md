@@ -141,7 +141,11 @@ npm ci && npm run publier         # construit dist-pages/ et le pousse sur la br
 
 Une seule fois, dans GitHub : *Settings > Pages > Deploy from a branch > gh-pages*, dossier `/ (root)`.
 
-La première ouverture construit le jeu de démonstration, une vingtaine de secondes. Les parcours sont vérifiés dans Chrome ; Edge partage son moteur. Firefox et Safari disposent des fonctions requises et n'ont pas été essayés. La navigation privée efface les données à la fermeture.
+La première ouverture construit le jeu de démonstration, vingt à trente secondes. La navigation privée efface les données à la fermeture.
+
+## Navigateurs
+
+Adjugo est une application web pour ordinateur. Les parcours sont rejoués à chaque envoi dans Chrome, Firefox et le moteur de Safari ; Edge partage celui de Chrome. Il faut Chrome ou Edge 119, Firefox 121 ou Safari 17.4, ou plus récent. Sur un téléphone, l'application s'ouvre et reste lisible, sans avoir été pensée pour cet usage.
 
 ## Ce qui a été vérifié
 

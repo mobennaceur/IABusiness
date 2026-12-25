@@ -45,6 +45,9 @@ export function DemoEntry({ state, onDone }: { state: PublicState; onDone(): voi
           suit la réponse jusqu’à la remise. Vous entrez ici dans une entreprise fictive de 250 personnes, avec ses appels d’offres en cours, son
           historique et son catalogue d’offres.
         </p>
+        <p className="mt-2 text-sm text-pretty text-gris sm:hidden">
+          Adjugo est une application pour ordinateur. Sur un téléphone, la démonstration s’ouvre, mais plusieurs écrans y sont à l’étroit.
+        </p>
       </div>
       <AgedDemo className="mb-5" />
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">

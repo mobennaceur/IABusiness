@@ -2,7 +2,7 @@
 
 Plateforme de réponse aux appels d'offres pour les sociétés de conseil, d'ingénierie et de services. Elle conduit une consultation depuis le dossier reçu jusqu'à l'offre chiffrée, validée et remise, puis en garde les enseignements. Chaque entreprise cliente y dispose d'un espace séparé, de son catalogue d'offres, de ses workflows et de ses droits.
 
-**Essayer** : https://mobennaceur.github.io/IABusiness/. Rien à installer. Les données sont fictives et restent dans votre navigateur ; n'y déposez rien de confidentiel.
+**Essayer** : https://mobennaceur.github.io/IABusiness/, sur un ordinateur, dans Chrome, Edge, Firefox ou Safari. Rien à installer. Les données sont fictives et restent dans votre navigateur ; n'y déposez rien de confidentiel.
 
 ## Ce que fait l'application
 
@@ -93,7 +93,7 @@ Six parcours guidés mènent de l'un à l'autre depuis la page d'accueil.
 
 ## État
 
-Version 2.1.1. Ce qui n'a pas pu être éprouvé, ou qui manque :
+Version 2.1.2. Ce qui n'a pas pu être éprouvé, ou qui manque :
 
 - **Aucun compte réel n'était disponible** chez Anthropic, Microsoft, Salesforce, HubSpot, Atlassian, Slack ou Stripe. Chaque branchement est écrit et testé sur un double du protocole de l'éditeur. Le premier raccordement d'un client doit être suivi de près.
 - **L'espace de démonstration tourne dans le navigateur** : il n'appelle aucun service tiers et ne protège pas de secret. Le travail en équipe demande le serveur.

@@ -33,7 +33,14 @@ export function Boot({
         {error ? (
           <div role="alert">
             {!busy && <p className="mt-4 text-gris">L’application n’a pas pu démarrer dans ce navigateur.</p>}
-            <p className="mt-3 rounded-md bg-critique-fond px-3.5 py-2.5 text-sm">{error}</p>
+            <p className="mt-3 rounded-md bg-critique-fond px-3.5 py-2.5 text-sm">
+              {!busy && step !== 'Démarrage' ? `Arrêt à l’étape « ${step} ». ${error}` : error}
+            </p>
+            {!busy && (
+              <p className="mt-3 text-sm text-pretty text-gris">
+                Adjugo est prévu pour un ordinateur, avec une version récente de Chrome, Edge, Firefox ou Safari.
+              </p>
+            )}
             {sure && (
               <p className="mt-4 text-sm font-medium">
                 Les affaires, documents et chiffrages créés dans ce navigateur seront perdus. Le jeu de démonstration sera reconstruit.
@@ -71,7 +78,7 @@ export function Boot({
             </div>
             <p className="mt-5 text-xs text-pretty text-gris">
               À la première ouverture, puis quand la démonstration a vieilli, l’application s’installe dans votre navigateur et joue les affaires
-              fictives avec ses propres traitements. Comptez une vingtaine de secondes. Les autres ouvertures en prennent deux à trois.
+              fictives avec ses propres traitements. Comptez vingt à trente secondes. Les autres ouvertures en prennent deux à quatre.
             </p>
           </>
         )}

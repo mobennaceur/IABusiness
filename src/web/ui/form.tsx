@@ -202,7 +202,7 @@ export function SearchBox({
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="pl-9"
+        className="pl-9 [&:placeholder-shown::-webkit-search-cancel-button]:hidden"
       />
     </div>
   );

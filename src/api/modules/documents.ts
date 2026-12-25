@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { today } from '@shared/dates.ts';
 import { DOC_KINDS, type DocKind } from '@shared/domain.ts';
+import type { Form, Piece } from '@shared/form.ts';
 import type { Permission } from '@shared/permissions.ts';
 import { isArchive } from '@engine/documents/archive.ts';
 import { checkSignature, extension, mimeOf, unread } from '@engine/documents/parse.ts';
@@ -12,6 +13,7 @@ import { EXAMPLES } from '../../db/seed/examples.ts';
 import { newId, sha256 } from '../kernel/crypto.ts';
 import type { Db } from '../kernel/db.ts';
 import { AppError, conflict, forbidden, invalid, notFound } from '../kernel/errors.ts';
+import { formOf } from '../kernel/input.ts';
 import { enqueue, FatalJobError, type JobEnd, type JobHandler } from '../kernel/jobs.ts';
 import { journal, type Actor } from '../kernel/journal.ts';
 import { file, patchOf, route, type Ctx, type Host, type Route } from '../kernel/route.ts';
@@ -238,13 +240,11 @@ export async function addArchive(
   }
   return [...out, ...left.map((x) => ({ id: null, name: x.name, version: 0, message: x.message }))];
 }
-async function filesOf(request: Request): Promise<{ form: FormData; files: File[] }> {
-  const form = await request.formData().catch(() => {
-      throw invalid('Envoi illisible : un formulaire multipart est attendu.');
-    }),
-    files = form.getAll('fichiers').filter((f): f is File => f instanceof File && f.size > 0);
+async function filesOf(request: Request): Promise<{ form: Form; files: Piece[] }> {
+  const form = await formOf(request),
+    files = form.pieces('fichiers').filter((f) => f.bytes.length > 0);
   if (!files.length) throw invalid('Aucun fichier reçu.');
-  if (files.some((f) => f.size > MAX_UPLOAD)) throw invalid('Un fichier dépasse 40 Mo.');
+  if (files.some((f) => f.bytes.length > MAX_UPLOAD)) throw invalid('Un fichier dépasse 40 Mo.');
   return { form, files };
 }
 
@@ -262,7 +262,7 @@ export const documentRoutes: Route[] = [
         read: { name: string; pages: number | null; passages: number; error: string | null; kind: string }[] = [],
         list: { name: string; bytes: Uint8Array }[] = [];
       for (const f of files) {
-        const bytes = new Uint8Array(await f.arrayBuffer());
+        const { bytes } = f;
         if (!isArchive(f.name)) {
           list.push({ name: f.name, bytes });
           continue;
@@ -361,8 +361,8 @@ export const documentRoutes: Route[] = [
     },
     async handler(c) {
       const { form, files } = await filesOf(c.request),
-        kind = String(form.get('nature') ?? ''),
-        target = form.get('documentId'),
+        kind = form.text('nature'),
+        target = form.text('documentId'),
         out: Deposited[] = [];
       if (!c.can('document.importer') && kind !== 'livrable') throw forbidden('Vous pouvez seulement joindre des livrables.');
       if (target && files.length > 1) throw invalid('Une nouvelle version correspond à un seul fichier.');
@@ -371,15 +371,7 @@ export const documentRoutes: Route[] = [
         let replaces: any = null;
         if (isArchive(f.name)) {
           if (target || kind === 'livrable') throw invalid('Déposez le fichier lui-même, sans archive.');
-          out.push(
-            ...(await addArchive(
-              c.host,
-              c.db,
-              c.user,
-              { affairId: c.affair.id, fileName: f.name, bytes: new Uint8Array(await f.arrayBuffer()) },
-              c.requestId,
-            )),
-          );
+          out.push(...(await addArchive(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: f.bytes }, c.requestId)));
           continue;
         }
         if (typeof target === 'string' && target) {
@@ -390,15 +382,7 @@ export const documentRoutes: Route[] = [
           if (!c.can('document.importer') && (replaces.kind !== 'livrable' || replaces.createdBy !== c.user.id))
             throw forbidden('Vous pouvez seulement remplacer vos propres livrables.');
         }
-        out.push(
-          await addDocument(
-            c.host,
-            c.db,
-            c.user,
-            { affairId: c.affair.id, fileName: f.name, bytes: new Uint8Array(await f.arrayBuffer()), kind, replaces },
-            c.requestId,
-          ),
-        );
+        out.push(await addDocument(c.host, c.db, c.user, { affairId: c.affair.id, fileName: f.name, bytes: f.bytes, kind, replaces }, c.requestId));
       }
       return out;
     },

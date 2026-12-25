@@ -4,6 +4,7 @@
  */
 import { conceptsIn } from './concepts.ts';
 import { normalize, stem } from './text.ts';
+import { filtered } from './zip.ts';
 
 export type Vector = Int8Array;
 export interface Embedder {
@@ -19,16 +20,7 @@ interface Lexicon {
 }
 export async function readLexicon(packed: Uint8Array): Promise<Lexicon> {
   // Un serveur de fichiers peut avoir déjà décompressé la ressource : sa signature le dit.
-  const bytes =
-    packed[0] === 0x1f && packed[1] === 0x8b
-      ? new Uint8Array(
-          await new Response(
-            new Blob([packed as BlobPart])
-              .stream()
-              .pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>),
-          ).arrayBuffer(),
-        )
-      : packed;
+  const bytes = packed[0] === 0x1f && packed[1] === 0x8b ? await filtered(packed, new DecompressionStream('gzip')) : packed;
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
     n = v.getUint32(4, true),
     head = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + n))) as { dims: number; rows: number; words: number; text: number };

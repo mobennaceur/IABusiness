@@ -1,4 +1,5 @@
 /** Côté page : ouvre le worker partagé (ou dédié, à défaut) et expose un `fetch` équivalent. */
+import { formBytes } from '@shared/form.ts';
 import type { FromHost, ToHost } from './protocol.ts';
 
 export interface Transport {
@@ -36,11 +37,12 @@ export function connect(onProgress: (percent: number, step: string) => void): Pr
       } else
         ready({
           async fetch(path, init) {
-            const url = new URL(path, 'http://adjugo.local').href,
+            const form = init.body instanceof FormData ? await formBytes(init.body) : null,
+              url = new URL(path, 'http://adjugo.local').href,
               q = new Request(url, {
                 method: init.method,
-                headers: init.headers,
-                body: init.method === 'GET' ? undefined : (init.body ?? undefined),
+                headers: form ? { ...init.headers, 'content-type': form.type } : init.headers,
+                body: init.method === 'GET' ? undefined : (form?.bytes ?? init.body ?? undefined),
               }),
               body = init.method === 'GET' ? null : await q.arrayBuffer();
             const r = await ask((id) => ({ t: 'appel', id, method: init.method, url, headers: [...q.headers], body }), body ? [body] : []);
